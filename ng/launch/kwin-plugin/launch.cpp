@@ -172,6 +172,7 @@ private:
         QPointer<PreScreen> screen;
         bool windowCame = false;
         bool over = false; // the compositor was told the start is over (the program asked to be activated with its token)
+        QPointer<Window> waiting; // the program's window, there but kept unseen until the pre-screen is let go (a resize)
     };
 
     // ---- whose start
@@ -268,6 +269,9 @@ private:
                 if (!why.isEmpty()) {
                     tell(QStringLiteral("%1: the pre-screen goes (%2)").arg(m_starts.at(i).program, why));
                 }
+                if (Window *waiting = m_starts.at(i).waiting) {
+                    waiting->setOpacity(1.0); // (never left unseen, however the pre-screen went)
+                }
                 delete m_starts.at(i).screen;
                 m_starts.removeAt(i);
                 return;
@@ -349,18 +353,51 @@ private:
             end(token, QString());
             return;
         }
-        // In the pre-screen's place, as it is now (it may have been moved or resized meanwhile), with no animation of
-        // its own: it does not open, it is what was there
+        w->setData(WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+        if (screen->isInteractiveResize()) {
+            // The pre-screen is being resized by an edge or a corner. The window cannot take that up as it takes up
+            // a drag: its size changes only when the program has drawn it anew, so for a moment it is not where the
+            // pointer holds it, and the resize went on from the wrong place (2026-12-14). It waits unseen instead,
+            // while the pre-screen goes on being resized; let go, the window is given that place and size and shown.
+            start->waiting = window;
+            window->setOpacity(0.0);
+            tell(QStringLiteral("%1: its window is there while the pre-screen is being resized: it waits unseen").arg(start->program));
+            connect(screen, &Window::interactiveMoveResizeFinished, this, [this, token] {
+                for (Start &known : m_starts) {
+                    if (known.token == token && known.waiting) {
+                        Window *waiting = known.waiting;
+                        known.waiting = nullptr;
+                        tell(QStringLiteral("%1: the pre-screen was let go, its window is shown").arg(known.program));
+                        take(&known, waiting); // (may end the start: nothing of it is touched after this)
+                        waiting->setOpacity(1.0);
+                        return;
+                    }
+                }
+            });
+            return;
+        }
+        take(start, window);
+    }
+
+    // The program's window takes the pre-screen's place, as it is now (it may have been moved or resized meanwhile),
+    // with no animation of its own: it does not open, it is what was there
+    void take(Start *start, Window *window)
+    {
+        const QString token = start->token;
+        Window *screen = windowOf(*start);
+        EffectWindow *w = window->effectWindow();
+        if (!screen || !w) {
+            end(token, QStringLiteral("nothing to take the place of"));
+            return;
+        }
         // (held by the pointer at this moment: the pre-screen is let go where it is, and the program's window is taken
         // up in its place under the same pointer, so the drag goes on with the real window. Before, the pre-screen
         // went away under the hand and the drag ended there)
         const bool dragged = screen->isInteractiveMove();
-        const bool resized = screen->isInteractiveResize(); // (by an edge or a corner: handed over in the same way)
-        if (dragged || resized) {
+        if (dragged) {
             screen->endInteractiveMoveResize();
         }
         const RectF place = screen->frameGeometry();
-        w->setData(WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
         // The start is ended here when the program's own request did not end it. That request is refused while the
         // user is moving a window, the pre-screen in this case: the start then stayed open, and the task manager kept
         // a starting entry in place of the program's icon for seconds after the window was closed (2026-12-14). The
@@ -380,11 +417,9 @@ private:
         }
         if (window->maximizeMode() == MaximizeRestore && !window->isFullScreen()) {
             window->moveResize(place);
-            if (dragged || resized) {
-                // (a resize is taken up by the edge or corner the pointer is at, which is the one that was held)
-                const bool taken = window->performMousePressCommand(dragged ? Options::MouseUnrestrictedMove : Options::MouseUnrestrictedResize, effects->cursorPos());
-                tell(QStringLiteral("%1: the pre-screen was being %2, that %3")
-                         .arg(start->program, dragged ? QStringLiteral("dragged") : QStringLiteral("resized"), taken ? QStringLiteral("goes on with the window") : QStringLiteral("could not be handed over")));
+            if (dragged) {
+                const bool taken = window->performMousePressCommand(Options::MouseUnrestrictedMove, effects->cursorPos());
+                tell(QStringLiteral("%1: the pre-screen was being dragged, the drag %2").arg(start->program, taken ? QStringLiteral("goes on with the window") : QStringLiteral("could not be handed over")));
             }
         }
         tell(QStringLiteral("%1: its window is there, put at %2 (it came at %3)").arg(start->program, rectText(place), rectText(w->frameGeometry())));
