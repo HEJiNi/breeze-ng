@@ -168,30 +168,42 @@ void Decoration::setOpacity(qreal value)
 //________________________________________________________________
 QColor Decoration::ngToneColor() const
 {
-    // one colour for what must agree with the whole bar (the caption's and the buttons' contrast): the mean of the tone
-    int red = 0, green = 0, blue = 0;
-    for (const QColor &colour : m_ngTopTone) {
-        red += colour.red();
-        green += colour.green();
-        blue += colour.blue();
-    }
-    const int count = qMax(1, int(m_ngTopTone.size()));
-    return QColor(red / count, green / count, blue / count);
+    return m_ngToneMean;
 }
 
 bool Decoration::event(QEvent *event)
 {
     if (event->type() == QEvent::DynamicPropertyChange && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName() == "ngTopTone") {
-        QList<QColor> tone;
-        const QVariantList list = property("ngTopTone").toList();
-        for (const QVariant &entry : list) {
-            const QColor colour = entry.value<QColor>();
-            if (colour.isValid()) {
-                tone.append(colour);
-            }
-        }
+        const QImage tone = property("ngTopTone").value<QImage>();
         if (tone != m_ngTopTone) {
+            m_ngFontFrom = fontColor();
+            m_ngToneFrom = m_ngTopTone;
             m_ngTopTone = tone;
+            m_ngToneMean = tone.isNull() ? QColor() : tone.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0);
+            if (!m_ngToneAnimation) {
+                m_ngToneAnimation = new QVariantAnimation(this);
+                m_ngToneAnimation->setStartValue(0.0);
+                m_ngToneAnimation->setEndValue(1.0);
+                m_ngToneAnimation->setDuration(240);
+                m_ngToneAnimation->setEasingCurve(QEasingCurve::InOutQuad);
+                connect(m_ngToneAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+                    m_ngToneShown = value.toReal();
+                    update();
+                });
+                connect(m_ngToneAnimation, &QVariantAnimation::finished, this, [this] {
+                    m_ngToneShown = 1.0;
+                    m_ngToneFrom = QImage();
+                    update();
+                });
+            }
+            m_ngToneAnimation->stop();
+            m_ngToneShown = 0.0;
+            if (m_ngTitleTone) {
+                m_ngToneAnimation->start();
+            } else {
+                m_ngToneShown = 1.0;
+                m_ngToneFrom = QImage();
+            }
             update();
         }
     }
@@ -216,7 +228,18 @@ QColor Decoration::titleBarColor() const
 }
 
 //________________________________________________________________
+bool Decoration::ngToneFading() const
+{
+    return m_ngTitleTone && m_ngToneAnimation && m_ngToneAnimation->state() == QAbstractAnimation::Running;
+}
+
 QColor Decoration::fontColor() const
+{
+    // (while the bar fades from one look to another, the caption and the buttons go with it)
+    return ngToneFading() && m_ngFontFrom.isValid() ? KColorUtils::mix(m_ngFontFrom, ngFontTarget(), m_ngToneShown) : ngFontTarget();
+}
+
+QColor Decoration::ngFontTarget() const
 {
     if (ngToned()) {
         // on the window's own colours: light or dark as they need, quieter on a window that is not the active one
@@ -964,7 +987,20 @@ void Decoration::paintTitleBar(QPainter *painter, const QRectF &repaintRegion)
 
     // Breeze NG: Soft is a flat tone; Glass is a translucent sheet the compositor blurs behind, with a lit top edge
     // NG Title Tone: the bar continues the top of the window instead, opaque, in the colours read there
-    const bool toned = ngToned() && !window()->isShaded();
+    // (during a change: the look it comes from underneath, in full, and the row it goes to, or leaves, fading over it)
+    const bool fading = ngToneFading() && !window()->isShaded();
+    QImage baseTone = m_ngTitleTone ? m_ngTopTone : QImage(), topTone;
+    qreal topOpacity = 0;
+    if (fading && !m_ngTopTone.isNull()) {
+        baseTone = m_ngToneFrom; // (null: the theme's bar)
+        topTone = m_ngTopTone;
+        topOpacity = m_ngToneShown;
+    } else if (fading) {
+        baseTone = QImage();
+        topTone = m_ngToneFrom;
+        topOpacity = 1.0 - m_ngToneShown;
+    }
+    const bool toned = baseTone.width() >= 2 && !window()->isShaded();
     const bool glass = m_ngGlass && !toned;
     QColor sheet = titleBarColor();
     if (glass) {
@@ -974,12 +1010,12 @@ void Decoration::paintTitleBar(QPainter *painter, const QRectF &repaintRegion)
     backBrush = sheet;
     frontBrush = sheet;
     if (toned) {
-        // the colours from left to right, each at the middle of its part of the window's width
+        // the row of the content's colours drawn down the bar, over the window's width (stretched to it while the
+        // window is being resized and the row is still the old width's)
         const qreal left = borderLeft(), width = qMax<qreal>(1, size().width() - borderLeft() - borderRight());
-        QLinearGradient across(left, 0, left + width, 0);
-        for (int i = 0; i < m_ngTopTone.size(); ++i) {
-            across.setColorAt((i + 0.5) / m_ngTopTone.size(), m_ngTopTone.at(i));
-        }
+        QBrush across(baseTone);
+        across.setTransform(QTransform::fromTranslate(left, 0).scale(width / baseTone.width(), 1));
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
         if (m_ngGlass) {
             painter->setCompositionMode(QPainter::CompositionMode_Source); // (over what a glass bar left there)
         }
@@ -1045,6 +1081,27 @@ void Decoration::paintTitleBar(QPainter *painter, const QRectF &repaintRegion)
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setPen(QPen(QColor(255, 255, 255, window()->isActive() ? 46 : 26), 1));
         painter->drawLine(QPointF(rect.left() + m_scaledCornerRadius, rect.top() + 1.0), QPointF(rect.right() - m_scaledCornerRadius, rect.top() + 1.0));
+        painter->restore();
+    }
+
+    if (topTone.width() >= 2 && topOpacity > 0.0) {
+        painter->save();
+        QPainterPath clip;
+        if (isMaximized() || !settings()->isAlphaChannelSupported()) {
+            clip.addRect(rect);
+        } else {
+            clip.addRoundedRect(rect, m_scaledCornerRadius, m_scaledCornerRadius);
+            clip.addRect(QRectF(rect.left(), rect.bottom() - m_scaledCornerRadius, rect.width(), m_scaledCornerRadius));
+            clip.setFillRule(Qt::WindingFill);
+        }
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        painter->setClipPath(clip.simplified());
+        painter->setOpacity(topOpacity);
+        const qreal left = borderLeft(), width = qMax<qreal>(1, size().width() - borderLeft() - borderRight());
+        QBrush across(topTone);
+        across.setTransform(QTransform::fromTranslate(left, 0).scale(width / topTone.width(), 1));
+        painter->fillRect(rect, across);
         painter->restore();
     }
 

@@ -6,6 +6,7 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QImage>
 #include <QList>
 #include <QTimer>
 
@@ -13,8 +14,9 @@ namespace KWin
 {
 
 // Reads a thin strip at the top of each decorated window's content and sets it on the window's decoration as the
-// dynamic property "ngTopTone": a list of colours from left to right, or an empty list when the content there is
-// translucent (a window that already blends with the desktop is left alone). The decoration decides what to draw.
+// dynamic property "ngTopTone": an image one row high and as wide as the window, the colours of that strip from left
+// to right, or a null image when the content there is translucent (a window that already blends with the desktop is
+// left alone). The decoration decides what to draw.
 class TitleToneEffect : public Effect
 {
     Q_OBJECT
@@ -34,14 +36,16 @@ public:
 private:
     struct Watched {
         bool wanted = true; // to be read at the next paint
-        qint64 readAt = -1; // when it was last read (ms of m_clock)
-        QList<QColor> tone;
+        qint64 notBefore = 0; // not before this time (ms of m_clock)
+        QImage unsure; // a reading that differs from what the decoration was told, waiting for the next to agree
+        bool confirming = false;
+        QImage tone;
         bool told = false;
     };
     void watch(EffectWindow *window);
     void want(EffectWindow *window);
     void read(EffectWindow *window, Watched &state);
-    void tell(EffectWindow *window, Watched &state, const QList<QColor> &tone);
+    void tell(EffectWindow *window, Watched &state, const QImage &tone);
 
     QHash<EffectWindow *, Watched> m_windows;
     QElapsedTimer m_clock;

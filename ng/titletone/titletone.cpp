@@ -23,16 +23,13 @@ namespace KWin
 
 namespace
 {
-const int Rows = 5; // how deep the strip is, in logical pixels (shallow: what a program writes at its top starts lower)
-const int Parts = 64; // how many colours across the width: enough to follow a blurred picture without a visible step
+const int Rows = 3; // how deep the strip is, in logical pixels: the first rows of the content, as they are
+const int Spread = 20; // a pixel takes the middle value of the 2 * Spread + 1 around it across the width
 const qint64 Pause = 600; // ms between two readings of one window
+const qint64 Settle = 350; // ms a new window is left alone before its first reading
+const qint64 Confirm = 220; // ms after which a new reading is read again, to see that it stays
 const bool Chatty = qEnvironmentVariableIsSet("NG_TITLETONE_DEBUG");
 
-int middle(QList<int> &values)
-{
-    std::nth_element(values.begin(), values.begin() + values.size() / 2, values.end());
-    return values.at(values.size() / 2);
-}
 }
 
 TitleToneEffect::TitleToneEffect()
@@ -43,11 +40,21 @@ TitleToneEffect::TitleToneEffect()
     }
     m_later.setSingleShot(true);
     connect(&m_later, &QTimer::timeout, this, [this] {
+        // the windows whose time has come are painted again (that is when they are read); the timer is set for the next
         const qint64 now = m_clock.elapsed();
+        qint64 next = -1;
         for (auto it = m_windows.begin(); it != m_windows.end(); ++it) {
-            if (it->wanted && it->readAt >= 0 && now - it->readAt >= Pause) {
-                it.key()->addRepaintFull();
+            if (!it->wanted) {
+                continue;
             }
+            if (now >= it->notBefore) {
+                it.key()->addRepaintFull();
+            } else if (next < 0 || it->notBefore < next) {
+                next = it->notBefore;
+            }
+        }
+        if (next >= 0) {
+            m_later.start(next - now + 5);
         }
     });
     connect(effects, &EffectsHandler::windowAdded, this, &TitleToneEffect::watch);
@@ -70,7 +77,11 @@ void TitleToneEffect::watch(EffectWindow *window)
     if (m_windows.contains(window)) {
         return;
     }
-    m_windows.insert(window, Watched());
+    // a window that has just opened shows nothing of its own yet (a black or a white sheet, a splash): it is not read
+    // in its first moments, and what is read is taken only when a second reading agrees (see read())
+    Watched fresh;
+    fresh.notBefore = m_clock.elapsed() + Settle;
+    m_windows.insert(window, fresh);
     connect(window, &EffectWindow::windowDamaged, this, &TitleToneEffect::want);
     connect(window, &EffectWindow::windowFrameGeometryChanged, this, [this](EffectWindow *changed) {
         want(changed);
@@ -79,10 +90,11 @@ void TitleToneEffect::watch(EffectWindow *window)
         auto found = m_windows.find(changed);
         if (found != m_windows.end()) {
             found->told = false; // a new decoration knows nothing yet
-            found->tone.clear();
+            found->tone = QImage();
             want(changed);
         }
     });
+    want(window);
 }
 
 void TitleToneEffect::want(EffectWindow *window)
@@ -92,11 +104,9 @@ void TitleToneEffect::want(EffectWindow *window)
         return;
     }
     found->wanted = true;
-    if (found->readAt >= 0) {
-        const qint64 wait = Pause - (m_clock.elapsed() - found->readAt);
-        if (wait > 0 && (!m_later.isActive() || m_later.remainingTime() > wait)) {
-            m_later.start(wait + 10);
-        }
+    const qint64 wait = found->notBefore - m_clock.elapsed();
+    if (wait > 0 && (!m_later.isActive() || m_later.remainingTime() > wait)) {
+        m_later.start(wait + 5);
     }
 }
 
@@ -104,7 +114,7 @@ bool TitleToneEffect::isActive() const
 {
     const qint64 now = m_clock.elapsed();
     for (auto it = m_windows.constBegin(); it != m_windows.constEnd(); ++it) {
-        if (it->wanted && (it->readAt < 0 || now - it->readAt >= Pause)) {
+        if (it->wanted && now >= it->notBefore) {
             return true;
         }
     }
@@ -118,13 +128,38 @@ bool TitleToneEffect::paintScreen(const RenderTarget &renderTarget, const Render
     }
     const qint64 now = m_clock.elapsed();
     for (auto it = m_windows.begin(); it != m_windows.end(); ++it) {
-        if (it->wanted && (it->readAt < 0 || now - it->readAt >= Pause)) {
+        if (it->wanted && now >= it->notBefore) {
             it->wanted = false;
-            it->readAt = now;
+            it->notBefore = now + Pause;
             read(it.key(), *it);
+            if (it->wanted) {
+                want(it.key()); // (a reading to be confirmed: the timer brings the window back)
+            }
         }
     }
     return true;
+}
+
+namespace
+{
+// two readings that say the same: both nothing, or the same width and nearly the same colours
+bool agree(const QImage &a, const QImage &b)
+{
+    if (a.isNull() || b.isNull()) {
+        return a.isNull() && b.isNull();
+    }
+    if (a.width() != b.width()) {
+        return false;
+    }
+    const QRgb *one = reinterpret_cast<const QRgb *>(a.constScanLine(0));
+    const QRgb *other = reinterpret_cast<const QRgb *>(b.constScanLine(0));
+    qint64 apart = 0;
+    int count = 0;
+    for (int x = 0; x < a.width(); x += 3, ++count) {
+        apart += qAbs(qRed(one[x]) - qRed(other[x])) + qAbs(qGreen(one[x]) - qGreen(other[x])) + qAbs(qBlue(one[x]) - qBlue(other[x]));
+    }
+    return count > 0 && apart <= qint64(count) * 9;
+}
 }
 
 void TitleToneEffect::read(EffectWindow *window, Watched &state)
@@ -139,8 +174,8 @@ void TitleToneEffect::read(EffectWindow *window, Watched &state)
     if (client.width() < 48 || client.height() < Rows + 8) {
         return;
     }
-    // the strip right under the title bar, one pixel in (the very first row is often a border of its own)
-    const RectF strip(client.x(), client.y() + 1, client.width(), Rows);
+    // the first rows of the content, right under the title bar
+    const RectF strip(client.x(), client.y(), client.width(), Rows);
     const QSize size(std::ceil(strip.width()), Rows);
     std::unique_ptr<GLTexture> texture = GLTexture::allocate(GL_RGBA8, size);
     if (!texture) {
@@ -162,77 +197,133 @@ void TitleToneEffect::read(EffectWindow *window, Watched &state)
         return;
     }
     const QImage image = texture->toImage().convertToFormat(QImage::Format_RGBA8888);
-    if (image.isNull() || image.width() < Parts * 2) {
+    if (image.isNull() || image.width() < 2 * Spread + 1 || image.height() < Rows) {
         return;
     }
 
-    // one colour for each part of the width: the middle value of each channel, so that a letter, an icon or a
-    // divider in the strip does not move it. A strip that lets the desktop through is not a colour to continue.
-    QList<QColor> tone;
+    // One row of colours as wide as the window, for the decoration to draw down its title bar: the bar then meets the
+    // content pixel for pixel. Each pixel is the middle value of its column (a border of one row does not count) and
+    // then of a wide stretch of its neighbours across the width: a smooth picture and an edge come through as they
+    // are, while letters and icons in the strip, narrower than half the stretch, leave no stripes in the bar. A strip
+    // that lets the desktop through is not a colour to continue.
+    const int width = image.width();
+    QList<uchar> column(width * 3);
     qint64 alphaSum = 0;
-    for (int part = 0; part < Parts; ++part) {
-        const int from = image.width() * part / Parts;
-        const int to = image.width() * (part + 1) / Parts;
-        QList<int> red, green, blue;
-        for (int y = 1; y < image.height() - 1; ++y) {
-            const uchar *line = image.constScanLine(y);
-            for (int x = from; x < to; ++x) {
-                const uchar *pixel = line + x * 4;
-                const int alpha = pixel[3];
-                alphaSum += alpha;
-                if (alpha == 0) {
-                    continue;
-                }
-                // (the texture holds premultiplied colours)
-                red.append(qMin(255, pixel[0] * 255 / alpha));
-                green.append(qMin(255, pixel[1] * 255 / alpha));
-                blue.append(qMin(255, pixel[2] * 255 / alpha));
+    bool holes = false;
+    for (int x = 0; x < width && !holes; ++x) {
+        int channel[3][Rows];
+        for (int y = 0; y < Rows; ++y) {
+            const uchar *pixel = image.constScanLine(y) + x * 4;
+            const int alpha = pixel[3];
+            alphaSum += alpha;
+            if (alpha == 0) {
+                holes = true;
+                break;
+            }
+            for (int c = 0; c < 3; ++c) {
+                channel[c][y] = qMin(255, pixel[c] * 255 / alpha); // (the texture holds premultiplied colours)
             }
         }
-        if (red.isEmpty()) {
-            tone.clear();
+        if (holes) {
             break;
         }
-        tone.append(QColor(middle(red), middle(green), middle(blue)));
-    }
-    // a part that stands out from both its neighbours (a letter or an icon filled most of it) takes the middle of the
-    // three: an edge in the picture stays where it is, a lone spike goes
-    if (tone.size() >= 3) {
-        const QList<QColor> read = tone;
-        for (int i = 1; i < read.size() - 1; ++i) {
-            QList<int> red{read.at(i - 1).red(), read.at(i).red(), read.at(i + 1).red()};
-            QList<int> green{read.at(i - 1).green(), read.at(i).green(), read.at(i + 1).green()};
-            QList<int> blue{read.at(i - 1).blue(), read.at(i).blue(), read.at(i + 1).blue()};
-            tone[i] = QColor(middle(red), middle(green), middle(blue));
+        for (int c = 0; c < 3; ++c) {
+            std::sort(channel[c], channel[c] + Rows);
+            column[x * 3 + c] = uchar(channel[c][Rows / 2]);
         }
     }
-    const qint64 samples = qint64(image.height() - 2) * image.width();
-    const double alpha = samples > 0 ? double(alphaSum) / (255.0 * samples) : 0;
-    if (alpha < 0.97) {
-        tone.clear();
+    const double alpha = double(alphaSum) / (255.0 * Rows * width);
+    QImage tone;
+    if (!holes && alpha >= 0.97) {
+        // (the outermost pixels belong to the window's edge, an outline or a rounded corner: the colour beside them)
+        for (int c = 0; c < 3; ++c) {
+            column[c] = column[3 + c] = column.at(2 * 3 + c);
+            column[(width - 1) * 3 + c] = column[(width - 2) * 3 + c] = column.at((width - 3) * 3 + c);
+        }
+        tone = QImage(width, 1, QImage::Format_RGB32);
+        QRgb *out = reinterpret_cast<QRgb *>(tone.scanLine(0));
+        int around[2 * Spread + 1];
+        for (int x = 0; x < width; ++x) {
+            int value[3];
+            for (int c = 0; c < 3; ++c) {
+                for (int i = -Spread; i <= Spread; ++i) {
+                    around[i + Spread] = column.at(qBound(0, x + i, width - 1) * 3 + c);
+                }
+                std::nth_element(around, around + Spread, around + 2 * Spread + 1);
+                value[c] = around[Spread];
+            }
+            out[x] = qRgb(value[0], value[1], value[2]);
+        }
+        // Where the strip is busy (several sharp changes close together: writing, a row of icons) even the middle
+        // value is not the background. Such a stretch is bridged from the calm pixel before it to the calm pixel
+        // after it. One sharp change alone is an edge of the picture and stays.
+        QList<bool> busy(width, false);
+        QList<int> jumps(width + 1, 0); // how many sharp changes up to each column
+        for (int x = 1; x < width; ++x) {
+            int change = 0;
+            for (int c = 0; c < 3; ++c) {
+                change = qMax(change, qAbs(int(column.at(x * 3 + c)) - int(column.at((x - 1) * 3 + c))));
+            }
+            jumps[x + 1] = jumps.at(x) + (change > 12 ? 1 : 0);
+        }
+        for (int x = 0; x < width; ++x) {
+            busy[x] = jumps.at(qMin(width, x + Spread + 1)) - jumps.at(qMax(0, x - Spread)) >= 4;
+        }
+        for (int x = 0; x < width;) {
+            if (!busy.at(x)) {
+                ++x;
+                continue;
+            }
+            int end = x;
+            while (end < width && busy.at(end)) {
+                ++end;
+            }
+            const bool before = x > 0, after = end < width;
+            if (before || after) {
+                const QColor from(out[before ? x - 1 : end]), to(out[after ? end : x - 1]);
+                for (int i = x; i < end; ++i) {
+                    const double t = double(i - x + 1) / (end - x + 1);
+                    out[i] = qRgb(qRound(from.red() + (to.red() - from.red()) * t), qRound(from.green() + (to.green() - from.green()) * t),
+                                  qRound(from.blue() + (to.blue() - from.blue()) * t));
+                }
+            }
+            x = end;
+        }
     }
     if (Chatty) {
-        QStringList names;
-        for (const QColor &colour : std::as_const(tone)) {
-            names << colour.name();
-        }
-        qWarning().noquote() << "ng_titletone:" << window->windowClass() << QStringLiteral("alpha %1").arg(alpha, 0, 'f', 2) << names.join(QLatin1Char(' '));
+        qWarning().noquote() << "ng_titletone:" << window->windowClass() << QStringLiteral("alpha %1").arg(alpha, 0, 'f', 2)
+                             << (tone.isNull() ? QStringLiteral("no tone") : QStringLiteral("%1 px, left %2, middle %3, right %4")
+                                                                                .arg(width)
+                                                                                .arg(QColor(tone.pixel(0, 0)).name(), QColor(tone.pixel(width / 2, 0)).name(), QColor(tone.pixel(width - 1, 0)).name()));
     }
-    tell(window, state, tone);
+    // A new reading is taken only when the next one, a moment later, agrees with it: a window is often on its way to
+    // something else (the empty sheet before its first picture, a page that is loading, a fade), and a bar that
+    // followed each step flashed
+    if (state.told && agree(tone, state.tone)) {
+        state.unsure = QImage();
+        state.confirming = false;
+        return;
+    }
+    if (state.confirming && agree(tone, state.unsure)) {
+        state.confirming = false;
+        state.unsure = QImage();
+        tell(window, state, tone);
+        return;
+    }
+    state.confirming = true;
+    state.unsure = tone;
+    state.wanted = true;
+    state.notBefore = m_clock.elapsed() + Confirm;
 }
 
-void TitleToneEffect::tell(EffectWindow *window, Watched &state, const QList<QColor> &tone)
+void TitleToneEffect::tell(EffectWindow *window, Watched &state, const QImage &tone)
 {
     if (state.told && state.tone == tone) {
         return;
     }
     state.told = true;
     state.tone = tone;
-    QVariantList list;
-    for (const QColor &colour : tone) {
-        list.append(colour);
-    }
-    window->decoration()->setProperty("ngTopTone", list);
+    window->decoration()->setProperty("ngTopTone", tone);
 }
 
 KWIN_EFFECT_FACTORY_SUPPORTED(TitleToneEffect, "metadata.json", return TitleToneEffect::supported();)
