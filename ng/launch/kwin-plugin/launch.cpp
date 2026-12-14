@@ -385,8 +385,20 @@ private:
         // window active already and the start was never ended: the task manager kept a starting entry for seconds
         // after the window was closed, in place of the program's icon, and the busy pointer came back.)
         // (the pre-screen goes once the window has been drawn in its place)
-        QTimer::singleShot(60, this, [this, token] {
+        // (the start is over by now, by the program's request or by the one made above, so the window can be made the
+        // active one from here without leaving the start open. It was the pre-screen that had the focus: when that
+        // went, the focus passed to the window used before it, and the new window stood there unfocused. Once
+        // now, and once more when the pre-screen has gone.)
+        const QPointer<Window> arrivedWindow(window);
+        if (start->over) {
+            workspace()->activateWindow(window, true);
+        }
+        QTimer::singleShot(60, this, [this, token, arrivedWindow] {
             end(token, QStringLiteral("its window took its place"));
+            if (arrivedWindow && workspace()->activeWindow() != arrivedWindow) {
+                workspace()->activateWindow(arrivedWindow, true);
+                tell(QStringLiteral("the window had lost the focus when its pre-screen went: given back"));
+            }
         });
     }
 
