@@ -122,6 +122,16 @@ private:
     }
     QColor m_ngAuroraSecond;
     bool m_ngAuroraCornerLights = true; // the coloured lights in the corners (off: the sheet, the wash and the grain only)
+    // NG Title Tone (the KWin effect in ng/titletone): the colours of the top of the window's content, from left to
+    // right, set by the effect as the dynamic property "ngTopTone". With them the title bar continues the window: an
+    // opaque band in those colours, the caption and the buttons light or dark as they need. Empty: the theme's bar.
+    QList<QColor> m_ngTopTone;
+    bool m_ngTitleTone = true; // breezengrc [Common] TitleTone
+    bool ngToned() const
+    {
+        return m_ngTitleTone && m_ngTopTone.size() >= 2;
+    }
+    QColor ngToneColor() const;
     bool m_ngAuroraAccentRight = false; // the accent's light from the top right, the second light from the top left
     QString m_ngBlurMode = QStringLiteral("frame");
     bool ngAurora() const;
@@ -132,6 +142,7 @@ private:
 
     void createButtons();
     void paintTitleBar(QPainter *painter, const QRectF &repaintRegion);
+    bool event(QEvent *event) override;
     // Breeze NG Aurora: the wash, the lights and the grain of the window over an area of the decoration, centred as
     // the widget style centres them on the window's contents (body: the contents' rectangle; bottom: the third light)
     void ngPaintAuroraLights(QPainter *painter, const QRectF &area, const QRectF &body, bool bottom, const QColor &under = QColor()) const;

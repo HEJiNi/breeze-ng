@@ -35,6 +35,8 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QGuiApplication>
+#include <QEvent>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <cmath>
@@ -164,8 +166,44 @@ void Decoration::setOpacity(qreal value)
 }
 
 //________________________________________________________________
+QColor Decoration::ngToneColor() const
+{
+    // one colour for what must agree with the whole bar (the caption's and the buttons' contrast): the mean of the tone
+    int red = 0, green = 0, blue = 0;
+    for (const QColor &colour : m_ngTopTone) {
+        red += colour.red();
+        green += colour.green();
+        blue += colour.blue();
+    }
+    const int count = qMax(1, int(m_ngTopTone.size()));
+    return QColor(red / count, green / count, blue / count);
+}
+
+bool Decoration::event(QEvent *event)
+{
+    if (event->type() == QEvent::DynamicPropertyChange && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName() == "ngTopTone") {
+        QList<QColor> tone;
+        const QVariantList list = property("ngTopTone").toList();
+        for (const QVariant &entry : list) {
+            const QColor colour = entry.value<QColor>();
+            if (colour.isValid()) {
+                tone.append(colour);
+            }
+        }
+        if (tone != m_ngTopTone) {
+            m_ngTopTone = tone;
+            update();
+        }
+    }
+    return KDecoration3::Decoration::event(event);
+}
+
+//________________________________________________________________
 QColor Decoration::titleBarColor() const
 {
+    if (ngToned() && !hideTitleBar()) {
+        return ngToneColor();
+    }
     if (hideTitleBar()) {
         return window()->color(ColorGroup::Inactive, ColorRole::TitleBar);
     } else if (m_animation->state() == QAbstractAnimation::Running && !ngSteady()) {
@@ -180,6 +218,15 @@ QColor Decoration::titleBarColor() const
 //________________________________________________________________
 QColor Decoration::fontColor() const
 {
+    if (ngToned()) {
+        // on the window's own colours: light or dark as they need, quieter on a window that is not the active one
+        const QColor back = ngToneColor();
+        const bool darkBack = (0.299 * back.redF() + 0.587 * back.greenF() + 0.114 * back.blueF()) < 0.55;
+        const QColor ink = darkBack ? QColor(244, 245, 247) : QColor(28, 30, 36);
+        const qreal strength = (window()->isActive() || ngSteady()) ? 1.0 : 0.6;
+        const qreal shown = m_animation->state() == QAbstractAnimation::Running && !ngSteady() ? 0.6 + 0.4 * m_opacity : strength;
+        return KColorUtils::mix(back, ink, shown);
+    }
     if (m_animation->state() == QAbstractAnimation::Running && !ngSteady()) {
         return KColorUtils::mix(window()->color(ColorGroup::Inactive, ColorRole::Foreground),
                                 window()->color(ColorGroup::Active, ColorRole::Foreground),
@@ -552,6 +599,8 @@ void Decoration::reconfigure()
     m_internalSettings = SettingsProvider::self()->internalSettings(this);
     m_ngGlass = ngGlass();
     m_ngAurora = ngAurora();
+    // (NG Title Tone can be turned off here; without the effect nothing sets the tone and the bar is the theme's)
+    m_ngTitleTone = KConfig(QStringLiteral("breezengrc"), KConfig::SimpleConfig).group(QStringLiteral("Common")).readEntry("TitleTone", true);
     m_ngAuroraLight = KSharedConfig::openConfig(QStringLiteral("kwinrc"))->group(QStringLiteral("org.kde.kdecoration2")).readEntry("theme", QString()).endsWith(QLatin1String("Aurora Light"), Qt::CaseInsensitive);
     {
         // Aurora: the title bar is the same glass as the window's body, with the same lights (breezengrc, as the style)
@@ -914,7 +963,9 @@ void Decoration::paintTitleBar(QPainter *painter, const QRectF &repaintRegion)
     painter->setPen(Qt::NoPen);
 
     // Breeze NG: Soft is a flat tone; Glass is a translucent sheet the compositor blurs behind, with a lit top edge
-    const bool glass = m_ngGlass;
+    // NG Title Tone: the bar continues the top of the window instead, opaque, in the colours read there
+    const bool toned = ngToned() && !window()->isShaded();
+    const bool glass = m_ngGlass && !toned;
     QColor sheet = titleBarColor();
     if (glass) {
         sheet.setAlphaF(ngSheetAlpha(sheet));
@@ -922,6 +973,19 @@ void Decoration::paintTitleBar(QPainter *painter, const QRectF &repaintRegion)
     }
     backBrush = sheet;
     frontBrush = sheet;
+    if (toned) {
+        // the colours from left to right, each at the middle of its part of the window's width
+        const qreal left = borderLeft(), width = qMax<qreal>(1, size().width() - borderLeft() - borderRight());
+        QLinearGradient across(left, 0, left + width, 0);
+        for (int i = 0; i < m_ngTopTone.size(); ++i) {
+            across.setColorAt((i + 0.5) / m_ngTopTone.size(), m_ngTopTone.at(i));
+        }
+        if (m_ngGlass) {
+            painter->setCompositionMode(QPainter::CompositionMode_Source); // (over what a glass bar left there)
+        }
+        backBrush = across;
+        frontBrush = across;
+    }
     painter->setBrush(sheet);
 
     if (isMaximized() || !settings()->isAlphaChannelSupported()) {
@@ -955,7 +1019,7 @@ void Decoration::paintTitleBar(QPainter *painter, const QRectF &repaintRegion)
 
     painter->restore();
 
-    if (m_ngAurora && !window()->isShaded()) {
+    if (m_ngAurora && !window()->isShaded() && !toned) {
         // Aurora: the lights behind the window start here. The same centres as in the widget style (the top corners
         // of the window's contents, that is the bottom corners of the title bar) and the same radii and colours, so
         // the lights run from the title bar into the window without a seam.
