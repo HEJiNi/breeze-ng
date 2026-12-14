@@ -70,8 +70,7 @@ const int Longest = 15000; // ms a pre-screen is up at most, however the start g
 const int OpaqueWait = 420; // ms a wholly opaque window is given to turn into the look's glass (see paintScreen)
 const int Settled = 150; // ms a held window's look has to stay the same before it is shown
 const int HoldLongest = 1500; // ms a program's window is held back at most, waiting for it to show something
-const int Under = 130; // ms the program's window takes to come up under its pre-screen
-const int Dissolve = 320; // ms the pre-screen then takes to fade away over it
+const int Dissolve = 260; // ms the pre-screen takes to dissolve into the program's window
 const int AfterOver = 2500; // ms a pre-screen stays after a start that was told over without a window
 
 bool chatty()
@@ -771,22 +770,45 @@ private:
         // was what stood behind the pre-screen's glass, in place of the desktop: a dark window with a title bar of
         // another shade, until the content came (2026-12-14). So the window is held, not painted at all, while the
         // effect looks at what it has drawn each time it draws; the pre-screen stays as it is, over the desktop.
-        // When the window has something to show:
-        // first it comes up underneath the pre-screen, seen only through the pre-screen's glass, blurred; then the
-        // pre-screen, kept on top throughout, fades away over it and the window clears.
-        screen->setKeepAbove(true); // (over the window, which is the active one and would be on top of it)
+        // When the window has something to show and its look has settled, the pre-screen dissolves into it: the
+        // window comes up, on top, as the pre-screen underneath goes, by as much as keeps the two together as
+        // see-through as one window is on the way from the pre-screen's glass to the window's own. (Brought up whole
+        // under the pre-screen first, as tried before, the two glasses one on the other were a darker, nearly opaque
+        // window for a moment between the pre-screen and the content. The earlier cross-fade flashed because the
+        // window was shown too soon, still in its first opaque look: that is what the holding is for.)
         const QPointer<Window> screenWindow(screen);
         const QString program = start->program;
-        hold(w, [this, w, screenWindow, finish, program](bool content, qint64 waited) {
-            tell(QStringLiteral("%1: its window %2 after %3 ms: it comes up under the pre-screen").arg(program, content ? QStringLiteral("has something to show") : QStringLiteral("still shows nothing")).arg(waited));
-            reveal(w, Under, [this, screenWindow, finish] {
-                if (screenWindow) {
-                    fade(screenWindow, screenWindow->opacity(), 0.0, Dissolve, finish);
-                } else {
-                    finish();
-                }
-            });
+        hold(w, [this, w, screenWindow, finish, program](bool content, qint64 waited, int cover) {
+            tell(QStringLiteral("%1: its window %2 after %3 ms (it hides %4/16 of the desktop): the pre-screen dissolves into it")
+                     .arg(program, content ? QStringLiteral("has settled") : QStringLiteral("still shows nothing"))
+                     .arg(waited)
+                     .arg(cover));
+            if (screenWindow) {
+                const qreal ofScreen = qBound(0.10, sheetAlpha(), 0.98);
+                const qreal ofWindow = qBound(0.10, cover / 16.0, 1.0);
+                fade(screenWindow, screenWindow->opacity(), 0.0, Dissolve, {}, [ofScreen, ofWindow](qreal t) {
+                    // (together: from the pre-screen's glass to the window's, in a straight line)
+                    const qreal together = ofScreen + (ofWindow - ofScreen) * t;
+                    const qreal under = 1.0 - ofWindow * t;
+                    return under <= 0.001 ? 1.0 : qBound(0.0, (1.0 - (1.0 - together) / under) / ofScreen, 1.0);
+                });
+            }
+            reveal(w, Dissolve, finish);
         });
+    }
+
+    // how much of what is behind it the pre-screen's glass hides (the body of a Breeze NG Aurora window, by the look's
+    // settings; a plain sheet otherwise)
+    static qreal sheetAlpha()
+    {
+        const KConfigGroup common = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common"));
+        const KConfigGroup colours = KSharedConfig::openConfig(QStringLiteral("kdeglobals"))->group(QStringLiteral("Colors:Window"));
+        const bool dark = colours.readEntry("BackgroundNormal", QColor(32, 35, 38)).lightnessF() < 0.5;
+        if (common.readEntry("Variant", QString()) != QLatin1String("Aurora")) {
+            return dark ? 0.70 : 0.78;
+        }
+        const int set = common.readEntry("AuroraBodyOpacity", -1);
+        return (set < 0 ? (dark ? 60 : 40) : qBound(10, set, 100)) / 100.0;
     }
 
     // ---- a program's window held back
@@ -794,7 +816,7 @@ private:
     // Held: not painted, though it is there, active and in its place. onReady is called once, when what the window
     // has drawn is no longer an empty sheet, or after HoldLongest however it looks (a window that really is one flat
     // colour). Without onReady it is only parked (a resize of the pre-screen is going on) until hold() or release().
-    void hold(EffectWindow *w, const std::function<void(bool, qint64)> &onReady)
+    void hold(EffectWindow *w, const std::function<void(bool, qint64, int)> &onReady)
     {
         Held held;
         held.onReady = onReady;
@@ -831,7 +853,7 @@ private:
         }
         const auto onReady = found->onReady;
         const qint64 waited = found->since.elapsed();
-        onReady(content, waited);
+        onReady(content, waited, found->sameSince >= 0 ? found->cover : 16);
     }
 
     // shown again at once, as any window
@@ -1120,7 +1142,7 @@ private:
         double share = 0;
         qint64 sameSince = -1;
         QElapsedTimer since;
-        std::function<void(bool, qint64)> onReady;
+        std::function<void(bool, qint64, int)> onReady;
     };
     QHash<EffectWindow *, QElapsedTimer> m_looking; // (a debugging aid: see look())
     QHash<EffectWindow *, Held> m_held; // programs' windows held back until they have something to show
