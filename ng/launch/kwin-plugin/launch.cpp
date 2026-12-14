@@ -22,6 +22,7 @@
 #include <wayland_server.h>
 #include <window.h>
 #include <workspace.h>
+#include <xdgactivationv1.h>
 
 #include <KService>
 
@@ -170,6 +171,7 @@ private:
         QIcon icon;
         QPointer<PreScreen> screen;
         bool windowCame = false;
+        bool over = false; // the compositor was told the start is over (the program asked to be activated with its token)
     };
 
     // ---- whose start
@@ -247,6 +249,9 @@ private:
     void over(const QString &token)
     {
         for (Start &start : m_starts) {
+            if (start.token == token) {
+                start.over = true;
+            }
             if (start.token == token && !start.windowCame) {
                 tell(QStringLiteral("%1: the start is told over, no window yet").arg(start.program));
                 QTimer::singleShot(AfterOver, this, [this, token] {
@@ -355,6 +360,15 @@ private:
         }
         const RectF place = screen->frameGeometry();
         w->setData(WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+        // The start is ended here when the program's own request did not end it. That request is refused while the
+        // user is moving a window, the pre-screen in this case: the start then stayed open, and the task manager kept
+        // a starting entry in place of the program's icon for seconds after the window was closed (2026-12-14). The
+        // pre-screen has been let go just above, so the same request, made for the window with the start's own token,
+        // goes through now: it makes the window the active one and ends the start.
+        if (!start->over && waylandServer() && waylandServer()->xdgActivationIntegration() && window->surface()) {
+            waylandServer()->xdgActivationIntegration()->activateSurface(window->surface(), token);
+            tell(QStringLiteral("%1: the start had not been ended, ended here (now told over: %2)").arg(start->program).arg(find(window->desktopFileName()) && find(window->desktopFileName())->over));
+        }
         if (window->maximizeMode() == MaximizeRestore && !window->isFullScreen()) {
             window->moveResize(place);
             if (dragged) {
