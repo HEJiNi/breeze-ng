@@ -297,6 +297,26 @@ private:
             // (the place remembered is the whole frame's, title bar included)
             window->moveResize(RectF(known));
         }
+        // A program whose window was maximized last time: its pre-screen is maximized too. The place kept for it is
+        // the one it goes back to when it is no longer maximized; shown there, the pre-screen of a maximized Firefox
+        // came up small in a corner (2026-12-14).
+        // (Also a place that is as large as the room the panels leave, or larger: what some programs give as the place
+        // to go back to when they are maximized, Firefox for one, is the whole screen set off to a corner. And a
+        // place that hangs out of that room is brought back into it.)
+        const RectF area = workspace()->clientArea(MaximizeArea, window);
+        const bool fills = known.isValid() && known.width() >= area.width() - 2 && known.height() >= area.height() - 2;
+        if (m_places.value(QStringLiteral("Maximized/") + start->program).toBool() || fills) {
+            window->setMaximize(true, true);
+        } else if (known.isValid() && area.isValid()) {
+            RectF inside = window->frameGeometry();
+            inside.setWidth(qMin(inside.width(), area.width()));
+            inside.setHeight(qMin(inside.height(), area.height()));
+            inside.moveLeft(qBound(area.left(), inside.left(), area.right() - inside.width()));
+            inside.moveTop(qBound(area.top(), inside.top(), area.bottom() - inside.height()));
+            if (inside != window->frameGeometry()) {
+                window->moveResize(inside);
+            }
+        }
         workspace()->activateWindow(window);
         tell(QStringLiteral("%1: pre-screen at %2%3").arg(start->program, rectText(window->frameGeometry()), known.isValid() ? QString() : QStringLiteral(" (no place known)")));
     }
@@ -415,7 +435,12 @@ private:
         if (start->over) {
             workspace()->activateWindow(window, true);
         }
-        if (window->maximizeMode() == MaximizeRestore && !window->isFullScreen()) {
+        if (screen->maximizeMode() == MaximizeFull && !window->isFullScreen()) {
+            // (the pre-screen fills the screen, by what was remembered or by the user's hand meanwhile: so does the window)
+            if (window->maximizeMode() != MaximizeFull) {
+                window->setMaximize(true, true);
+            }
+        } else if (window->maximizeMode() == MaximizeRestore && !window->isFullScreen()) {
             window->moveResize(place);
             if (dragged) {
                 const bool taken = window->performMousePressCommand(Options::MouseUnrestrictedMove, effects->cursorPos());
@@ -460,6 +485,7 @@ private:
             return;
         }
         m_places.setValue(program, QRect(qRound(g.x()), qRound(g.y()), qRound(g.width()), qRound(g.height())));
+        m_places.setValue(QStringLiteral("Maximized/") + program, window->maximizeMode() == MaximizeFull);
         tell(QStringLiteral("%1: place remembered %2").arg(program, rectText(g)));
     }
 
