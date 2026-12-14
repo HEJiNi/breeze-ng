@@ -171,6 +171,27 @@ QColor Decoration::ngToneColor() const
     return m_ngToneMean;
 }
 
+QColor Decoration::ngToneColorUnder(const QRectF &part) const
+{
+    // the mean of the row under a part of the bar (the caption): the whole row's mean says little where the row has a
+    // light stretch in a dark one
+    if (m_ngTopTone.width() < 2 || part.width() <= 0) {
+        return m_ngToneMean;
+    }
+    const qreal left = borderLeft(), width = qMax<qreal>(1, size().width() - borderLeft() - borderRight());
+    const int from = qBound(0, int((part.left() - left) / width * m_ngTopTone.width()), m_ngTopTone.width() - 1);
+    const int to = qBound(from + 1, int(std::ceil((part.right() - left) / width * m_ngTopTone.width())), m_ngTopTone.width());
+    const QRgb *row = reinterpret_cast<const QRgb *>(m_ngTopTone.constScanLine(0));
+    qint64 red = 0, green = 0, blue = 0;
+    for (int x = from; x < to; ++x) {
+        red += qRed(row[x]);
+        green += qGreen(row[x]);
+        blue += qBlue(row[x]);
+    }
+    const int count = to - from;
+    return QColor(red / count, green / count, blue / count);
+}
+
 bool Decoration::event(QEvent *event)
 {
     if (event->type() == QEvent::DynamicPropertyChange && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName() == "ngTopTone") {
@@ -216,6 +237,11 @@ QColor Decoration::titleBarColor() const
     if (ngToned() && !hideTitleBar()) {
         return ngToneColor();
     }
+    return ngThemeBarColor();
+}
+
+QColor Decoration::ngThemeBarColor() const
+{
     if (hideTitleBar()) {
         return window()->color(ColorGroup::Inactive, ColorRole::TitleBar);
     } else if (m_animation->state() == QAbstractAnimation::Running && !ngSteady()) {
@@ -243,7 +269,8 @@ QColor Decoration::ngFontTarget() const
 {
     if (ngToned()) {
         // on the window's own colours: light or dark as they need, quieter on a window that is not the active one
-        const QColor back = ngToneColor();
+        // (the row under the caption itself; a format the row cannot be read in as 32 bits falls back to the whole mean)
+        const QColor back = m_ngTopTone.depth() == 32 ? ngToneColorUnder(captionRect().first) : ngToneColor();
         const bool darkBack = (0.299 * back.redF() + 0.587 * back.greenF() + 0.114 * back.blueF()) < 0.55;
         const QColor ink = darkBack ? QColor(244, 245, 247) : QColor(28, 30, 36);
         const qreal strength = (window()->isActive() || ngSteady()) ? 1.0 : 0.6;
@@ -1002,7 +1029,9 @@ void Decoration::paintTitleBar(QPainter *painter, const QRectF &repaintRegion)
     }
     const bool toned = baseTone.width() >= 2 && !window()->isShaded();
     const bool glass = m_ngGlass && !toned;
-    QColor sheet = titleBarColor();
+    // (under a row that fades in or out lies the theme's own bar, in the theme's colour: not the tone's mean, which
+    // would change the whole bar at once before the fade)
+    QColor sheet = toned ? titleBarColor() : ngThemeBarColor();
     if (glass) {
         sheet.setAlphaF(ngSheetAlpha(sheet));
         painter->setCompositionMode(QPainter::CompositionMode_Source);

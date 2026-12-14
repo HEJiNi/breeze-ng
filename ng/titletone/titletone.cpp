@@ -72,6 +72,17 @@ TitleToneEffect::TitleToneEffect()
     }
 }
 
+TitleToneEffect::~TitleToneEffect()
+{
+    // (the decorations outlive the effect: without this each window kept the last row it was given)
+    for (auto it = m_windows.begin(); it != m_windows.end(); ++it) {
+        EffectWindow *window = it.key();
+        if (it->told && !it->tone.isNull() && !window->isDeleted() && window->decoration()) {
+            window->decoration()->setProperty("ngTopTone", QImage());
+        }
+    }
+}
+
 bool TitleToneEffect::supported()
 {
     return effects->isOpenGLCompositing();
@@ -226,7 +237,7 @@ void TitleToneEffect::read(EffectWindow *window, Watched &state)
                 break;
             }
             for (int c = 0; c < 3; ++c) {
-                channel[c][y] = qMin(255, pixel[c] * 255 / alpha); // (the texture holds premultiplied colours)
+                channel[c][y] = pixel[c]; // (Format_RGBA8888 holds the colours as they are, not multiplied by alpha)
             }
         }
         if (holes) {
@@ -330,7 +341,8 @@ void TitleToneEffect::read(EffectWindow *window, Watched &state)
     // The top of the window does not stay (a film, an animation right under the title bar): a bar that took a frame
     // now and then would be a stale stripe of the picture. It becomes a plain dark bar, as players have around a
     // film, until two readings agree again (the film paused or ended). Then the readings also come at the slow pace.
-    if (state.confirming) {
+    const bool again = state.confirming; // this reading was itself the confirming one, and it did not agree
+    if (again) {
         ++state.misses;
     }
     const bool moving = state.misses >= Restless;
@@ -342,7 +354,9 @@ void TitleToneEffect::read(EffectWindow *window, Watched &state)
     state.confirming = true;
     state.unsure = tone;
     state.wanted = true;
-    state.notBefore = m_clock.elapsed() + (moving ? Pause : Confirm);
+    // (one short wait for the reading that confirms; a reading that failed to confirm waits the usual pause, or a
+    // window that changes at every frame would be read at the short pace for as long as it does)
+    state.notBefore = m_clock.elapsed() + (moving || again ? Pause : Confirm);
 }
 
 void TitleToneEffect::tell(EffectWindow *window, Watched &state, const QImage &tone)

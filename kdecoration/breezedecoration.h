@@ -142,6 +142,8 @@ private:
         return m_ngTitleTone && m_ngTopTone.width() >= 2;
     }
     QColor ngToneColor() const;
+    QColor ngToneColorUnder(const QRectF &part) const;
+    QColor ngThemeBarColor() const;
     bool m_ngAuroraAccentRight = false; // the accent's light from the top right, the second light from the top left
     QString m_ngBlurMode = QStringLiteral("frame");
     bool ngAurora() const;

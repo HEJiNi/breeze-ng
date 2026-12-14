@@ -23,6 +23,7 @@ class TitleToneEffect : public Effect
 
 public:
     TitleToneEffect();
+    ~TitleToneEffect() override;
 
     static bool supported();
 
