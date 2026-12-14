@@ -51,6 +51,7 @@
 
 #include <cmath>
 #include <functional>
+#include <memory>
 
 namespace KWin
 {
@@ -754,17 +755,70 @@ private:
             window->setOpacity(own);
             QTimer::singleShot(60, this, finish);
         } else {
+            // Not at once. A window's first picture is often an empty sheet, black or white, and what it really shows
+            // comes with the next (Discover, System Settings, most programs made with QML): dissolved into at once,
+            // that sheet flashed through the pre-screen. The window stays unseen until it has drawn again, or for a
+            // quarter of a second at most (a program that draws once and is done).
             window->setOpacity(0.0);
-            fade(window, 0.0, own, Dissolve);
-            fade(screen, screen->opacity(), 0.0, Dissolve, finish);
+            const QPointer<Window> screenWindow(screen);
+            auto *waiting = new QObject(this);
+            const auto drawn = std::make_shared<int>(0);
+            const auto since = std::make_shared<QElapsedTimer>();
+            since->start();
+            const auto go = [this, waiting, arrivedWindow, screenWindow, own, finish] {
+                waiting->deleteLater();
+                if (!arrivedWindow) {
+                    finish();
+                    return;
+                }
+                fade(arrivedWindow, 0.0, own, Dissolve);
+                if (screenWindow) {
+                    // (as the window comes up the pre-screen goes, by as much as keeps the two glasses together as
+                    // see-through as one: fading each by the same amount, half way they let a quarter more of the
+                    // desktop through, and the change was seen as a flash of light)
+                    const qreal glass = sheetAlpha();
+                    fade(screenWindow, screenWindow->opacity(), 0.0, Dissolve, finish, [glass](qreal t) {
+                        return qBound(0.0, (1.0 - (1.0 - glass) / (1.0 - glass * t)) / glass, 1.0);
+                    });
+                } else {
+                    QTimer::singleShot(Dissolve, this, finish);
+                }
+            };
+            connect(w, &EffectWindow::windowDamaged, waiting, [drawn, since, go, waiting] {
+                if (++*drawn >= 2 && since->elapsed() >= 60 && !waiting->property("gone").toBool()) {
+                    waiting->setProperty("gone", true);
+                    go();
+                }
+            });
+            QTimer::singleShot(250, waiting, [go, waiting] {
+                if (!waiting->property("gone").toBool()) {
+                    waiting->setProperty("gone", true);
+                    go();
+                }
+            });
         }
+    }
+
+    // how much of what is behind it the glass of a window hides (the body of a Breeze NG Aurora window, by the look's
+    // settings; a plain sheet otherwise): what the dissolve is reckoned with
+    static qreal sheetAlpha()
+    {
+        const KConfigGroup common = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common"));
+        const KConfigGroup colours = KSharedConfig::openConfig(QStringLiteral("kdeglobals"))->group(QStringLiteral("Colors:Window"));
+        const bool dark = colours.readEntry("BackgroundNormal", QColor(32, 35, 38)).lightnessF() < 0.5;
+        if (common.readEntry("Variant", QString()) != QLatin1String("Aurora")) {
+            return dark ? 0.70 : 0.78;
+        }
+        const int set = common.readEntry("AuroraBodyOpacity", -1);
+        return qBound(0.10, (set < 0 ? (dark ? 60 : 40) : qBound(10, set, 100)) / 100.0, 0.98);
     }
 
     // ---- fades
 
     // A window's opacity taken from one value to another. What each fade is heading for is kept, so that no window is
     // left half seen if this effect goes in the middle of one.
-    void fade(Window *window, qreal from, qreal to, int milliseconds, const std::function<void()> &then = {})
+    // (curve: the opacity at each moment of the fade, 0 to 1 of the time, in place of the straight way from one to the other)
+    void fade(Window *window, qreal from, qreal to, int milliseconds, const std::function<void()> &then = {}, const std::function<qreal(qreal)> &curve = {})
     {
         auto *animation = new QVariantAnimation(this);
         const QPointer<Window> guarded(window);
@@ -772,13 +826,14 @@ private:
         connect(window, &QObject::destroyed, this, [this, window] {
             m_fading.remove(window);
         });
-        animation->setStartValue(from);
-        animation->setEndValue(to);
+        // (with a curve the animation runs the time, 0 to 1, and the curve says the opacity)
+        animation->setStartValue(curve ? 0.0 : from);
+        animation->setEndValue(curve ? 1.0 : to);
         animation->setDuration(milliseconds);
         animation->setEasingCurve(QEasingCurve::InOutCubic);
-        connect(animation, &QVariantAnimation::valueChanged, this, [guarded](const QVariant &value) {
+        connect(animation, &QVariantAnimation::valueChanged, this, [guarded, curve](const QVariant &value) {
             if (guarded) {
-                guarded->setOpacity(value.toReal());
+                guarded->setOpacity(curve ? curve(value.toReal()) : value.toReal());
             }
         });
         connect(animation, &QVariantAnimation::finished, this, [this, guarded, window, to, then] {
