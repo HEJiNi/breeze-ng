@@ -355,7 +355,8 @@ private:
         // up in its place under the same pointer, so the drag goes on with the real window. Before, the pre-screen
         // went away under the hand and the drag ended there)
         const bool dragged = screen->isInteractiveMove();
-        if (dragged || screen->isInteractiveResize()) {
+        const bool resized = screen->isInteractiveResize(); // (by an edge or a corner: handed over in the same way)
+        if (dragged || resized) {
             screen->endInteractiveMoveResize();
         }
         const RectF place = screen->frameGeometry();
@@ -369,35 +370,43 @@ private:
             waylandServer()->xdgActivationIntegration()->activateSurface(window->surface(), token);
             tell(QStringLiteral("%1: the start had not been ended, ended here (now told over: %2)").arg(start->program).arg(find(window->desktopFileName()) && find(window->desktopFileName())->over));
         }
+        // The window is made the active one here, before the drag is handed to it: a window that is being moved
+        // cannot be given the focus (tried four times in a second during a drag, 2026-12-14: none took, the one at
+        // the button's release did), so asked after the hand-over it stayed unfocused for as long as the drag went on.
+        // Only once the start is over (by the program's request, or by the one made just above): made active
+        // earlier, the program's request would find nothing to do and the start would stay open.
+        if (start->over) {
+            workspace()->activateWindow(window, true);
+        }
         if (window->maximizeMode() == MaximizeRestore && !window->isFullScreen()) {
             window->moveResize(place);
-            if (dragged) {
-                const bool taken = window->performMousePressCommand(Options::MouseUnrestrictedMove, effects->cursorPos());
-                tell(QStringLiteral("%1: the pre-screen was being dragged, the drag %2").arg(start->program, taken ? QStringLiteral("goes on with the window") : QStringLiteral("could not be handed over")));
+            if (dragged || resized) {
+                // (a resize is taken up by the edge or corner the pointer is at, which is the one that was held)
+                const bool taken = window->performMousePressCommand(dragged ? Options::MouseUnrestrictedMove : Options::MouseUnrestrictedResize, effects->cursorPos());
+                tell(QStringLiteral("%1: the pre-screen was being %2, that %3")
+                         .arg(start->program, dragged ? QStringLiteral("dragged") : QStringLiteral("resized"), taken ? QStringLiteral("goes on with the window") : QStringLiteral("could not be handed over")));
             }
         }
         tell(QStringLiteral("%1: its window is there, put at %2 (it came at %3)").arg(start->program, rectText(place), rectText(w->frameGeometry())));
         if (EffectWindow *screenEffect = screen->effectWindow()) {
             screenEffect->setData(WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
         }
-        // (The window is not made the active one from here: the program asks that itself, with the token of its start,
-        // and that request is what ends the start for the compositor. Activated here first, the request found the
-        // window active already and the start was never ended: the task manager kept a starting entry for seconds
-        // after the window was closed, in place of the program's icon, and the busy pointer came back.)
-        // (the pre-screen goes once the window has been drawn in its place)
-        // (the start is over by now, by the program's request or by the one made above, so the window can be made the
-        // active one from here without leaving the start open. It was the pre-screen that had the focus: when that
-        // went, the focus passed to the window used before it, and the new window stood there unfocused. Once
-        // now, and once more when the pre-screen has gone.)
+        // (the pre-screen goes once the window has been drawn in its place; should the focus have gone elsewhere with
+        // it, the window gets it back)
         const QPointer<Window> arrivedWindow(window);
-        if (start->over) {
-            workspace()->activateWindow(window, true);
-        }
         QTimer::singleShot(60, this, [this, token, arrivedWindow] {
+            const bool over = [this, &token] {
+                for (const Start &known : std::as_const(m_starts)) {
+                    if (known.token == token) {
+                        return known.over;
+                    }
+                }
+                return false;
+            }();
             end(token, QStringLiteral("its window took its place"));
-            if (arrivedWindow && workspace()->activeWindow() != arrivedWindow) {
+            if (over && arrivedWindow && workspace()->activeWindow() != arrivedWindow) {
                 workspace()->activateWindow(arrivedWindow, true);
-                tell(QStringLiteral("the window had lost the focus when its pre-screen went: given back"));
+                tell(QStringLiteral("the focus had gone elsewhere with the pre-screen: given to the window"));
             }
         });
     }
