@@ -18,6 +18,7 @@
 #include <effect/effect.h>
 #include <effect/effecthandler.h>
 #include <effect/effectwindow.h>
+#include <options.h>
 #include <wayland_server.h>
 #include <window.h>
 #include <workspace.h>
@@ -331,10 +332,21 @@ private:
         }
         // In the pre-screen's place, as it is now (it may have been moved or resized meanwhile), with no animation of
         // its own: it does not open, it is what was there
+        // (held by the pointer at this moment: the pre-screen is let go where it is, and the program's window is taken
+        // up in its place under the same pointer, so the drag goes on with the real window. Before, the pre-screen
+        // went away under the hand and the drag ended there)
+        const bool dragged = screen->isInteractiveMove();
+        if (dragged || screen->isInteractiveResize()) {
+            screen->endInteractiveMoveResize();
+        }
         const RectF place = screen->frameGeometry();
         w->setData(WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
         if (window->maximizeMode() == MaximizeRestore && !window->isFullScreen()) {
             window->moveResize(place);
+            if (dragged) {
+                const bool taken = window->performMousePressCommand(Options::MouseUnrestrictedMove, effects->cursorPos());
+                tell(QStringLiteral("%1: the pre-screen was being dragged, the drag %2").arg(start->program, taken ? QStringLiteral("goes on with the window") : QStringLiteral("could not be handed over")));
+            }
         }
         tell(QStringLiteral("%1: its window is there, put at %2 (it came at %3)").arg(start->program, rectText(place), rectText(w->frameGeometry())));
         if (EffectWindow *screenEffect = screen->effectWindow()) {
