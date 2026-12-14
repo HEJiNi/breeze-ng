@@ -172,6 +172,7 @@ private:
         QPointer<PreScreen> screen;
         bool windowCame = false;
         bool over = false; // the compositor was told the start is over (the program asked to be activated with its token)
+        bool maximized = false; // the pre-screen fills the screen, as the program's window did last time
         QPointer<Window> waiting; // the program's window, there but kept unseen until the pre-screen is let go (a resize)
     };
 
@@ -306,7 +307,10 @@ private:
         const RectF area = workspace()->clientArea(MaximizeArea, window);
         const bool fills = known.isValid() && known.width() >= area.width() - 2 && known.height() >= area.height() - 2;
         if (m_places.value(QStringLiteral("Maximized/") + start->program).toBool() || fills) {
-            window->setMaximize(true, true);
+            // (a window of the compositor's own cannot be maximized as a program's can, the request does nothing: it
+            // is given the room a maximized window fills)
+            start->maximized = true;
+            window->moveResize(area);
         } else if (known.isValid() && area.isValid()) {
             RectF inside = window->frameGeometry();
             inside.setWidth(qMin(inside.width(), area.width()));
@@ -318,7 +322,8 @@ private:
             }
         }
         workspace()->activateWindow(window);
-        tell(QStringLiteral("%1: pre-screen at %2%3").arg(start->program, rectText(window->frameGeometry()), known.isValid() ? QString() : QStringLiteral(" (no place known)")));
+        tell(QStringLiteral("%1: pre-screen at %2%3%4")
+                 .arg(start->program, rectText(window->frameGeometry()), known.isValid() ? QString() : QStringLiteral(" (no place known)"), start->maximized ? QStringLiteral(" (filling the screen)") : QString()));
     }
 
     Window *windowOf(const Start &start) const
@@ -435,7 +440,7 @@ private:
         if (start->over) {
             workspace()->activateWindow(window, true);
         }
-        if (screen->maximizeMode() == MaximizeFull && !window->isFullScreen()) {
+        if (start->maximized && !dragged && !window->isFullScreen()) {
             // (the pre-screen fills the screen, by what was remembered or by the user's hand meanwhile: so does the window)
             if (window->maximizeMode() != MaximizeFull) {
                 window->setMaximize(true, true);
