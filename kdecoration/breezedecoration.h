@@ -115,10 +115,13 @@ private:
     qreal m_ngAuroraLights = 1.0;
     int m_ngAuroraGrain = 30;
     bool m_ngAuroraDim = true;
-    //* Breeze NG Aurora with "dim windows in the background" off: the frame looks the same in front and behind
+    //* Breeze NG Aurora with "dim windows in the background" off: the frame looks the same in front and behind.
+    //* Also a window that asks for it with the dynamic property "ngShowActive": NG Launch's pre-screen, which never has
+    //* the focus (a window of the compositor's own) and stands for a window that will; dimmed, its title bar was a
+    //* different glass from its body.
     bool ngSteady() const
     {
-        return m_ngAurora && !m_ngAuroraDim;
+        return (m_ngAurora && !m_ngAuroraDim) || property("ngShowActive").toBool();
     }
     QColor m_ngAuroraSecond;
     bool m_ngAuroraCornerLights = true; // the coloured lights in the corners (off: the sheet, the wash and the grain only)

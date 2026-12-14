@@ -25,6 +25,7 @@
 #include <xdgactivationv1.h>
 
 #include <KConfigGroup>
+#include <KDecoration3/Decoration>
 #include <KService>
 #include <KSharedConfig>
 
@@ -581,6 +582,12 @@ private:
         if (EffectWindow *effect = window->effectWindow()) {
             effect->setData(WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
             effect->setData(WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+        }
+        // (its frame is drawn as an active window's: it never has the focus, and a dimmed title bar over a body that
+        // is not dimmed made two different glasses of one window. Breeze NG's decoration reads this; others ignore it.)
+        if (KDecoration3::Decoration *decoration = window->decoration()) {
+            decoration->setProperty("ngShowActive", true);
+            decoration->update();
         }
         window->setOpacity(0.0);
         fade(window, 0.0, 1.0, 140);
