@@ -119,6 +119,15 @@ public:
     LaunchEffect()
         : m_places(QStringLiteral("ng-launch"), QStringLiteral("places"))
     {
+        // (the pre-screen is the sign that a program is starting: the icon bouncing by the pointer is not shown
+        // beside it. It comes back when this effect goes.)
+        // (not from inside the loading of this effect, nor from inside its unloading: a moment later)
+        m_bouncing = effects->isEffectLoaded(QStringLiteral("startupfeedback"));
+        if (m_bouncing) {
+            QTimer::singleShot(0, this, [] {
+                effects->unloadEffect(QStringLiteral("startupfeedback"));
+            });
+        }
         connect(effects, &EffectsHandler::startupAdded, this, &LaunchEffect::started);
         connect(effects, &EffectsHandler::startupRemoved, this, &LaunchEffect::over);
         connect(effects, &EffectsHandler::windowAdded, this, &LaunchEffect::arrived);
@@ -145,6 +154,11 @@ public:
     {
         for (Start &start : m_starts) {
             delete start.screen;
+        }
+        if (m_bouncing) {
+            QTimer::singleShot(0, effects, [] {
+                effects->loadEffect(QStringLiteral("startupfeedback"));
+            });
         }
     }
 
@@ -352,7 +366,10 @@ private:
         if (EffectWindow *screenEffect = screen->effectWindow()) {
             screenEffect->setData(WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
         }
-        workspace()->activateWindow(window);
+        // (The window is not made the active one from here: the program asks that itself, with the token of its start,
+        // and that request is what ends the start for the compositor. Activated here first, the request found the
+        // window active already and the start was never ended: the task manager kept a starting entry for seconds
+        // after the window was closed, in place of the program's icon, and the busy pointer came back.)
         // (the pre-screen goes once the window has been drawn in its place)
         QTimer::singleShot(60, this, [this, token] {
             end(token, QStringLiteral("its window took its place"));
@@ -379,6 +396,7 @@ private:
     QList<Start> m_starts;
     QSet<Window *> m_early;
     QSettings m_places;
+    bool m_bouncing = false; // KWin's own start feedback was on when this effect came
 };
 
 KWIN_EFFECT_FACTORY(LaunchEffect, "metadata.json")
