@@ -12,10 +12,10 @@ include(KDECompilerSettings NO_POLICY_SCOPE)
 
 # (KWin::kwin names these in its link interface: they must be found before it)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui DBus Quick Widgets)
-find_package(KF6 REQUIRED COMPONENTS Config CoreAddons WindowSystem)
+find_package(KF6 REQUIRED COMPONENTS Config CoreAddons Service WindowSystem)
 find_package(KWin REQUIRED)
 find_package(epoxy REQUIRED)
 
 kcoreaddons_add_plugin(ng_launch INSTALL_NAMESPACE "kwin/effects/plugins")
 target_sources(ng_launch PRIVATE launch.cpp)
-target_link_libraries(ng_launch PRIVATE Qt6::Core Qt6::Gui KF6::CoreAddons KF6::ConfigCore KWin::kwin)
+target_link_libraries(ng_launch PRIVATE Qt6::Core Qt6::Gui KF6::CoreAddons KF6::ConfigCore KF6::Service KWin::kwin)
