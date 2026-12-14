@@ -39,6 +39,8 @@ private:
         qint64 notBefore = 0; // not before this time (ms of m_clock)
         QImage unsure; // a reading that differs from what the decoration was told, waiting for the next to agree
         bool confirming = false;
+        int misses = 0; // readings in a row that the next one did not confirm
+        int calm = 0; // while taken as moving: readings in a row that agreed
         QImage tone;
         bool told = false;
     };

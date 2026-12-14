@@ -10,6 +10,7 @@
 
 #include <KDecoration3/Decoration>
 
+#include <QFileInfo>
 #include <QImage>
 #include <QVariant>
 
@@ -28,7 +29,11 @@ const int Spread = 20; // a pixel takes the middle value of the 2 * Spread + 1 a
 const qint64 Pause = 600; // ms between two readings of one window
 const qint64 Settle = 350; // ms a new window is left alone before its first reading
 const qint64 Confirm = 220; // ms after which a new reading is read again, to see that it stays
-const bool Chatty = qEnvironmentVariableIsSet("NG_TITLETONE_DEBUG");
+const bool ChattyByEnvironment = qEnvironmentVariableIsSet("NG_TITLETONE_DEBUG");
+// (the file can be made and removed while KWin runs, whose environment cannot be changed then)
+#define Chatty (ChattyByEnvironment || QFileInfo::exists(QStringLiteral("/tmp/ng-titletone-debug")))
+const int Restless = 3; // after so many readings in a row that did not stay, the top of the window is taken as moving
+const int Still = 10; // and after so many in a row that agree (some six seconds), as still again: a film that waits a moment at the end of its loop is not still
 
 }
 
@@ -149,7 +154,7 @@ bool agree(const QImage &a, const QImage &b)
         return a.isNull() && b.isNull();
     }
     if (a.width() != b.width()) {
-        return false;
+        return false; // (also a plain bar against a real row: the row has to be confirmed by a second one)
     }
     const QRgb *one = reinterpret_cast<const QRgb *>(a.constScanLine(0));
     const QRgb *other = reinterpret_cast<const QRgb *>(b.constScanLine(0));
@@ -302,18 +307,42 @@ void TitleToneEffect::read(EffectWindow *window, Watched &state)
     if (state.told && agree(tone, state.tone)) {
         state.unsure = QImage();
         state.confirming = false;
+        state.misses = 0;
         return;
     }
     if (state.confirming && agree(tone, state.unsure)) {
+        // (a window taken as moving needs more than one pair that agrees to be taken as still again: two frames of
+        // a slow scene are alike, and the bar went back and forth)
+        if (state.misses >= Restless && ++state.calm < Still) {
+            state.unsure = tone;
+            state.wanted = true;
+            state.notBefore = m_clock.elapsed() + Pause;
+            return;
+        }
         state.confirming = false;
         state.unsure = QImage();
+        state.misses = 0;
+        state.calm = 0;
         tell(window, state, tone);
         return;
+    }
+    state.calm = 0;
+    // The top of the window does not stay (a film, an animation right under the title bar): a bar that took a frame
+    // now and then would be a stale stripe of the picture. It becomes a plain dark bar, as players have around a
+    // film, until two readings agree again (the film paused or ended). Then the readings also come at the slow pace.
+    if (state.confirming) {
+        ++state.misses;
+    }
+    const bool moving = state.misses >= Restless;
+    if (moving) {
+        QImage dark(2, 1, QImage::Format_RGB32);
+        dark.fill(QColor(14, 15, 18));
+        tell(window, state, dark);
     }
     state.confirming = true;
     state.unsure = tone;
     state.wanted = true;
-    state.notBefore = m_clock.elapsed() + Confirm;
+    state.notBefore = m_clock.elapsed() + (moving ? Pause : Confirm);
 }
 
 void TitleToneEffect::tell(EffectWindow *window, Watched &state, const QImage &tone)
