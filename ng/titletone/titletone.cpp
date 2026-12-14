@@ -24,7 +24,7 @@ namespace KWin
 namespace
 {
 const int Rows = 5; // how deep the strip is, in logical pixels (shallow: what a program writes at its top starts lower)
-const int Parts = 12; // how many colours across the width
+const int Parts = 64; // how many colours across the width: enough to follow a blurred picture without a visible step
 const qint64 Pause = 600; // ms between two readings of one window
 const bool Chatty = qEnvironmentVariableIsSet("NG_TITLETONE_DEBUG");
 
@@ -162,7 +162,7 @@ void TitleToneEffect::read(EffectWindow *window, Watched &state)
         return;
     }
     const QImage image = texture->toImage().convertToFormat(QImage::Format_RGBA8888);
-    if (image.isNull() || image.width() < Parts) {
+    if (image.isNull() || image.width() < Parts * 2) {
         return;
     }
 
@@ -176,7 +176,7 @@ void TitleToneEffect::read(EffectWindow *window, Watched &state)
         QList<int> red, green, blue;
         for (int y = 1; y < image.height() - 1; ++y) {
             const uchar *line = image.constScanLine(y);
-            for (int x = from; x < to; x += 2) {
+            for (int x = from; x < to; ++x) {
                 const uchar *pixel = line + x * 4;
                 const int alpha = pixel[3];
                 alphaSum += alpha;
@@ -195,7 +195,18 @@ void TitleToneEffect::read(EffectWindow *window, Watched &state)
         }
         tone.append(QColor(middle(red), middle(green), middle(blue)));
     }
-    const qint64 samples = qint64(Parts) * (image.height() - 2) * ((image.width() / Parts + 1) / 2);
+    // a part that stands out from both its neighbours (a letter or an icon filled most of it) takes the middle of the
+    // three: an edge in the picture stays where it is, a lone spike goes
+    if (tone.size() >= 3) {
+        const QList<QColor> read = tone;
+        for (int i = 1; i < read.size() - 1; ++i) {
+            QList<int> red{read.at(i - 1).red(), read.at(i).red(), read.at(i + 1).red()};
+            QList<int> green{read.at(i - 1).green(), read.at(i).green(), read.at(i + 1).green()};
+            QList<int> blue{read.at(i - 1).blue(), read.at(i).blue(), read.at(i + 1).blue()};
+            tone[i] = QColor(middle(red), middle(green), middle(blue));
+        }
+    }
+    const qint64 samples = qint64(image.height() - 2) * image.width();
     const double alpha = samples > 0 ? double(alphaSum) / (255.0 * samples) : 0;
     if (alpha < 0.97) {
         tone.clear();
