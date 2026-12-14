@@ -24,13 +24,19 @@
 #include <workspace.h>
 #include <xdgactivationv1.h>
 
+#include <KConfigGroup>
 #include <KService>
+#include <KSharedConfig>
+
+#include "auroralights.h" // (ng/auroralights.h: the lights of a window computed and dithered)
 
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
 #include <QIcon>
+#include <QImage>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -38,7 +44,12 @@
 #include <QRasterWindow>
 #include <QSet>
 #include <QSettings>
+#include <QSurfaceFormat>
 #include <QTimer>
+#include <QVariantAnimation>
+
+#include <cmath>
+#include <functional>
 
 namespace KWin
 {
@@ -48,6 +59,7 @@ namespace
 // ms before a pre-screen shows: a program that is there sooner shows nothing (NG_LAUNCH_DELAY sets another, for trials)
 const int Delay = qEnvironmentVariableIsSet("NG_LAUNCH_DELAY") ? qEnvironmentVariableIntValue("NG_LAUNCH_DELAY") : 150;
 const int Longest = 15000; // ms a pre-screen is up at most, however the start goes
+const int Dissolve = 200; // ms the pre-screen takes to dissolve into the program's window
 const int AfterOver = 2500; // ms a pre-screen stays after a start that was told over without a window
 
 bool chatty()
@@ -73,17 +85,67 @@ QString rectText(const RectF &r)
 }
 }
 
-// The sheet with the shapes of a window's content. Only the content: the title bar and the frame are the
-// decoration's, as on every window.
+// what a program's window is made of, roughly: the shapes its pre-screen shows
+enum class Shape { SidebarRows, SidebarForm, Browser, Cards, Editor, Generic };
+
+Shape shapeOf(const QString &program, const QStringList &categories)
+{
+    const QString id = program.toLower();
+    if (id.contains(QLatin1String("dolphin")) || categories.contains(QLatin1String("FileManager"))) {
+        return Shape::SidebarRows;
+    }
+    if (id.contains(QLatin1String("systemsettings")) || categories.contains(QLatin1String("Settings"))) {
+        return Shape::SidebarForm;
+    }
+    if (categories.contains(QLatin1String("WebBrowser"))) {
+        return Shape::Browser;
+    }
+    if (id.contains(QLatin1String("discover")) || categories.contains(QLatin1String("PackageManager"))) {
+        return Shape::Cards;
+    }
+    if (categories.contains(QLatin1String("TextEditor")) || categories.contains(QLatin1String("TerminalEmulator")) || categories.contains(QLatin1String("WordProcessor"))
+        || categories.contains(QLatin1String("IDE"))) {
+        return Shape::Editor;
+    }
+    return Shape::Generic;
+}
+
+// The sheet with the shapes of a window's content, and a light running over them while the program loads. It is the
+// content only: the title bar and the frame are the decoration's, as on every window (a program that draws its own
+// title bar gets a bare sheet, with a title row drawn on it). The sheet is the glass of a Breeze NG Aurora window,
+// with the look's own settings, so that the program's window, when it comes, is the same thing filled in.
 class PreScreen : public QRasterWindow
 {
 public:
-    PreScreen(const QString &name, const QIcon &icon)
+    PreScreen(const QString &name, const QIcon &icon, Shape shape, bool bare)
+        : m_name(name)
+        , m_icon(icon)
+        , m_shape(shape)
+        , m_bare(bare)
     {
         setTitle(name);
         setIcon(icon);
-        setFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+        setFlags(bare ? (Qt::Window | Qt::FramelessWindowHint)
+                      : (Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint));
         setMinimumSize(QSize(240, 160));
+        QSurfaceFormat format = requestedFormat();
+        format.setAlphaBufferSize(8);
+        setFormat(format);
+        // (what is behind the glass is blurred, as behind the program's window: the whole of it)
+        setProperty("kwin_blur", QVariant::fromValue(QRegion()));
+
+        const KSharedConfig::Ptr colours = KSharedConfig::openConfig(QStringLiteral("kdeglobals"));
+        m_window = colours->group(QStringLiteral("Colors:Window")).readEntry("BackgroundNormal", QColor(32, 35, 38));
+        m_text = colours->group(QStringLiteral("Colors:Window")).readEntry("ForegroundNormal", QColor(252, 252, 252));
+        m_highlight = colours->group(QStringLiteral("Colors:Selection")).readEntry("BackgroundNormal", QColor(61, 174, 233));
+        m_dark = m_window.lightnessF() < 0.5;
+
+        m_clock.start();
+        m_sweep.setInterval(33);
+        QObject::connect(&m_sweep, &QTimer::timeout, this, [this] {
+            update();
+        });
+        m_sweep.start();
     }
 
 protected:
@@ -91,25 +153,205 @@ protected:
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        const QPalette palette = QGuiApplication::palette();
-        const QColor back = palette.color(QPalette::Window);
-        const bool dark = back.lightnessF() < 0.5;
-        painter.fillRect(QRect(QPoint(0, 0), size()), back);
-        QColor shape = dark ? QColor(255, 255, 255) : QColor(30, 42, 66);
-        shape.setAlphaF(dark ? 0.09 : 0.07);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(shape);
-        // a side panel, a first row, then rows down the rest
-        const QRectF body = QRectF(QPointF(0, 0), QSizeF(size())).adjusted(10, 10, -10, -10);
-        const qreal gap = 10;
-        const qreal side = qBound(150.0, body.width() * 0.22, 260.0);
-        painter.drawRoundedRect(QRectF(body.left(), body.top(), side, body.height()), 10, 10);
-        const qreal x = body.left() + side + gap, w = body.right() - x;
-        painter.drawRoundedRect(QRectF(x, body.top(), w * 0.6, 32), 16, 16);
-        for (qreal y = body.top() + 32 + gap; y + 34 <= body.bottom(); y += 34 + 6) {
-            painter.drawRoundedRect(QRectF(x, y, w, 34), 17, 17);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(QRect(QPoint(0, 0), size()), Qt::transparent);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        const QRectF sheetRect(QPointF(0, 0), QSizeF(size()));
+        const QColor ink = m_dark ? QColor(255, 255, 255) : QColor(30, 42, 66);
+        const auto faded = [&ink](qreal alpha) {
+            QColor c = ink;
+            c.setAlphaF(alpha);
+            return c;
+        };
+        const qreal radius = 14.0;
+        if (m_bare) {
+            // (a sheet with no frame round it: its own round corners and hairline)
+            QPainterPath clip;
+            clip.addRoundedRect(sheetRect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+            painter.setClipPath(clip);
         }
+        if (m_glass.isNull() || m_glassFor != size()) {
+            makeGlass();
+        }
+        if (m_glass.isNull()) {
+            QColor sheet = m_window;
+            sheet.setAlphaF(m_dark ? 0.70 : 0.78);
+            painter.fillRect(sheetRect, sheet);
+        } else {
+            painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            painter.drawImage(sheetRect, m_glass, QRectF(m_glass.rect()));
+        }
+        if (m_bare) {
+            painter.setPen(QPen(faded(m_dark ? 0.14 : 0.10), 1));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(sheetRect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+        }
+
+        // a bare sheet has a title row of its own: the program's icon and name, three dots for the buttons
+        qreal top = 10;
+        if (m_bare) {
+            const int titleHeight = 38;
+            m_icon.paint(&painter, QRect(12, (titleHeight - 20) / 2, 20, 20));
+            QFont bold = painter.font();
+            bold.setWeight(QFont::DemiBold);
+            painter.setFont(bold);
+            painter.setPen(m_text);
+            painter.drawText(QRect(40, 0, width() - 120, titleHeight), Qt::AlignLeft | Qt::AlignVCenter, m_name);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(faded(0.20));
+            for (int i = 0; i < 3; ++i) {
+                painter.drawEllipse(QRectF(width() - 26 - i * 20, (titleHeight - 12) / 2.0, 12, 12));
+            }
+            top = titleHeight;
+        }
+
+        // the shapes of the window's content
+        QList<QPair<QRectF, qreal>> blocks; // rectangle, radius
+        const QRectF body(10, top, width() - 20, height() - top - 10);
+        const qreal gap = 10;
+        const auto pill = [&blocks](const QRectF &r) {
+            blocks.append({r, r.height() / 2});
+        };
+        switch (m_shape) {
+        case Shape::SidebarRows: {
+            const qreal side = qBound(150.0, body.width() * 0.22, 260.0);
+            blocks.append({QRectF(body.left(), body.top(), side, body.height()), 10});
+            const qreal x = body.left() + side + gap, w = body.right() - x;
+            pill(QRectF(x, body.top(), w * 0.6, 32));
+            for (qreal y = body.top() + 32 + gap; y + 34 <= body.bottom(); y += 34 + 6) {
+                pill(QRectF(x, y, w, 34));
+            }
+            break;
+        }
+        case Shape::SidebarForm: {
+            const qreal side = qBound(180.0, body.width() * 0.26, 280.0);
+            blocks.append({QRectF(body.left(), body.top(), side, body.height()), 10});
+            const qreal x = body.left() + side + 2 * gap, w = body.right() - x - gap;
+            blocks.append({QRectF(x, body.top() + 6, w * 0.35, 20), 8});
+            for (qreal y = body.top() + 50; y + 30 <= body.bottom() - 10; y += 30 + 16) {
+                blocks.append({QRectF(x, y + 8, w * 0.24, 14), 7});
+                pill(QRectF(x + w * 0.28, y, w * 0.5, 30));
+            }
+            break;
+        }
+        case Shape::Editor: {
+            static const qreal widths[] = {0.62, 0.88, 0.74, 0.40, 0.81, 0.66, 0.90, 0.52, 0.70, 0.84, 0.30};
+            int i = 0;
+            for (qreal y = body.top() + 10; y + 12 <= body.bottom() - 6; y += 12 + 12, ++i) {
+                blocks.append({QRectF(body.left() + 10, y, (body.width() - 20) * widths[i % 11], 12), 6});
+            }
+            break;
+        }
+        case Shape::Browser: {
+            pill(QRectF(body.left(), body.top(), 180, 30));
+            pill(QRectF(body.left() + 190, body.top(), 140, 30));
+            pill(QRectF(body.left(), body.top() + 30 + gap, body.width(), 34));
+            blocks.append({QRectF(body.left(), body.top() + 74 + gap, body.width(), body.height() - 74 - gap), 10});
+            break;
+        }
+        case Shape::Cards: {
+            const qreal side = qBound(160.0, body.width() * 0.22, 240.0);
+            blocks.append({QRectF(body.left(), body.top(), side, body.height()), 10});
+            const qreal x0 = body.left() + side + gap, w = body.right() - x0;
+            const int columns = qMax(2, int(w / 240));
+            const qreal cardW = (w - (columns - 1) * gap) / columns;
+            for (qreal y = body.top(); y + 110 <= body.bottom(); y += 110 + gap) {
+                for (int c = 0; c < columns; ++c) {
+                    blocks.append({QRectF(x0 + c * (cardW + gap), y, cardW, 110), 12});
+                }
+            }
+            break;
+        }
+        case Shape::Generic:
+            blocks.append({QRectF(body.left(), body.top(), body.width(), 36), 10});
+            blocks.append({QRectF(body.left(), body.top() + 36 + gap, body.width(), body.height() - 36 - gap), 10});
+            break;
+        }
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(faded(m_dark ? 0.09 : 0.07));
+        QPainterPath shapes;
+        for (const auto &block : std::as_const(blocks)) {
+            painter.drawRoundedRect(block.first, block.second, block.second);
+            shapes.addRoundedRect(block.first, block.second, block.second);
+        }
+        // a light running over the shapes, left to right, every 1.3 s
+        const qreal phase = (m_clock.elapsed() % 1300) / 1300.0;
+        const qreal band = width() * 0.45, x = -band + phase * (width() + band);
+        QLinearGradient light(x, 0, x + band, 0);
+        light.setColorAt(0.0, faded(0.0));
+        light.setColorAt(0.5, faded(m_dark ? 0.10 : 0.08));
+        light.setColorAt(1.0, faded(0.0));
+        painter.setClipPath(shapes, Qt::IntersectClip);
+        painter.fillRect(sheetRect, light);
     }
+
+private:
+    // The sheet of a Breeze NG Aurora window, with the look's own settings (breezengrc [Common]): the window colour as
+    // see-through as the windows are, the lights of the accent in its corners, the grain. Another look, or no Breeze
+    // NG: none (a plain sheet is drawn). Made at half the size and stretched: the lights are soft, and every pixel of
+    // them is computed. Made again when the sheet changes size.
+    void makeGlass()
+    {
+        m_glass = QImage();
+        m_glassFor = size();
+        const KSharedConfig::Ptr look = KSharedConfig::openConfig(QStringLiteral("breezengrc"));
+        const KConfigGroup common = look->group(QStringLiteral("Common"));
+        if (common.readEntry("Variant", QString()) != QLatin1String("Aurora") || size().isEmpty()) {
+            return;
+        }
+        const int set = common.readEntry("AuroraBodyOpacity", -1);
+        const int opacity = set < 0 ? (m_dark ? 60 : 40) : qBound(10, set, 100);
+        QColor sheet = m_window;
+        sheet.setAlphaF(opacity / 100.0);
+        const qreal hue = m_highlight.hslHueF() < 0 ? 0.58 : m_highlight.hslHueF();
+        const qreal saturation = m_highlight.hslSaturationF() < 0.15 ? m_highlight.hslSaturationF() : qBound(0.60, m_highlight.hslSaturationF() * 1.4, 0.95);
+        const QColor accent = QColor::fromHslF(hue, saturation, m_dark ? 0.62 : 0.76);
+        QColor second = QColor::fromHslF(std::fmod(hue + 0.17, 1.0), saturation, m_dark ? 0.64 : 0.78);
+        const QString chosenName = common.readEntry("AuroraSecondAccent", QString());
+        if (const QColor chosen(chosenName); chosen.isValid() && !chosenName.isEmpty()) {
+            second = QColor::fromHslF(chosen.hslHueF() < 0 ? hue : chosen.hslHueF(), chosen.hslSaturationF() < 0.15 ? chosen.hslSaturationF() : qBound(0.60, chosen.hslSaturationF() * 1.4, 0.95),
+                                      m_dark ? 0.64 : 0.78);
+        }
+        const qreal strength = (m_dark ? 1.0 : 0.95) * qBound(0, common.readEntry("AuroraLights", 100), 180) / 100.0;
+        const qreal ratio = 0.5;
+        QImage image((QSizeF(size()) * ratio).toSize().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
+        image.setDevicePixelRatio(ratio);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        const QRectF window(QPointF(0, 0), QSizeF(size()));
+        painter.fillRect(window, sheet);
+        QList<QColor> washes;
+        if (!m_dark) {
+            washes.append(QColor(255, 255, 255, qMin(120, 2 * opacity)));
+            QColor wash = accent;
+            wash.setAlphaF(qMin(1.0, 0.10 * strength));
+            washes.append(wash);
+        }
+        QList<BreezeNg::AuroraLight> lights;
+        if (strength > 0 && common.readEntry("AuroraCornerLights", true)) {
+            const bool right = common.readEntry("AuroraAccentRight", false);
+            const qreal ofAccent = strength * qBound(0, common.readEntry("AuroraAccentStrength", 100), 200) / 100.0;
+            const qreal ofSecond = strength * qBound(0, common.readEntry("AuroraSecondStrength", 100), 200) / 100.0;
+            const qreal lightRadius = qBound(260.0, window.width() * 0.55, 620.0);
+            lights.append({right ? window.topRight() : window.topLeft(), lightRadius, accent, 0.52 * ofAccent});
+            lights.append({right ? window.topLeft() : window.topRight(), lightRadius * 0.8, second, 0.36 * ofSecond});
+            lights.append({right ? window.bottomLeft() : window.bottomRight(), lightRadius * 0.9, accent, 0.32 * ofAccent});
+        }
+        BreezeNg::paintAuroraLights(&painter, window, sheet, washes, lights, qBound(0, common.readEntry("AuroraGrain", 30), 100));
+        painter.end();
+        m_glass = image;
+    }
+
+    QString m_name;
+    QIcon m_icon;
+    Shape m_shape;
+    bool m_bare;
+    QColor m_window, m_text, m_highlight;
+    bool m_dark = true;
+    QImage m_glass;
+    QSize m_glassFor;
+    QElapsedTimer m_clock;
+    QTimer m_sweep;
 };
 
 class LaunchEffect : public Effect
@@ -153,7 +395,14 @@ public:
 
     ~LaunchEffect() override
     {
+        // (a window caught in the middle of a fade, or waiting unseen, is left as it was heading for)
+        for (auto it = m_fading.constBegin(); it != m_fading.constEnd(); ++it) {
+            it.key()->setOpacity(it.value());
+        }
         for (Start &start : m_starts) {
+            if (start.waiting) {
+                start.waiting->setOpacity(start.own);
+            }
             delete start.screen;
         }
         if (m_bouncing) {
@@ -173,6 +422,8 @@ private:
         bool windowCame = false;
         bool over = false; // the compositor was told the start is over (the program asked to be activated with its token)
         bool maximized = false; // the pre-screen fills the screen, as the program's window did last time
+        Shape shape = Shape::Generic;
+        qreal own = 1.0; // how see-through the program's window is by itself (kept while it waits unseen or fades in)
         QPointer<Window> waiting; // the program's window, there but kept unseen until the pre-screen is let go (a resize)
     };
 
@@ -211,7 +462,7 @@ private:
         return nullptr;
     }
 
-    Start *begin(const QString &token, const QString &program, const QIcon &icon, const QString &name = QString())
+    Start *begin(const QString &token, const QString &program, const QIcon &icon, const QString &name = QString(), const QStringList &categories = {})
     {
         end(token, QString());
         Start start;
@@ -219,6 +470,7 @@ private:
         start.program = program;
         start.name = name.isEmpty() ? program : name;
         start.icon = icon;
+        start.shape = shapeOf(program, categories);
         m_starts.append(start);
         return &m_starts.last();
     }
@@ -234,7 +486,7 @@ private:
         tell(QStringLiteral("%1 is starting").arg(program));
         // (a window of it that is open already: the start brings that one forward, or opens another beside it; a
         // pre-screen is for a program that is not there yet)
-        begin(token, program, icon, service->name());
+        begin(token, program, icon, service->name(), service->categories());
         QTimer::singleShot(Delay, this, [this, token] {
             tell(QStringLiteral("the moment has passed for %1 (%2 starts known)").arg(token).arg(m_starts.size()));
             for (Start &start : m_starts) {
@@ -271,7 +523,7 @@ private:
                     tell(QStringLiteral("%1: the pre-screen goes (%2)").arg(m_starts.at(i).program, why));
                 }
                 if (Window *waiting = m_starts.at(i).waiting) {
-                    waiting->setOpacity(1.0); // (never left unseen, however the pre-screen went)
+                    waiting->setOpacity(m_starts.at(i).own); // (never left unseen, however the pre-screen went)
                 }
                 delete m_starts.at(i).screen;
                 m_starts.removeAt(i);
@@ -284,7 +536,9 @@ private:
 
     void show(Start *start)
     {
-        auto *screen = new PreScreen(start->name, start->icon);
+        // (a program that draws its own title bar, as its last window had no frame of the compositor's: a bare sheet)
+        const bool bare = m_places.value(QStringLiteral("Bare/") + start->program).toBool();
+        auto *screen = new PreScreen(start->name, start->icon, start->shape, bare);
         start->screen = screen;
         const QRect known = m_places.value(start->program).toRect();
         screen->resize(known.isValid() ? known.size() : QSize(900, 600));
@@ -321,7 +575,15 @@ private:
                 window->moveResize(inside);
             }
         }
-        workspace()->activateWindow(window);
+        // It comes in with a short fade of its own, and is kept from the effects that animate new windows.
+        // (It is not made the active window: the first NG Launch found that a pre-screen with the focus made the
+        // compositor take the program's start for over.)
+        if (EffectWindow *effect = window->effectWindow()) {
+            effect->setData(WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+            effect->setData(WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+        }
+        window->setOpacity(0.0);
+        fade(window, 0.0, 1.0, 140);
         tell(QStringLiteral("%1: pre-screen at %2%3%4")
                  .arg(start->program, rectText(window->frameGeometry()), known.isValid() ? QString() : QStringLiteral(" (no place known)"), start->maximized ? QStringLiteral(" (filling the screen)") : QString()));
     }
@@ -385,6 +647,7 @@ private:
             // pointer holds it, and the resize went on from the wrong place (2026-12-14). It waits unseen instead,
             // while the pre-screen goes on being resized; let go, the window is given that place and size and shown.
             start->waiting = window;
+            start->own = window->opacity();
             window->setOpacity(0.0);
             tell(QStringLiteral("%1: its window is there while the pre-screen is being resized: it waits unseen").arg(start->program));
             connect(screen, &Window::interactiveMoveResizeFinished, this, [this, token] {
@@ -393,25 +656,29 @@ private:
                         Window *waiting = known.waiting;
                         known.waiting = nullptr;
                         tell(QStringLiteral("%1: the pre-screen was let go, its window is shown").arg(known.program));
-                        take(&known, waiting); // (may end the start: nothing of it is touched after this)
-                        waiting->setOpacity(1.0);
+                        take(&known, waiting, true); // (may end the start: nothing of it is touched after this)
                         return;
                     }
                 }
             });
             return;
         }
-        take(start, window);
+        start->own = window->opacity();
+        take(start, window, false);
     }
 
     // The program's window takes the pre-screen's place, as it is now (it may have been moved or resized meanwhile),
     // with no animation of its own: it does not open, it is what was there
-    void take(Start *start, Window *window)
+    void take(Start *start, Window *window, bool unseen)
     {
         const QString token = start->token;
+        const qreal own = start->own > 0.0 ? start->own : 1.0;
         Window *screen = windowOf(*start);
         EffectWindow *w = window->effectWindow();
         if (!screen || !w) {
+            if (unseen) {
+                window->setOpacity(own);
+            }
             end(token, QStringLiteral("nothing to take the place of"));
             return;
         }
@@ -456,10 +723,12 @@ private:
         if (EffectWindow *screenEffect = screen->effectWindow()) {
             screenEffect->setData(WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
         }
-        // (the pre-screen goes once the window has been drawn in its place; should the focus have gone elsewhere with
-        // it, the window gets it back)
+        // The pre-screen dissolves into the window: over a fifth of a second the window comes up as the pre-screen
+        // fades, each as much as the other, so that what is seen is the shapes filling in. A window that is being
+        // dragged takes the place at once: the pre-screen stays where it was let go, and would be left behind as a
+        // ghost. Should the focus have gone elsewhere with the pre-screen, the window gets it back.
         const QPointer<Window> arrivedWindow(window);
-        QTimer::singleShot(60, this, [this, token, arrivedWindow] {
+        const auto finish = [this, token, arrivedWindow] {
             const bool over = [this, &token] {
                 for (const Start &known : std::as_const(m_starts)) {
                     if (known.token == token) {
@@ -473,7 +742,48 @@ private:
                 workspace()->activateWindow(arrivedWindow, true);
                 tell(QStringLiteral("the focus had gone elsewhere with the pre-screen: given to the window"));
             }
+        };
+        if (dragged) {
+            window->setOpacity(own);
+            QTimer::singleShot(60, this, finish);
+        } else {
+            window->setOpacity(0.0);
+            fade(window, 0.0, own, Dissolve);
+            fade(screen, screen->opacity(), 0.0, Dissolve, finish);
+        }
+    }
+
+    // ---- fades
+
+    // A window's opacity taken from one value to another. What each fade is heading for is kept, so that no window is
+    // left half seen if this effect goes in the middle of one.
+    void fade(Window *window, qreal from, qreal to, int milliseconds, const std::function<void()> &then = {})
+    {
+        auto *animation = new QVariantAnimation(this);
+        const QPointer<Window> guarded(window);
+        m_fading.insert(window, to);
+        connect(window, &QObject::destroyed, this, [this, window] {
+            m_fading.remove(window);
         });
+        animation->setStartValue(from);
+        animation->setEndValue(to);
+        animation->setDuration(milliseconds);
+        animation->setEasingCurve(QEasingCurve::InOutCubic);
+        connect(animation, &QVariantAnimation::valueChanged, this, [guarded](const QVariant &value) {
+            if (guarded) {
+                guarded->setOpacity(value.toReal());
+            }
+        });
+        connect(animation, &QVariantAnimation::finished, this, [this, guarded, window, to, then] {
+            if (guarded) {
+                guarded->setOpacity(to);
+            }
+            m_fading.remove(window);
+            if (then) {
+                then();
+            }
+        });
+        animation->start(QAbstractAnimation::DeleteWhenStopped);
     }
 
     // ---- where each program's window is
@@ -491,11 +801,13 @@ private:
         }
         m_places.setValue(program, QRect(qRound(g.x()), qRound(g.y()), qRound(g.width()), qRound(g.height())));
         m_places.setValue(QStringLiteral("Maximized/") + program, window->maximizeMode() == MaximizeFull);
+        m_places.setValue(QStringLiteral("Bare/") + program, !w->hasDecoration());
         tell(QStringLiteral("%1: place remembered %2").arg(program, rectText(g)));
     }
 
     QList<Start> m_starts;
     QSet<Window *> m_early;
+    QHash<Window *, qreal> m_fading; // windows in a fade, and the opacity each is heading for
     QSettings m_places;
     bool m_bouncing = false; // KWin's own start feedback was on when this effect came
 };

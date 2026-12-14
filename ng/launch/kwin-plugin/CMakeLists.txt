@@ -18,4 +18,6 @@ find_package(epoxy REQUIRED)
 
 kcoreaddons_add_plugin(ng_launch INSTALL_NAMESPACE "kwin/effects/plugins")
 target_sources(ng_launch PRIVATE launch.cpp)
+# (the lights of a Breeze NG Aurora window, shared with the style and the decoration)
+target_include_directories(ng_launch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 target_link_libraries(ng_launch PRIVATE Qt6::Core Qt6::Gui KF6::CoreAddons KF6::ConfigCore KF6::Service KWin::kwin)
