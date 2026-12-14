@@ -67,6 +67,8 @@ namespace
 // ms before a pre-screen shows: a program that is there sooner shows nothing (NG_LAUNCH_DELAY sets another, for trials)
 const int Delay = qEnvironmentVariableIsSet("NG_LAUNCH_DELAY") ? qEnvironmentVariableIntValue("NG_LAUNCH_DELAY") : 150;
 const int Longest = 15000; // ms a pre-screen is up at most, however the start goes
+const int OpaqueWait = 420; // ms a wholly opaque window is given to turn into the look's glass (see paintScreen)
+const int Settled = 150; // ms a held window's look has to stay the same before it is shown
 const int HoldLongest = 1500; // ms a program's window is held back at most, waiting for it to show something
 const int Under = 130; // ms the program's window takes to come up under its pre-screen
 const int Dissolve = 320; // ms the pre-screen then takes to fade away over it
@@ -389,6 +391,7 @@ public:
         });
         connect(effects, &EffectsHandler::windowDeleted, this, [this](EffectWindow *w) {
             m_held.remove(w);
+            m_looking.remove(w);
         });
         if (waylandServer()) {
             // (a window that has just been created, before it has drawn or been told a size)
@@ -821,6 +824,11 @@ private:
             return;
         }
         found->told = true;
+        if (chatty() && QFileInfo(QStringLiteral("/tmp/ng-launch-looks")).isDir()) {
+            QElapsedTimer since;
+            since.start();
+            m_looking.insert(w, since);
+        }
         const auto onReady = found->onReady;
         const qint64 waited = found->since.elapsed();
         onReady(content, waited);
@@ -862,21 +870,30 @@ private:
 
     // What a held window has drawn, looked at small: an empty sheet is one colour all over (the lights of a themed
     // window, a row of writing, a picture are not). The content only, not the frame.
-    bool hasContent(EffectWindow *w)
+    // (seen: whether there was anything to look at; content: not one colour all over; cover: how much of the desktop
+    // the window hides, 0 to 16; share: how much of it is of its commonest colour)
+    struct Look {
+        bool seen = false;
+        bool content = true;
+        int cover = 16;
+        double share = 0;
+    };
+    Look look(EffectWindow *w)
     {
+        Look result;
         const RectF client = w->clientGeometry();
         if (client.width() < 64 || client.height() < 64) {
-            return true;
+            return result;
         }
         const double scale = qMin(1.0, 480.0 / client.width());
         const QSize size(qMax(1, int(client.width() * scale)), qMax(1, int(client.height() * scale)));
         std::unique_ptr<GLTexture> texture = GLTexture::allocate(GL_RGBA8, size);
         if (!texture) {
-            return true;
+            return result;
         }
         GLFramebuffer target(texture.get());
         if (!target.valid()) {
-            return true;
+            return result;
         }
         RenderTarget renderTarget(&target);
         RenderViewport viewport(client, scale, renderTarget, QPoint());
@@ -887,20 +904,31 @@ private:
         const bool drawn = effects->drawWindow(renderTarget, viewport, w, PAINT_WINDOW_TRANSFORMED | PAINT_WINDOW_TRANSLUCENT, Region::infinite(), data);
         GLFramebuffer::popFramebuffer();
         if (!drawn) {
-            return true;
+            return result;
         }
         const QImage image = texture->toImage().convertToFormat(QImage::Format_RGBA8888);
         if (image.isNull()) {
-            return true;
+            return result;
+        }
+        if (chatty() && QFileInfo(QStringLiteral("/tmp/ng-launch-looks")).isDir()) {
+            // (for looking at what a window showed and when: a folder made by hand turns this on)
+            static QElapsedTimer clock;
+            static int number = 0;
+            if (!clock.isValid()) {
+                clock.start();
+            }
+            image.save(QStringLiteral("/tmp/ng-launch-looks/%1-%2ms.png").arg(++number, 4, 10, QLatin1Char('0')).arg(clock.elapsed()));
         }
         // (colours told apart by their upper four bits a channel; how many pixels are not of the commonest one)
         QHash<quint32, int> seen;
         int total = 0;
+        qint64 alpha = 0;
         for (int y = 0; y < image.height(); y += 2) {
             const uchar *line = image.constScanLine(y);
             for (int x = 0; x < image.width(); x += 2) {
                 const uchar *pixel = line + x * 4;
                 ++seen[(quint32(pixel[0] >> 4) << 12) | (quint32(pixel[1] >> 4) << 8) | (quint32(pixel[2] >> 4) << 4) | quint32(pixel[3] >> 4)];
+                alpha += pixel[3];
                 ++total;
             }
         }
@@ -908,13 +936,19 @@ private:
         for (auto it = seen.constBegin(); it != seen.constEnd(); ++it) {
             commonest = qMax(commonest, it.value());
         }
-        return total > 0 && (total - commonest) > total * 0.004;
+        if (total > 0) {
+            result.seen = true;
+            result.content = (total - commonest) > total * 0.004;
+            result.cover = int(alpha * 16 / (255 * qint64(total)));
+            result.share = double(commonest) / total;
+        }
+        return result;
     }
 
 public:
     bool isActive() const override
     {
-        return !m_held.isEmpty();
+        return !m_held.isEmpty() || !m_looking.isEmpty();
     }
 
     void prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data) override
@@ -942,17 +976,73 @@ public:
         if (!effects->paintScreen(renderTarget, viewport, mask, deviceRegion, screen)) {
             return false;
         }
-        // (the held windows that have drawn since they were last looked at; not more than every 40 ms each)
+        // The held windows that have drawn since they were last looked at (not more than every 40 ms each). A window
+        // is ready when it has something to show and its look has stayed the same for a moment: a window often shows
+        // one thing first and another right after (Discover with Breeze NG: a dark opaque sheet for a fifth of a
+        // second, then its see-through glass; seen 2026-12-14 from the looks kept of it), and shown at the first
+        // the change was seen as a flash. "The same" is a matter of the whole: how much of the desktop it hides and
+        // how much of it is one colour; a spinner turning in it is the same look.
         QList<EffectWindow *> withContent;
         for (auto it = m_held.begin(); it != m_held.end(); ++it) {
-            if (!it->onReady || it->told || !it->dirty || (it->lookedAt >= 0 && it->since.elapsed() - it->lookedAt < 40)) {
+            const qint64 now = it->since.elapsed();
+            if (!it->onReady || it->told || !it->dirty || (it->lookedAt >= 0 && now - it->lookedAt < 40)) {
                 continue;
             }
             it->dirty = false;
-            it->lookedAt = it->since.elapsed();
-            if (hasContent(it.key())) {
-                withContent.append(it.key());
+            it->lookedAt = now;
+            const Look seen = look(it.key());
+            if (!seen.seen) {
+                withContent.append(it.key()); // (nothing to look at: not held for that)
+                continue;
             }
+            // (With Breeze NG Aurora most windows are see-through glass, but they are not from their first picture:
+            // for about a quarter of a second they are a dark opaque sheet, long enough to pass for a settled look.
+            // A window that hides the desktop wholly is given that long to turn into glass; one that stays opaque
+            // is a program that does not follow the look, and is shown as it is.)
+            static const bool glassLook = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common")).readEntry("Variant", QString()) == QLatin1String("Aurora");
+            const bool mayTurnToGlass = glassLook && seen.cover >= 14 && now < OpaqueWait; // (14 of 16: a round corner or two let a little through)
+            if (!seen.content || mayTurnToGlass) {
+                it->sameSince = -1;
+                if (mayTurnToGlass) {
+                    EffectWindow *again = it.key();
+                    QTimer::singleShot(60, this, [this, again] {
+                        auto found = m_held.find(again);
+                        if (found != m_held.end() && !found->told) {
+                            found->dirty = true;
+                            again->addRepaintFull();
+                        }
+                    });
+                }
+                continue;
+            }
+            const bool same = it->sameSince >= 0 && qAbs(seen.cover - it->cover) <= 1 && qAbs(seen.share - it->share) <= 0.2;
+            if (!same) {
+                it->cover = seen.cover;
+                it->share = seen.share;
+                it->sameSince = now;
+            } else if (now - it->sameSince >= Settled) {
+                withContent.append(it.key());
+                continue;
+            }
+            // (looked at again shortly, also if it draws nothing more: a window that is done is the same look twice)
+            EffectWindow *w = it.key();
+            QTimer::singleShot(80, this, [this, w] {
+                auto found = m_held.find(w);
+                if (found != m_held.end() && !found->told) {
+                    found->dirty = true;
+                    w->addRepaintFull();
+                }
+            });
+        }
+        // (with the looks being kept: the windows go on being looked at for three seconds after they were shown)
+        for (auto it = m_looking.begin(); it != m_looking.end();) {
+            if (it->elapsed() > 3000) {
+                it = m_looking.erase(it);
+                continue;
+            }
+            look(it.key());
+            it.key()->addRepaintFull();
+            ++it;
         }
         for (EffectWindow *w : std::as_const(withContent)) {
             // (not from inside the painting: a moment later)
@@ -1026,9 +1116,13 @@ private:
         bool dirty = true; // it has drawn since it was last looked at
         bool told = false; // onReady was called
         qint64 lookedAt = -1;
+        int cover = 0; // the look it had when it last changed, and since when it has been that
+        double share = 0;
+        qint64 sameSince = -1;
         QElapsedTimer since;
         std::function<void(bool, qint64)> onReady;
     };
+    QHash<EffectWindow *, QElapsedTimer> m_looking; // (a debugging aid: see look())
     QHash<EffectWindow *, Held> m_held; // programs' windows held back until they have something to show
     QSettings m_places;
     bool m_bouncing = false; // KWin's own start feedback was on when this effect came
