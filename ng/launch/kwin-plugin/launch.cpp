@@ -61,7 +61,8 @@ namespace
 // ms before a pre-screen shows: a program that is there sooner shows nothing (NG_LAUNCH_DELAY sets another, for trials)
 const int Delay = qEnvironmentVariableIsSet("NG_LAUNCH_DELAY") ? qEnvironmentVariableIntValue("NG_LAUNCH_DELAY") : 150;
 const int Longest = 15000; // ms a pre-screen is up at most, however the start goes
-const int Dissolve = 200; // ms the pre-screen takes to dissolve into the program's window
+const int Under = 130; // ms the program's window takes to come up under its pre-screen
+const int Dissolve = 320; // ms the pre-screen then takes to fade away over it
 const int AfterOver = 2500; // ms a pre-screen stays after a start that was told over without a window
 
 bool chatty()
@@ -760,6 +761,7 @@ private:
             // that sheet flashed through the pre-screen. The window stays unseen until it has drawn again, or for a
             // quarter of a second at most (a program that draws once and is done).
             window->setOpacity(0.0);
+            screen->setKeepAbove(true); // (over the window, which is the active one and would be on top of it)
             const QPointer<Window> screenWindow(screen);
             auto *waiting = new QObject(this);
             const auto drawn = std::make_shared<int>(0);
@@ -771,18 +773,22 @@ private:
                     finish();
                     return;
                 }
-                fade(arrivedWindow, 0.0, own, Dissolve);
-                if (screenWindow) {
-                    // (as the window comes up the pre-screen goes, by as much as keeps the two glasses together as
-                    // see-through as one: fading each by the same amount, half way they let a quarter more of the
-                    // desktop through, and the change was seen as a flash of light)
-                    const qreal glass = sheetAlpha();
-                    fade(screenWindow, screenWindow->opacity(), 0.0, Dissolve, finish, [glass](qreal t) {
-                        return qBound(0.0, (1.0 - (1.0 - glass) / (1.0 - glass * t)) / glass, 1.0);
-                    });
-                } else {
-                    QTimer::singleShot(Dissolve, this, finish);
+                // In two steps, the pre-screen on top throughout. First the window comes up underneath it, seen only
+                // through the pre-screen's glass, blurred; then the pre-screen fades away over it and the window clears.
+                // (Fading one into the other at the same time, tried twice, showed a flash on some programs, Discover
+                // for one: for part of the way neither was whole. This takes a little longer and nothing shows through
+                // that was not there a moment before.)
+                if (!screenWindow) {
+                    fade(arrivedWindow, 0.0, own, Under, finish);
+                    return;
                 }
+                fade(arrivedWindow, 0.0, own, Under, [this, screenWindow, finish] {
+                    if (screenWindow) {
+                        fade(screenWindow, screenWindow->opacity(), 0.0, Dissolve, finish);
+                    } else {
+                        finish();
+                    }
+                });
             };
             connect(w, &EffectWindow::windowDamaged, waiting, [drawn, since, go, waiting] {
                 if (++*drawn >= 2 && since->elapsed() >= 60 && !waiting->property("gone").toBool()) {
@@ -797,20 +803,6 @@ private:
                 }
             });
         }
-    }
-
-    // how much of what is behind it the glass of a window hides (the body of a Breeze NG Aurora window, by the look's
-    // settings; a plain sheet otherwise): what the dissolve is reckoned with
-    static qreal sheetAlpha()
-    {
-        const KConfigGroup common = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common"));
-        const KConfigGroup colours = KSharedConfig::openConfig(QStringLiteral("kdeglobals"))->group(QStringLiteral("Colors:Window"));
-        const bool dark = colours.readEntry("BackgroundNormal", QColor(32, 35, 38)).lightnessF() < 0.5;
-        if (common.readEntry("Variant", QString()) != QLatin1String("Aurora")) {
-            return dark ? 0.70 : 0.78;
-        }
-        const int set = common.readEntry("AuroraBodyOpacity", -1);
-        return qBound(0.10, (set < 0 ? (dark ? 60 : 40) : qBound(10, set, 100)) / 100.0, 0.98);
     }
 
     // ---- fades
