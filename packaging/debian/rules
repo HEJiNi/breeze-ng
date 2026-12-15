@@ -20,20 +20,15 @@ override_dh_auto_configure:
 	# Aurora for Kirigami applications: a platform plugin in a directory of its own (ng/kirigami-platform/README.md)
 	cmake -S ng/kirigami-platform -B obj-kirigami -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=$(NGPREFIX) \
 		-DCMAKE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH)
-	# NG Launch: the pre-screen of a starting program (ng/launch), in the system's own folders
-	cmake -S ng/launch -B obj-launch -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr \
-		-DNG_LAUNCH_AUTOSTART_DIR=/etc/xdg/autostart
 
 override_dh_auto_build:
 	dh_auto_build
 	cmake --build obj-kirigami -j$(JOBS)
-	cmake --build obj-launch -j$(JOBS)
 
 override_dh_auto_install:
 	# (two binary packages: everything built goes into breeze-ng's own tree, not debian/tmp)
 	dh_auto_install --destdir=$(PKG)
 	DESTDIR=$(CURDIR)/$(PKG) cmake --install obj-kirigami
-	DESTDIR=$(CURDIR)/$(PKG) cmake --install obj-launch
 	# the Kirigami plugin has to come before the desktop style's own in the plugin path: for the whole session, from
 	# the next login (the widget style and the decoration need neither this nor a login)
 	mkdir -p $(PKG)/etc/xdg/plasma-workspace/env
@@ -77,4 +72,4 @@ override_dh_auto_test:
 
 override_dh_auto_clean:
 	dh_auto_clean
-	rm -rf obj-kirigami obj-launch
+	rm -rf obj-kirigami

@@ -248,8 +248,11 @@ QColor Decoration::ngThemeBarColor() const
         return KColorUtils::mix(window()->color(ColorGroup::Inactive, ColorRole::TitleBar),
                                 window()->color(ColorGroup::Active, ColorRole::TitleBar),
                                 m_opacity);
+    } else if (!ngSteady() && m_ngLevel > 0.0 && m_ngLevel < 1.0) {
+        // (Breeze NG: on its way from one look to the other, see the constructor's note)
+        return KColorUtils::mix(window()->color(ColorGroup::Inactive, ColorRole::TitleBar), window()->color(ColorGroup::Active, ColorRole::TitleBar), m_ngLevel);
     } else {
-        return window()->color((window()->isActive() || ngSteady()) ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::TitleBar);
+        return window()->color((ngActive() || ngSteady()) ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::TitleBar);
     }
 }
 
@@ -281,8 +284,10 @@ QColor Decoration::ngFontTarget() const
         return KColorUtils::mix(window()->color(ColorGroup::Inactive, ColorRole::Foreground),
                                 window()->color(ColorGroup::Active, ColorRole::Foreground),
                                 m_opacity);
+    } else if (!ngSteady() && m_ngLevel > 0.0 && m_ngLevel < 1.0) {
+        return KColorUtils::mix(window()->color(ColorGroup::Inactive, ColorRole::Foreground), window()->color(ColorGroup::Active, ColorRole::Foreground), m_ngLevel);
     } else {
-        return window()->color((window()->isActive() || ngSteady()) ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::Foreground);
+        return window()->color((ngActive() || ngSteady()) ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::Foreground);
     }
 }
 
@@ -353,6 +358,39 @@ bool Decoration::init()
     });
 
     connect(window(), &KDecoration3::DecoratedWindow::activeChanged, this, &Decoration::updateAnimationState);
+    // Breeze NG: the title bar takes the look of an active or a background window a moment after the window became
+    // one. KWin draws the title bar, and knows at once; the program draws the body, and has to be told first: its
+    // lights dimmed or came up about a tenth of a second after the title bar's, every time, and the two were seen
+    // to change apart (2026-12-15). The title bar waits for the body: 40 ms. Measured the same day with the two
+    // clocks side by side (KWin's and the program's): a program is told 3 to 18 ms after KWin knows and paints at
+    // once, and its picture is on the screen two or three frames after the title bar's would be. A longer wait (90 ms)
+    // and a cross-fade (60 ms, then 130) were tried first, on a guess of 100 ms: they made the title bar the late one.
+    // (The shadow does not wait: it is not seen against the body. And a title bar can still differ from its body for
+    // as long as a window is not the active one for KWin but keeps the keyboard, as under the screenshot tool's
+    // overlay: that is not a matter of time.)
+    //
+    // A window that has just opened and has not had the focus yet is drawn as the active one for its first two and a
+    // half seconds, as its body is (Helper::windowActive in the widget style, AuroraBackdrop in the Kirigami plugin:
+    // a program does not know that its new window is in the background, and paints it as the one in front). A window
+    // that opens without the focus, while the user is at something else, had a dimmed title bar over a body with
+    // the full lights for those seconds (2026-12-15).
+    if (!m_ngBorn.isValid()) {
+        m_ngBorn.start();
+        QTimer::singleShot(2500, this, [this] {
+            ngFollowActive();
+        });
+    }
+    m_ngWasActive = m_ngWasActive || window()->isActive();
+    m_ngActive = window()->isActive() || (!m_ngWasActive && m_ngBorn.elapsed() < 2450);
+    m_ngLevel = m_ngActive ? 1.0 : 0.0;
+    connect(window(), &KDecoration3::DecoratedWindow::activeChanged, this, [this] {
+        // (noted at once: a window that had the focus for less than the wait below was still taken for one that
+        // never had it, and kept the active look for its first seconds; a review's finding)
+        m_ngWasActive = m_ngWasActive || window()->isActive();
+        QTimer::singleShot(40, this, [this] {
+            ngFollowActive();
+        });
+    });
     connect(this, &KDecoration3::Decoration::bordersChanged, this, &Decoration::updateTitleBar);
     connect(window(), &KDecoration3::DecoratedWindow::adjacentScreenEdgesChanged, this, &Decoration::updateTitleBar);
     connect(window(), &KDecoration3::DecoratedWindow::widthChanged, this, &Decoration::updateTitleBar);
@@ -382,6 +420,20 @@ bool Decoration::init()
 }
 
 //________________________________________________________________
+void Decoration::ngFollowActive()
+{
+    m_ngWasActive = m_ngWasActive || window()->isActive();
+    const bool now = window()->isActive() || (!m_ngWasActive && m_ngBorn.elapsed() < 2450);
+    if (m_ngActive != now) {
+        m_ngActive = now;
+        m_ngLevel = now ? 1.0 : 0.0;
+        if (m_shadowAnimation->state() != QAbstractAnimation::Running) {
+            updateShadow();
+        }
+        update();
+    }
+}
+
 void Decoration::updateTitleBar()
 {
     // The titlebar rect has margins around it so the window can be resized by dragging a decoration edge.
@@ -426,7 +478,15 @@ void Decoration::ngApplyBlurRegion()
 //________________________________________________________________
 void Decoration::updateAnimationState()
 {
-    if (m_shadowAnimation->duration() > 0) {
+    // (Breeze NG: a new window is drawn as the active one from the start, shadow and outline included: see the
+    // constructor's note. When it is then told that it is the active one, for the first time, nothing changes: the
+    // shadow's animation, from half its strength up, was a flicker of the shadow and of the line round the window a
+    // quarter of a second after the window had come; seen in the film of a pre-screen's hand-over, 2026-12-15.)
+    if (window()->isActive() && !m_ngWasActive && m_ngActive) {
+        m_shadowAnimation->stop();
+        m_shadowOpacity = 1.0;
+        updateShadow();
+    } else if (m_shadowAnimation->duration() > 0) {
         m_shadowAnimation->setDirection(window()->isActive() ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
         m_shadowAnimation->setEasingCurve(window()->isActive() ? QEasingCurve::OutCubic : QEasingCurve::InCubic);
         if (m_shadowAnimation->state() != QAbstractAnimation::Running) {
@@ -651,13 +711,19 @@ void Decoration::reconfigure()
     m_ngAurora = ngAurora();
     // (NG Title Tone can be turned off here; without the effect nothing sets the tone and the bar is the theme's)
     m_ngTitleTone = KConfig(QStringLiteral("breezengrc"), KConfig::SimpleConfig).group(QStringLiteral("Common")).readEntry("TitleTone", true);
-    m_ngAuroraLight = KSharedConfig::openConfig(QStringLiteral("kwinrc"))->group(QStringLiteral("org.kde.kdecoration2")).readEntry("theme", QString()).endsWith(QLatin1String("Aurora Light"), Qt::CaseInsensitive);
+    const QString ngTheme = KSharedConfig::openConfig(QStringLiteral("kwinrc"))->group(QStringLiteral("org.kde.kdecoration2")).readEntry("theme", QString());
+    m_ngAuroraLight = ngTheme.endsWith(QLatin1String("Aurora Light"), Qt::CaseInsensitive);
     {
         // Aurora: the title bar is the same glass as the window's body, with the same lights (breezengrc, as the style)
         auto config = KSharedConfig::openConfig(QStringLiteral("breezengrc"));
         config->reparseConfiguration();
         const auto common = config->group(QStringLiteral("Common"));
         m_ngAuroraBody = common.readEntry("AuroraBodyOpacity", -1); // (-1: the scheme's preset, see ngBody)
+        if (m_ngAurora && !ngTheme.startsWith(QLatin1String("Breeze NG Aurora"), Qt::CaseInsensitive)) {
+            // (Aurora by the settings, under a theme's name that says nothing: Aurora Airy is in the settings too, as
+            // the style reads it)
+            m_ngAuroraLight = common.readEntry("AuroraAiry", false);
+        }
         m_ngAuroraLights = qBound(0, common.readEntry("AuroraLights", 100), 180) / 100.0;
         m_ngAccentStrength = qBound(0, common.readEntry("AuroraAccentStrength", 100), 200) / 100.0;
         m_ngSecondStrength = qBound(0, common.readEntry("AuroraSecondStrength", 100), 200) / 100.0;
@@ -770,13 +836,13 @@ void Decoration::recalculateBorders()
     if (isMaximized() || !outlinesEnabled()) {
         setBorderOutline(KDecoration3::BorderOutline());
     } else {
-        const QColor frame = window()->color(window()->isActive() ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::Frame);
+        const QColor frame = window()->color(ngActive() ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::Frame);
         auto color = KColorUtils::mix(frame, window()->palette().text().color(), KColorScheme::frameContrast());
         if (m_ngGlass && frame.lightnessF() < 0.5) {
             // Breeze NG glass on a dark scheme: a faint hairline of light, as the edge of Aurora's dark cards. The frame's
             // colour, solid, was a near black line around every window, apart from the glass it bounds. (Solid: KWin
             // draws the outline without its alpha, a see-through white came out plain white)
-            color = KColorUtils::mix(frame, QColor(255, 255, 255), window()->isActive() ? 0.16 : 0.10);
+            color = KColorUtils::mix(frame, QColor(255, 255, 255), ngActive() ? 0.16 : 0.10);
         }
         const qreal thickness = std::max(KDecoration3::pixelSize(window()->nextScale()), KDecoration3::snapToPixelGrid(1, window()->nextScale()));
 
@@ -892,7 +958,7 @@ void Decoration::paint(QPainter *painter, const QRectF &repaintRegion)
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setPen(Qt::NoPen);
-        QColor frameColor = window()->color((window()->isActive() || ngSteady()) ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::Frame);
+        QColor frameColor = window()->color((ngActive() || ngSteady()) ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::Frame);
         if (m_ngGlass) {
             frameColor.setAlphaF(ngSheetAlpha(frameColor)); // Breeze NG
             painter->setCompositionMode(QPainter::CompositionMode_Source);
@@ -975,7 +1041,7 @@ void Decoration::ngPaintAuroraLights(QPainter *painter, const QRectF &rect, cons
     if (m_ngAuroraSecond.isValid()) { // the user's own second light, as in the widget style
         second = QColor::fromHslF(m_ngAuroraSecond.hslHueF() < 0 ? hue : m_ngAuroraSecond.hslHueF(), (m_ngAuroraSecond.hslSaturationF() < 0.15 ? m_ngAuroraSecond.hslSaturationF() : qBound(0.60, m_ngAuroraSecond.hslSaturationF() * 1.4, 0.95)), (titleBarColor().lightnessF() < 0.5) ? 0.64 : 0.78);
     }
-    const qreal strength = (titleBarColor().lightnessF() < 0.5 ? 1.0 : 0.95) * ((window()->isActive() || ngSteady()) ? 1.0 : 0.6) * m_ngAuroraLights;
+    const qreal strength = (titleBarColor().lightnessF() < 0.5 ? 1.0 : 0.95) * (ngSteady() ? 1.0 : 0.6 + 0.4 * m_ngLevel) * m_ngAuroraLights;
     const qreal radius = qBound(260.0, body.width() * 0.55, 620.0);
     // (computed pixel by pixel and dithered over the sheet that is under, as the widget style's: filled as gradients
     // the lights showed rings of different hues. See ng/auroralights.h)
@@ -1108,7 +1174,7 @@ void Decoration::paintTitleBar(QPainter *painter, const QRectF &repaintRegion)
     if (glass && !m_ngAurora) {
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(QPen(QColor(255, 255, 255, window()->isActive() ? 46 : 26), 1));
+        painter->setPen(QPen(QColor(255, 255, 255, ngActive() ? 46 : 26), 1));
         painter->drawLine(QPointF(rect.left() + m_scaledCornerRadius, rect.top() + 1.0), QPointF(rect.right() - m_scaledCornerRadius, rect.top() + 1.0));
         painter->restore();
     }
@@ -1245,7 +1311,9 @@ void Decoration::updateShadow()
         g_shadowTucked = ngShadowTucked();
     }
 
-    auto &shadow = (window()->isActive()) ? g_sShadow : g_sShadowInactive;
+    // (the shadow of the active window for whatever is drawn as active: a new window not told yet, NG Launch's
+    // pre-screen, which never has the focus: its outline was the paler one, and darkened when the window took its place)
+    auto &shadow = (m_ngActive || window()->isActive() || property("ngShowActive").toBool()) ? g_sShadow : g_sShadowInactive;
     if (!shadow) {
         g_sShadow = createShadowObject(1.0);
         g_sShadowInactive = createShadowObject(0.5);

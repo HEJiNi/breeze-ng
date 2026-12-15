@@ -73,6 +73,7 @@ using namespace Kirigami::Platform;
 namespace
 {
 struct Look {
+    int stamp = 0; // counts the times the settings were read again: what was painted from an older look is stale
     bool aurora = false;
     QColor sheet; // the window's glass
     QColor veil; // what lists stand on
@@ -537,6 +538,74 @@ void paintAuroraLights(QPainter *painter, const QRectF &rect, Look &m_look, bool
     BreezeNg::paintAuroraLights(painter, rect, sheet ? m_look.sheet : QColor(), washes, lights, m_look.grain);
 }
 
+// A window's change of focus, told to its themes after the window has been painted in its new state.
+//
+// The desktop style's theme connects every theme object to its window's activeChanged, and lays the colours of the
+// other group (active, inactive) the moment the focus changes: every binding on a colour of every item is worked out
+// again, at once, before anything is painted. System Settings has some 6400 theme objects: a tenth of a second
+// (96 to 111 ms, measured) in which the window still showed the lights of its old state under a title bar that had
+// changed already, at every change of focus (2026-12-15). The lights are painted first, then the colours are laid:
+// the themes are told by this object, one for each window, a moment after the backdrop has been painted, or after
+// a while if nothing was.
+class LateActivation : public QObject
+{
+    Q_OBJECT
+public:
+    static LateActivation *of(QWindow *window)
+    {
+        if (auto late = window->findChild<LateActivation *>(QString(), Qt::FindDirectChildrenOnly)) {
+            return late;
+        }
+        return new LateActivation(window);
+    }
+    // (painted in the new state: the frame is on its way, the colours can follow. Called in the windows' thread)
+    static void painted(QWindow *window)
+    {
+        auto late = window ? window->findChild<LateActivation *>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+        if (late && late->m_waiting) {
+            late->m_waiting = false;
+            late->m_timer.start(12); // (the frame composed and handed over: a QQuickWidget's goes through its window's)
+        }
+    }
+    static std::atomic<int> s_waiting; // windows waiting for their paint (read where the backdrop is painted)
+
+Q_SIGNALS:
+    void told();
+
+private:
+    explicit LateActivation(QWindow *window)
+        : QObject(window)
+    {
+        m_timer.setSingleShot(true);
+        connect(&m_timer, &QTimer::timeout, this, [this] {
+            if (m_counted) {
+                m_counted = false;
+                --s_waiting;
+            }
+            m_waiting = false;
+            Q_EMIT told();
+        });
+        connect(window, &QWindow::activeChanged, this, [this] {
+            m_waiting = true;
+            if (!m_counted) {
+                m_counted = true;
+                ++s_waiting;
+            }
+            m_timer.start(70); // (nothing painted: a window with no backdrop, or hidden)
+        });
+    }
+    ~LateActivation() override
+    {
+        if (m_counted) {
+            --s_waiting;
+        }
+    }
+    QTimer m_timer;
+    bool m_waiting = false;
+    bool m_counted = false;
+};
+std::atomic<int> LateActivation::s_waiting = 0;
+
 // The lights and the grain of Aurora behind the content of a Qt Quick window, as the widget style paints them in its
 // windows (Helper::renderAuroraLights) and the window decoration in the title bar: the same centres, so that the
 // title bar and the window are one sheet.
@@ -550,6 +619,9 @@ public:
     {
         setZ(-100000);
         setAntialiasing(false);
+        // (a window that is the active one already when its backdrop is made, the first themed item coming late,
+        // is not "just opened, not yet told": it dims as soon as it loses the focus; a review's finding)
+        m_new = !window->isActive();
         QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
         auto fit = [this] {
             setSize(QSizeF(m_window->width(), m_window->height()));
@@ -572,14 +644,67 @@ public:
         connect(window, &QWindow::widthChanged, this, resized);
         connect(window, &QWindow::heightChanged, this, resized);
         connect(window, &QWindow::activeChanged, this, [this] {
+            if (m_window->isActive()) {
+                m_new = false;
+            }
             update();
+        });
+        // A window that has just opened is painted as the active one until it is known not to be: it is told that it
+        // has the focus some time after its first frames (Discover: first frame at 0.52 s, active at 1.35 s), and
+        // meanwhile its lights were the dimmed ones of a window in the background, under a title bar that had the
+        // full ones already: a body darker than its title bar for most of a second, 2026-12-15.
+        QTimer::singleShot(2500, this, [this] {
+            if (m_new.exchange(false) && !m_window->isActive()) {
+                update();
+            }
         });
         fit();
     }
 
     void paint(QPainter *painter) override
     {
-        paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, m_window->isActive(), true, m_quick);
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
+            qWarning("breeze-ng kirigami: backdrop painted %.0fx%.0f, active %d, new %d, quick %d", width(), height(), int(m_window->isActive()), int(m_new.load()), int(m_quick.load()));
+        }
+        const bool active = m_window->isActive() || m_new;
+        if (LateActivation::s_waiting > 0) {
+            // (the themes of this window wait for this paint to lay the colours of its new state: see LateActivation.
+            // This may be the thread that renders)
+            QMetaObject::invokeMethod(this, [this] {
+                QWindow *shown = QQuickRenderControl::renderWindowFor(m_window);
+                LateActivation::painted(shown ? shown : m_window);
+            }, Qt::QueuedConnection);
+        }
+        if (m_quick) {
+            paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, true);
+            return;
+        }
+        // The fine picture is kept, one for the window in front and one for the window in the background. It was
+        // computed anew at every paint, every pixel of the window: when the focus changed the body of a Qt Quick
+        // window took its new look a tenth of a second after the title bar, the time of that computing, every time
+        // (2026-12-15; the widget style keeps its pictures, and its windows changed with their title bars).
+        const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+        const QSize pixels = (QSizeF(width(), height()) * dpr).toSize();
+        if (pixels.isEmpty() || qint64(pixels.width()) * pixels.height() > 40 * 1000 * 1000) {
+            paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, false);
+            return;
+        }
+        const qint64 made = (qint64(m_look->stamp) << 40) ^ QGuiApplication::palette().cacheKey();
+        Kept &kept = m_kept[active ? 1 : 0];
+        if (kept.picture.size() != pixels || kept.made != made || kept.dpr != dpr) {
+            kept.picture = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
+            if (kept.picture.isNull()) {
+                paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, false);
+                return;
+            }
+            kept.picture.setDevicePixelRatio(dpr);
+            kept.picture.fill(Qt::transparent);
+            kept.made = made;
+            kept.dpr = dpr;
+            QPainter own(&kept.picture);
+            paintAuroraLights(&own, QRectF(0, 0, width(), height()), *m_look, active, true, false);
+        }
+        painter->drawImage(QPointF(0, 0), kept.picture);
     }
 
 private:
@@ -587,6 +712,13 @@ private:
     Look *m_look; // (the plugin's own: a change of the settings reaches what is already shown)
     QTimer m_settle;
     std::atomic<bool> m_quick = false; // (read where the item is painted, which may be the thread that renders)
+    std::atomic<bool> m_new = true; // just opened, not yet told whether it is the active window
+    struct Kept {
+        QImage picture;
+        qint64 made = -1; // the look and the palette it was painted from
+        qreal dpr = 0;
+    };
+    Kept m_kept[2]; // the fine picture: in the background, in front (touched only where the item is painted)
 };
 
 // What the plugin lays into other people's scenes (lights, cards, sheets): taken out again before the application
@@ -1125,6 +1257,11 @@ void sideRowAir(QObject *owner, QObject *notifier)
                     }
                 };
                 ink(node, 0);
+            }
+            // (a row of a sidebar drawn inside a window of widgets: told to the widget style, which paints its
+            // selection otherwise there. See Style::drawPanelItemViewItemPrimitive)
+            if (side && node->inherits("QQuickItemDelegate") && !node->property("_breeze_ng_in_widgets").isValid()) {
+                node->setProperty("_breeze_ng_in_widgets", node->window() && node->window()->inherits("QQuickWidgetOffscreenWindow"));
             }
             if (node->inherits("QQuickItemDelegate") && (side || drawerRow(node)) && (!node->property("_breeze_ng_air").toBool() || node->property("leftInset").toReal() != node->property("_breeze_ng_air_at").toReal()
                                                            || node->property("topInset").toReal() != 1.0 || node->property("bottomInset").toReal() != 1.0)) {
@@ -1886,6 +2023,300 @@ public:
 };
 }
 
+// What a view inside a ScrollView shows fades out at the top and at the bottom when there is more that way, as the
+// scrolling sections of Breeze NG's settings do (NgScrollFade, widgets): a row cut by the edge of the view said
+// nothing of there being more, and stood hard against the buttons under the view (the system tray's settings,
+// 2026-12-15). On glass there is nothing to paint over the rows, the desktop is behind them: the view's own picture
+// is made see-through there, by a mask (the view becomes a layer, with MultiEffect as its effect; QtQuick.Effects,
+// Qt 6.5). Only while the view has more than it shows. A header or a footer that stays in place over the rows
+// (ListView's OverlayHeader) is left whole: the fade begins under it.
+// BREEZE_NG_NO_SCROLL_FADE turns it off.
+class ScrollFade : public QObject
+{
+    Q_OBJECT
+public:
+    static void on(QQuickItem *view)
+    {
+        if (!view || view->property("_breeze_ng_fade").isValid() || qEnvironmentVariableIsSet("BREEZE_NG_NO_SCROLL_FADE")) {
+            return;
+        }
+        view->setProperty("_breeze_ng_fade", true);
+        // (a view that is a layer already, or has an effect: the application's own business)
+        if (QQmlProperty(view, QStringLiteral("layer.enabled")).read().toBool() || QQmlProperty(view, QStringLiteral("layer.effect")).read().value<QQmlComponent *>()) {
+            return;
+        }
+        QQmlEngine *engine = qmlEngine(view);
+        if (!engine) {
+            return;
+        }
+        new ScrollFade(view, engine);
+    }
+
+public Q_SLOTS:
+    void lay()
+    {
+        const qreal height = m_view->height();
+        const qreal content = m_view->property("contentHeight").toReal();
+        const qreal origin = m_view->property("originY").toReal();
+        const qreal at = m_view->property("contentY").toReal() - origin;
+        const qreal topMargin = m_view->property("topMargin").toReal();
+        const qreal bottomMargin = m_view->property("bottomMargin").toReal();
+        const bool more = m_view->isVisible() && height > 3 * Band && content + topMargin + bottomMargin > height + 1;
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK") && !m_told) {
+            m_told = true;
+            qWarning("breeze-ng kirigami: scroll fade watches a %s %.0fx%.0f, content %.0f, visible %d", m_view->metaObject()->className(), m_view->width(), height, content, int(m_view->isVisible()));
+        }
+        if (more != m_on) {
+            m_on = more;
+            if (more && !m_effect) {
+                // (The effect is a Component written in QML, inside an object made here: a layer makes its effect in
+                // the context the component was declared in, and one made in C++ has none. Handed to the layer as
+                // it was, Qt crashed in QQmlComponent::beginCreate: System Settings, on the test PC, 2026-12-15.)
+                QQmlComponent holder(qmlEngine(m_view));
+                holder.setData(QByteArrayLiteral(R"(
+import QtQuick
+import QtQuick.Window
+import QtQuick.Effects
+QtObject {
+property Component effect: Component {
+MultiEffect {
+    id: fx
+    property bool ngScrollFade: true
+    property real ngTop: 0
+    property real ngBottom: 0
+    property real ngTopFrom: 0
+    property real ngBottomFrom: 0
+    property real ngBand: 28
+    maskEnabled: true
+    // (tried alone on the test PC: with the threshold at 0 the mask did nothing at all; at a half, and this spread,
+    // the picture goes from nothing to whole as the mask's alpha does)
+    maskThresholdMin: 0.5
+    maskSpreadAtMin: 1.0
+    maskSource: mask
+    Item {
+        id: mask
+        width: fx.width
+        height: fx.height
+        visible: false
+        layer.enabled: true
+        // (under a header or over a footer that stays in place nothing of the view is shown: the header itself is
+        // drawn again over the view, see ScrollFade::lay(), and the rows do not go by under its words)
+        Rectangle {
+            y: fx.ngTopFrom; width: mask.width; height: fx.ngBand
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 1 - fx.ngTop) }
+                GradientStop { position: 1; color: "black" }
+            }
+        }
+        Rectangle { y: fx.ngTopFrom + fx.ngBand; width: mask.width; height: Math.max(0, mask.height - fx.ngTopFrom - fx.ngBottomFrom - 2 * fx.ngBand); color: "black" }
+        Rectangle {
+            y: mask.height - fx.ngBottomFrom - fx.ngBand; width: mask.width; height: fx.ngBand
+            gradient: Gradient {
+                GradientStop { position: 0; color: "black" }
+                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 1 - fx.ngBottom) }
+            }
+        }
+    }
+}
+}
+property Component again: Component {
+    ShaderEffectSource {
+        live: true
+        hideSource: false
+        textureSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
+    }
+}
+}
+)"), QUrl(QStringLiteral("file:///breeze-ng/ScrollFade.qml"))); // (a local address: with one of another kind the component stays "loading")
+                QObject *made = holder.isError() ? nullptr : holder.create(qmlContext(m_view));
+                if (made) {
+                    made->setParent(this);
+                    m_effect = qobject_cast<QQmlComponent *>(made->property("effect").value<QObject *>());
+                    m_again = qobject_cast<QQmlComponent *>(made->property("again").value<QObject *>());
+                }
+                if (!m_effect) {
+                    qWarning("breeze-ng kirigami: the scroll fade's effect was not made (%s)", made ? "no component in it" : qPrintable(QStringLiteral("status %1: %2").arg(int(holder.status())).arg(holder.errorString())));
+                    m_broken = true;
+                }
+            }
+            if (m_broken) {
+                return;
+            }
+            QQmlProperty(m_view, QStringLiteral("layer.effect")).write(QVariant::fromValue(more ? m_effect : nullptr));
+            QQmlProperty(m_view, QStringLiteral("layer.enabled")).write(more);
+            m_shown = nullptr;
+            if (!more) {
+                for (QPointer<QQuickItem> &one : m_over) {
+                    delete one.data();
+                }
+            }
+        }
+        if (!more) {
+            return;
+        }
+        if (!m_shown) {
+            // (the effect's item is made by the layer, beside the view: the one over the view's own place)
+            QQuickItem *beside = m_view->parentItem();
+            const auto items = beside ? beside->childItems() : QList<QQuickItem *>();
+            for (QQuickItem *item : items) {
+                if (item->property("ngScrollFade").toBool() && qFuzzyCompare(item->width(), m_view->width()) && qFuzzyCompare(item->height(), m_view->height())
+                    && qFuzzyCompare(item->x() + 1, m_view->x() + 1) && qFuzzyCompare(item->y() + 1, m_view->y() + 1)) {
+                    m_shown = item;
+                }
+            }
+            if (!m_shown) {
+                // (not made yet: a few more looks, not for ever)
+                if (++m_looks <= 12) {
+                    QTimer::singleShot(m_looks < 4 ? 0 : 50, this, &ScrollFade::lay);
+                } else if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
+                    QByteArray beside;
+                    for (QQuickItem *item : items) {
+                        beside += item->metaObject()->className() + QByteArray(" ") + QByteArray::number(item->width()) + "x" + QByteArray::number(item->height()) + ", ";
+                    }
+                    qWarning("breeze-ng kirigami: scroll fade of a %s %.0fx%.0f: its effect was not found beside it (%s)", m_view->metaObject()->className(), m_view->width(), m_view->height(), beside.constData());
+                }
+                return;
+            }
+            m_looks = 0;
+        }
+        // A header or footer that stays over the rows (ListView.OverlayHeader is 1). Its background is the view's
+        // colour, which here is glass: the rows went by under its words, one writing over the other. Given a dense
+        // colour it was a black band across the glass ("nero, assai brutto", 2026-12-15). So nothing of the view is
+        // shown where it stands, the rows fade out as they reach it, and the header itself is drawn once more over
+        // the view, from its own picture: it stays glass, with nothing under it.
+        qreal topFrom = 0, bottomFrom = 0;
+        const char *const places[2] = {"headerPositioning", "footerPositioning"};
+        const char *const items[2] = {"headerItem", "footerItem"};
+        for (int i = 0; i < 2; ++i) {
+            auto part = m_view->property(places[i]).toInt() == 1 ? m_view->property(items[i]).value<QQuickItem *>() : nullptr;
+            if (!part || !part->isVisible() || part->height() <= 0 || !m_again) {
+                delete m_over[i].data();
+                continue;
+            }
+            (i == 0 ? topFrom : bottomFrom) = part->height();
+            if (!m_over[i]) {
+                m_over[i] = qobject_cast<QQuickItem *>(m_again->create(qmlContext(m_view)));
+                if (!m_over[i]) {
+                    continue;
+                }
+                m_over[i]->setParent(this);
+                m_over[i]->setParentItem(m_view->parentItem());
+                m_over[i]->setProperty("sourceItem", QVariant::fromValue(part));
+            }
+            m_over[i]->setZ(m_view->z());
+            m_over[i]->stackAfter(m_shown);
+            m_over[i]->setPosition(m_view->position() + QPointF(0, i == 0 ? 0 : height - part->height()));
+            m_over[i]->setSize(QSizeF(m_view->width(), part->height()));
+        }
+        const qreal above = at + topMargin;
+        const qreal below = content + bottomMargin - at - height;
+        if (qEnvironmentVariableIsSet("BREEZE_NG_FADE_BAND")) {
+            m_shown->setProperty("ngBand", qEnvironmentVariableIntValue("BREEZE_NG_FADE_BAND")); // (to see it at work)
+        }
+        m_shown->setProperty("ngTopFrom", topFrom);
+        m_shown->setProperty("ngBottomFrom", bottomFrom);
+        m_shown->setProperty("ngTop", qBound(0.0, above / Band, 1.0));
+        m_shown->setProperty("ngBottom", qBound(0.0, below / Band, 1.0));
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
+            qWarning("breeze-ng kirigami: scroll fade of a %s %.0fx%.0f, content %.0f, above %.0f below %.0f, header %.0f footer %.0f",
+                     m_view->metaObject()->className(), m_view->width(), height, content, above, below, topFrom, bottomFrom);
+        }
+    }
+
+private:
+    static constexpr qreal Band = 28;
+    ScrollFade(QQuickItem *view, QQmlEngine *)
+        : QObject(view)
+        , m_view(view)
+    {
+        connect(view, SIGNAL(contentYChanged()), this, SLOT(lay()));
+        connect(view, SIGNAL(contentHeightChanged()), this, SLOT(lay()));
+        connect(view, &QQuickItem::heightChanged, this, &ScrollFade::lay);
+        connect(view, &QQuickItem::widthChanged, this, [this] {
+            m_shown = nullptr;
+            lay();
+        });
+        connect(view, &QQuickItem::visibleChanged, this, &ScrollFade::lay);
+        QTimer::singleShot(0, this, &ScrollFade::lay);
+    }
+    QQuickItem *m_view;
+    QQmlComponent *m_effect = nullptr;
+    QQmlComponent *m_again = nullptr;
+    QPointer<QQuickItem> m_shown;
+    QPointer<QQuickItem> m_over[2]; // the header and the footer that stay in place, drawn again over the view
+    bool m_on = false;
+    bool m_broken = false;
+    int m_looks = 0;
+    bool m_told = false;
+};
+
+// A slider of Plasma's own (org.kde.plasma.components): its filled part reaches the knob's far side.
+//
+// The widget style's slider is a pill that the accent fills from its start up to and round the knob, a white disc
+// inside the pill; at the start the accent is not there, and comes in over the first half of the knob's way. Plasma's
+// slider lays its filled part to a little short of the knob's middle (position * (width - knob / 2)), whatever the
+// style's pictures are: drawn as that pill, the knob stood out of the accent, half of it over the empty part (his
+// screenshot of the brightness slider, 2026-12-15). Nothing in a Plasma style can say otherwise. So the filled part's
+// width is laid here, in the place of Plasma's own rule: to the knob's far side, and its opacity by the knob's way.
+// Horizontal sliders, left to right; the others are left as Plasma lays them.
+class SliderFill : public QObject
+{
+    Q_OBJECT
+public:
+    explicit SliderFill(QObject *slider)
+        : QObject(slider)
+        , m_slider(slider)
+    {
+        connect(slider, SIGNAL(positionChanged()), this, SLOT(lay()));
+        connect(slider, SIGNAL(widthChanged()), this, SLOT(lay()));
+        connect(slider, SIGNAL(backgroundChanged()), this, SLOT(lay()));
+        connect(slider, SIGNAL(handleChanged()), this, SLOT(lay()));
+        // (its parts are made after the slider itself)
+        QTimer::singleShot(0, this, &SliderFill::lay);
+        QTimer::singleShot(300, this, &SliderFill::lay);
+    }
+
+public Q_SLOTS:
+    void lay()
+    {
+        auto background = m_slider->property("background").value<QQuickItem *>();
+        auto handle = m_slider->property("handle").value<QQuickItem *>();
+        if (!background || !handle || background->property("imagePath").toString() != QLatin1String("widgets/slider") || !m_slider->property("horizontal").toBool()
+            || m_slider->property("mirrored").toBool()) {
+            return;
+        }
+        QQuickItem *fill = nullptr;
+        const auto parts = background->childItems();
+        for (QQuickItem *part : parts) {
+            if (part->property("prefix").toString() == QLatin1String("groove-highlight")) {
+                fill = part;
+                break;
+            }
+        }
+        if (!fill) {
+            return;
+        }
+        if (m_handle != handle) {
+            // (the knob's place follows the position a moment after it is told: laid again when the knob has moved)
+            if (m_handle) {
+                disconnect(m_handle, nullptr, this, nullptr);
+            }
+            m_handle = handle;
+            connect(handle, &QQuickItem::xChanged, this, &SliderFill::lay);
+            connect(handle, &QQuickItem::widthChanged, this, &SliderFill::lay);
+        }
+        const qreal way = handle->x() - background->x();
+        const qreal knob = qMax<qreal>(1.0, handle->width());
+        // (written as QML would: Plasma's own rule for the width goes, or it would lay it again at the next change)
+        QQmlProperty(fill, QStringLiteral("width")).write(qMax(knob, way + knob));
+        QQmlProperty(fill, QStringLiteral("opacity")).write(qBound(0.0, way / (knob / 2.0), 1.0));
+    }
+
+private:
+    QObject *m_slider;
+    QPointer<QQuickItem> m_handle;
+};
+
 // told when Breeze NG's settings change (the titles' option): the themes already handed out lay their colours again
 class LookNotifier : public QObject
 {
@@ -2003,8 +2434,10 @@ public Q_SLOTS:
         // itself, Aurora on or off, needs the application started again, as the glass is set up when it starts)
         KSharedConfig::openConfig(QStringLiteral("breezengrc"))->reparseConfiguration();
         const bool aurora = m_look.aurora;
+        const int stamp = m_look.stamp + 1;
         m_look = readLook();
         m_look.aurora = aurora;
+        m_look.stamp = stamp;
         Q_EMIT m_notifier->changed();
         floatingPanels();
     }
@@ -2016,6 +2449,10 @@ public:
         PlatformPluginFactory *factory = real();
         PlatformTheme *theme = factory ? factory->createPlatformTheme(parent) : nullptr;
 #ifdef BREEZE_NG_PLASMA_STYLE
+        // (a slider of Plasma's own asks for a theme, for its pictures' colours: that is where it is met)
+        if (theme && m_look.aurora && parent && parent->inherits("QQuickSlider") && !parent->findChild<SliderFill *>(QString(), Qt::FindDirectChildrenOnly)) {
+            new SliderFill(parent);
+        }
         // in Plasma (the shell's panels and popups) only the titles, as the windows have them: the glass and the
         // rest of the colours are the Plasma style's own
         if (theme && m_look.aurora && parent && isHeading(parent)) {
@@ -2041,6 +2478,7 @@ public:
 #else
         if (theme && m_look.aurora) {
             glass(theme, parent);
+            lateActive(theme, parent);
         }
 #endif
         return theme;
@@ -2053,6 +2491,60 @@ public:
     }
 
 private:
+    // The theme hears of its window's change of focus from LateActivation, after the paint, and no longer from the
+    // window: the desktop style's connection (PlasmaDesktopTheme::syncWindow: the window's activeChanged to the
+    // theme's syncColors) is taken off each time it is made, when the item changes window and when the window's scene
+    // graph is ready, and the theme is then told with the event that makes it lay its colours again.
+    void lateActive(PlatformTheme *theme, QObject *parent)
+    {
+        auto item = qobject_cast<QQuickItem *>(parent);
+        if (!item || qEnvironmentVariableIsSet("BREEZE_NG_NO_LATE_ACTIVE")) {
+            return;
+        }
+        struct Held {
+            QMetaObject::Connection late;
+            QMetaObject::Connection ready;
+        };
+        auto held = std::make_shared<Held>();
+        QPointer<PlatformTheme> guard(theme);
+        QPointer<QQuickItem> at(item);
+        auto take = std::make_shared<std::function<void()>>();
+        std::weak_ptr<std::function<void()>> again = take;
+        *take = [guard, at, held, again] {
+            QObject::disconnect(held->late);
+            QObject::disconnect(held->ready);
+            if (!guard || !at) {
+                return;
+            }
+            QQuickWindow *scene = at->window();
+            QWindow *window = scene ? QQuickRenderControl::renderWindowFor(scene) : nullptr;
+            if (!window) {
+                window = scene;
+            }
+            if (!window) {
+                return;
+            }
+            QObject::disconnect(window, &QWindow::activeChanged, guard.data(), nullptr);
+            held->late = QObject::connect(LateActivation::of(window), &LateActivation::told, guard.data(), [guard] {
+                PlatformThemeEvents::ColorGroupChangedEvent told(guard.data(), guard->colorGroup(), guard->colorGroup());
+                QCoreApplication::sendEvent(guard.data(), &told);
+            });
+            if (!scene->isSceneGraphInitialized()) {
+                // (the desktop style looks for the window again then, and connects again: after it)
+                held->ready = QObject::connect(scene, &QQuickWindow::sceneGraphInitialized, guard.data(), [again] {
+                    if (auto call = again.lock()) {
+                        (*call)();
+                    }
+                });
+            }
+        };
+        (*take)();
+        // (connected after the desktop style's own, made when the theme was: called after it)
+        QObject::connect(item, &QQuickItem::windowChanged, theme, [take] {
+            (*take)();
+        });
+    }
+
     // the desktop style's own plugin: the file of this name in a later directory of the plugin path
     PlatformPluginFactory *real()
     {
@@ -2389,6 +2881,37 @@ private:
                 }
             }
             debugGrab(owner);
+            // (the view this item is in, when it is one inside a ScrollView: see ScrollFade)
+            if (look.aurora) {
+                // (looked for now and once more a moment later: an item is asked about when it is made, often before
+                // it is put into its view; the rows of a settings page's list were never found in one)
+                const QPointer<QObject> asked(owner);
+                auto seek = [asked] {
+                    int depth = 0;
+                    for (QQuickItem *up = qobject_cast<QQuickItem *>(asked.data()); up && depth < 8; up = up->parentItem(), ++depth) {
+                        if (up->inherits("QQuickFlickable")) {
+                            QQuickItem *around = up->parentItem();
+                            if (around && (around->inherits("QQuickScrollView") || (around->parentItem() && around->parentItem()->inherits("QQuickScrollView")))) {
+                                ScrollFade::on(up);
+                            } else if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK") && !up->property("_breeze_ng_fade_told").toBool()) {
+                                up->setProperty("_breeze_ng_fade_told", true);
+                                QByteArray chain;
+                                for (QQuickItem *a = up; a && chain.size() < 300; a = a->parentItem()) {
+                                    chain += a->metaObject()->className();
+                                    chain += " < ";
+                                }
+                                qWarning("breeze-ng kirigami: no scroll fade for %s", chain.constData());
+                            }
+                            break;
+                        }
+                    }
+                };
+                seek();
+                if (owner && !owner->property("_breeze_ng_fade_sought").toBool()) {
+                    owner->setProperty("_breeze_ng_fade_sought", true);
+                    QTimer::singleShot(0, owner, seek);
+                }
+            }
             sideRowAir(owner, m_notifier);
             // (before checkedIcon: a button that is on has its own text colour. The titles take AccentText with
             // the text's tint off too)
@@ -2504,6 +3027,21 @@ private:
                 for (QObject *object = owner; object; object = object->parent()) {
                     if (auto item = qobject_cast<QQuickItem *>(object)) {
                         QQuickWindow *itemWindow = item->window();
+                        // An application's window that has no native surface yet is asked for one with alpha, and is
+                        // glass before its first frame. Left to the check below it was found without alpha at this
+                        // point and set up only by the second try, half a second later: Discover showed three frames
+                        // of a plain dark window under a title bar that had the lights already (measured 2026-12-14:
+                        // frames from 0.67 s, glass at 0.76 s)
+                        if (itemWindow && !itemWindow->handle() && !itemWindow->format().hasAlpha() && itemWindow->inherits("QQuickApplicationWindow")
+                            && QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+                            QSurfaceFormat format = itemWindow->requestedFormat();
+                            format.setAlphaBufferSize(8);
+                            itemWindow->setFormat(format);
+                        }
+                        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK") && itemWindow && !itemWindow->property("_breeze_ng_blur").toBool()) {
+                            qWarning("breeze-ng kirigami: window of %s: %s, surface %d, alpha %d", item->metaObject()->className(), itemWindow->metaObject()->className(),
+                                     int(itemWindow->handle() != nullptr), int(itemWindow->format().hasAlpha()));
+                        }
                         if (itemWindow && !itemWindow->inherits("QQuickWidgetOffscreenWindow") && itemWindow->format().hasAlpha()) {
                             glassOwner = itemWindow;
                         }
@@ -2525,8 +3063,11 @@ private:
                     // colour" (the ground, alpha 0) was added by the compositor to what lies behind the window, which
                     // made the body brighter than the title bar (on a light scheme, plain white). The window itself
                     // is cleared to true nothing, whatever Kirigami binds its colour to.
+                    // (Any colour but true nothing, the opaque ones too: a window set up before its first frame is
+                    // given its colour by Kirigami after this, the theme's opaque background, and Discover came up as
+                    // a solid dark window with the lights painted on it, 2026-12-15.)
                     auto clear = [quickWindow] {
-                        if (quickWindow->color().alpha() == 0 && quickWindow->color() != QColor(Qt::transparent)) {
+                        if (quickWindow->color() != QColor(Qt::transparent)) {
                             quickWindow->setColor(Qt::transparent);
                             dropOpaqueRegion(quickWindow);
                         }

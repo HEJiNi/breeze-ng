@@ -5,6 +5,11 @@ set(kstyle_breeze_config_PART_SRCS breezestyleconfig.cpp)
 set(kstyle_breeze_config_PART_SRCS ${kstyle_breeze_config_PART_SRCS} breezestyleconfigmodule.cpp)
 
 kconfig_add_kcfg_files(kstyle_breeze_config_PART_SRCS ../breezestyleconfigdata.kcfgc)
+# Breeze NG: the Windows page also sets the window decoration's own options, through the decoration's settings class
+kconfig_add_kcfg_files(kstyle_breeze_config_PART_SRCS ../../kdecoration/breezesettings.kcfgc)
+# (the names of the programs in the list of those without a pre-screen, and the picker of one: without KService the
+# list shows their ids and asks for one as text)
+find_package(KF6Service ${KF6_MIN_VERSION} CONFIG QUIET)
 # Breeze NG: the settings are built in code (no .ui) and the plugin has its own name: under the same name as the
 # stock one it stood in for it, also for Breeze itself
 kcoreaddons_add_plugin(breezengstyleconfig SOURCES
@@ -38,6 +43,12 @@ if(QT_MAJOR_VERSION STREQUAL "6")
         PUBLIC
     KF6::KCMUtils
 )
+endif()
+if(KF6Service_FOUND)
+    target_link_libraries(breezengstyleconfig PRIVATE KF6::Service)
+    target_compile_definitions(breezengstyleconfig PRIVATE HAVE_KSERVICE=1)
+else()
+    target_compile_definitions(breezengstyleconfig PRIVATE HAVE_KSERVICE=0)
 endif()
 kcmutils_generate_desktop_file(breezengstyleconfig)
 

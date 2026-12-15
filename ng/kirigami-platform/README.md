@@ -3,7 +3,15 @@
 Qt Quick applications built with Kirigami (System Settings' modules, Info Centre, System Monitor, Discover) ask a
 *platform plugin* for their colours. This one stands in front of the desktop style's own plugin, lets it do its
 work and, when the Aurora look is on, hands out the themes with see-through backgrounds: the applications are glass
-from their first frame, like the windows the widget style paints.
+from their first frame, like the windows the widget style paints. An application window is asked for alpha at once
+and cleared to nothing whatever colour Kirigami gives it afterwards, and a window just opened is painted with the
+lights of the active one until it is known not to be (2.5 s at most): it is told that it has the focus most of a
+second after its first frame.
+
+Inside a window of widgets (System Settings' sidebar) a Qt Quick view is laid on the window with its opacity added
+to the window's, not blended. The plugin marks the selected rows of such a sidebar, and the widget style paints
+their pill with only the opacity the glass under it lacks, so that the row has the colour of the same row in
+Dolphin NG's sidebar.
 
 It has the same file name as the plugin it stands in for (`org.kde.desktop.so`), in a directory of its own that
 must come first in the plugin path:

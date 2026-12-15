@@ -279,6 +279,72 @@ ToolButtonMenuArrowStyle toolButtonMenuArrowStyle(const QStyleOption *option)
 
 namespace Breeze
 {
+// A glass window that still tells the compositor it is opaque. The style has the window's native surface made again
+// with an alpha channel when it polishes it (see polish()), and for most programs that is enough. Kontact's main
+// window, drawn through OpenGL for the web views inside it, was made again and still declared itself opaque from
+// edge to edge (seen in its talk with the compositor: wl_surface.set_opaque_region(0, 0, 943, 614), 2026-12-15): KWin
+// then does not repaint what is behind it, and the blur under the glass shows stale pictures that change with every
+// small repaint, a move of the pointer over the window was enough: the whole window flickered between see-through
+// and solid. Once the window is shown, the opaque region is taken back the only way Qt Wayland allows: it is set
+// from the window's mask while the format has no alpha, so for a moment the format has none and the mask is one
+// pixel, which leaves an opaque region of one pixel; then both are put back. (As the Kirigami plugin does for
+// Qt Quick windows, dropOpaqueRegion.)
+class NgOpaqueRegionDrop : public QObject
+{
+public:
+    static void watch(QWidget *window)
+    {
+        if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland")) || window->property("_breeze_ng_opaque_watch").toBool()) {
+            return;
+        }
+        window->setProperty("_breeze_ng_opaque_watch", true);
+        window->installEventFilter(new NgOpaqueRegionDrop(window));
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        // (shown, or given another native window while it is shown: a moment later, when the surface is there)
+        if (event->type() == QEvent::Show || event->type() == QEvent::WinIdChange) {
+            QPointer<QWidget> window(qobject_cast<QWidget *>(watched));
+            QTimer::singleShot(0, this, [window] {
+                drop(window);
+            });
+            QTimer::singleShot(400, this, [window] {
+                drop(window);
+            });
+        }
+        return false;
+    }
+
+private:
+    using QObject::QObject;
+    static void drop(QWidget *window)
+    {
+        QWindow *handle = window ? window->windowHandle() : nullptr;
+        if (!handle || !handle->handle() || !handle->isVisible() || !window->property("_breeze_ng_glass").toBool() || !window->mask().isEmpty()) {
+            return;
+        }
+        // (once for each native window: its address would do, but a window made again may get the same one)
+        const quintptr native = quintptr(handle->handle());
+        if (handle->property("_breeze_ng_opaque_dropped").toULongLong() == native) {
+            return;
+        }
+        handle->setProperty("_breeze_ng_opaque_dropped", qulonglong(native));
+        QSurfaceFormat format = handle->requestedFormat();
+        format.setAlphaBufferSize(-1);
+        handle->setFormat(format);
+        handle->setMask(QRegion(0, 0, 1, 1));
+        format.setAlphaBufferSize(8);
+        handle->setFormat(format);
+        handle->setMask(QRegion());
+        handle->requestUpdate();
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
+            qWarning("breeze-ng glass: opaque region taken back for %s", window->metaObject()->className());
+        }
+    }
+};
+
 //______________________________________________________________
 Style::Style()
     : _helper(std::make_shared<Helper>(StyleConfigData::self()->sharedConfig()))
@@ -568,6 +634,7 @@ void Style::polish(QWidget *widget)
         widget->setProperty("_breeze_ng_glass", true);
         addEventFilter(widget); // paints the sheet, see eventFilter()
         _blurHelper->registerWidget(widget);
+        NgOpaqueRegionDrop::watch(widget);
     }
 
     // Breeze NG Aurora: a Qt Quick view inside a window (System Settings, Info Centre: their pages are Kirigami) is an
@@ -2951,11 +3018,24 @@ bool Style::eventFilter(QObject *object, QEvent *event)
         if ((event->type() == QEvent::WindowActivate || event->type() == QEvent::WindowDeactivate) && _helper->isAurora()
             && widget->property("_breeze_ng_glass").toBool()) {
             // Aurora: a window in the background dims its lights, as its title bar does: everything on it paints again
+            if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_FOCUS")) { // (when, by the system's monotonic clock: set against KWin's)
+                QElapsedTimer now;
+                now.start();
+                qWarning("breeze-ng FOCUS %lld told %s: %s", static_cast<long long>(now.msecsSinceReference()), event->type() == QEvent::WindowActivate ? "active" : "inactive",
+                         qPrintable(widget->windowTitle()));
+                widget->setProperty("_breeze_ng_focus_told", true);
+            }
             widget->update();
             const auto children = widget->findChildren<QWidget *>();
             for (QWidget *child : children) {
                 child->update();
             }
+        }
+        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_focus_told").toBool()) {
+            widget->setProperty("_breeze_ng_focus_told", QVariant());
+            QElapsedTimer now;
+            now.start();
+            qWarning("breeze-ng FOCUS %lld painted: %s", static_cast<long long>(now.msecsSinceReference()), qPrintable(widget->windowTitle()));
         }
         if (event->type() == QEvent::Paint && widget->property("_breeze_ng_glass").toBool()) {
             // DestinationOver: the sheet goes under whatever a child may already have painted in this pass,
@@ -6989,6 +7069,10 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
         return true;
     }
 
+    if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_ROWS") && selected) {
+        qWarning("breeze-ng row selected: quick %d custom %d colour %s, palette highlight %s window %s, dark %d", int(quickRow), int(hasCustomBackground), qPrintable(color.name(QColor::HexArgb)),
+                 qPrintable(palette.color(QPalette::Active, QPalette::Highlight).name(QColor::HexArgb)), qPrintable(palette.color(QPalette::Window).name(QColor::HexArgb)), int(_helper->isDark(palette)));
+    }
     if (quickRow && !hasCustomBackground) {
         // (the row's background, whole: a pill as the rows of Dolphin NG's sidebar. The chip below, made for the
         // folders of a location bar, took four pixels off its height again and all of the handed rectangle's width:
@@ -7000,7 +7084,46 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
         painter->setBrush(color);
         // (a pill up to the height of one line: a taller row, a name over its state as the networks of System Settings,
         // keeps that rounding; half its height made an oval that cut into the text, 2026-12-03)
-        painter->drawRoundedRect(pill, qMin(pill.height() / 2.0, 16.0), qMin(pill.height() / 2.0, 16.0));
+        const qreal rounding = qMin(pill.height() / 2.0, 16.0);
+        // A Qt Quick view inside a window of widgets (the sidebar of System Settings): what the view draws is laid on
+        // the window with its opacity ADDED to the window's, not blended with it, so a see-through pill made the
+        // glass under it opaque. The blurred desktop behind was gone there, and the selection came out darker and
+        // of another hue than the same colour in Dolphin NG's sidebar (measured 2026-12-15: half white over the
+        // sidebar gave 156,164,173 on screen where 169,172,192 was due). The pill keeps its colour and gives up as
+        // much of its opacity as the glass under it already has: the sum is then what a blend would have made.
+        const QObject *control = option->styleObject ? option->styleObject->property("control").value<QObject *>() : nullptr;
+        if (_helper->isAurora() && control && control->property("_breeze_ng_in_widgets").toBool() && color.alpha() > 0 && color.alpha() < 255 && painter->device()) {
+            const bool dark = _helper->isDark(palette);
+            const int set = StyleConfigData::auroraSidebarOpacity();
+            const qreal card = (set < 0 ? (dark ? 50 : 40) : qBound(0, set, 100)) / 100.0;
+            const qreal under = 1.0 - (1.0 - card) * (1.0 - _helper->auroraVeilColor(palette, false).alphaF());
+            const qreal dpr = painter->device()->devicePixelRatioF();
+            QImage sheet((QSizeF(option->rect.size()) * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
+            sheet.setDevicePixelRatio(dpr);
+            sheet.fill(Qt::transparent);
+            {
+                QPainter own(&sheet);
+                own.setRenderHint(QPainter::Antialiasing, true);
+                own.setPen(Qt::NoPen);
+                own.setBrush(color);
+                own.drawRoundedRect(pill.translated(-option->rect.topLeft()), rounding, rounding);
+            }
+            for (int y = 0; y < sheet.height(); ++y) {
+                QRgb *line = reinterpret_cast<QRgb *>(sheet.scanLine(y));
+                for (int x = 0; x < sheet.width(); ++x) {
+                    // (the colour already multiplied by the pill's own opacity; the opacity is cut. With less
+                    // opacity the pill dims the glass under it less than a blend would, and came out a tenth
+                    // lighter than Dolphin NG's: the colour gives that back, a share of it found by measure on a
+                    // dark scheme, a quarter at the usual opacities)
+                    const qreal keep = 1.0 - 0.35 * under;
+                    line[x] = qRgba(qRound(qRed(line[x]) * keep), qRound(qGreen(line[x]) * keep), qRound(qBlue(line[x]) * keep), qRound(qAlpha(line[x]) * (1.0 - under)));
+                }
+            }
+            painter->drawImage(option->rect.topLeft(), sheet);
+            painter->restore();
+            return true;
+        }
+        painter->drawRoundedRect(pill, rounding, rounding);
         painter->restore();
         return true;
     }
