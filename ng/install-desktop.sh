@@ -15,9 +15,11 @@
 #
 # Options (any of them skips the matching question):
 #   --yes                  no questions: install every part, do not switch the desktop
-#   --only LIST            parts to install, comma separated: dolphin,breeze,icons,dialog,recent,launch,fsevents,effects,transcribe
-#                          (launch = NG Launch, the pre-screen of a starting program in place of the icon that
-#                          bounces by the pointer: Wayland sessions only, in your home folder;
+#   --only LIST            parts to install, comma separated: dolphin,breeze,icons,dialog,recent,kwin,fsevents,effects,transcribe
+#                          (kwin = KWin NG, two effects of KWin's: NG Launch, the pre-screen of a starting program
+#                          in place of the icon that bounces by the pointer, and NG Title Tone, the title bar
+#                          that continues the window: Wayland sessions only, in your home folder; "launch", the
+#                          part's name until 2026-12, is still understood;
 #                          recent = ng-recent, in your home folder; fsevents = ng-fsevents, a system service that
 #                          runs as root and is installed outside the home folder, under /usr/local and /etc: opt-in;
 #                          effects = Better Blur DX, a third-party project: see --licence;
@@ -222,7 +224,7 @@ as_root() {
 }
 
 # ---- uninstall: everything the parts put in the home folder, and the desktop back to Breeze
-# With --only LIST the uninstall takes away those parts alone (--uninstall --only launch); without it, everything.
+# With --only LIST the uninstall takes away those parts alone (--uninstall --only kwin); without it, everything.
 gone() { [ -z "$ONLY" ] && return 0; case ",$ONLY," in *",$1,"*) return 0 ;; esac; return 1; }
 uninstall() {
     if [ -z "$ONLY" ]; then say "Uninstalling the NG desktop"; else say "Uninstalling: $ONLY"; fi
@@ -288,14 +290,17 @@ uninstall() {
             "$HOME/.config/autostart/ng-recent-status.desktop"
         ok "Recent Files removed (KDE's own list is back from the next login)"
     fi
-    if gone launch && [ -d "$HOME/.local/ng-launch" ]; then
+    if gone kwin && { [ -d "$HOME/.local/ng-launch" ] || [ -d "$HOME/.local/kwin-ng" ]; }; then
+        # (the first NG Launch too, a session program with a script and an effect of KWin's in JavaScript)
         pkill -u "$(id -u)" -x ng-launch 2>/dev/null || true
-        rm -rf "$HOME/.local/ng-launch" "$share/applications/ng-launch.desktop" "$HOME/.config/autostart/ng-launch.desktop" \
-            "$share/kwin/scripts/nglaunch" "$share/kwin/effects/nglauncheffect" "$SRC/ng-launch-build"
-        kwriteconfig6 --file kwinrc --group Plugins --key nglaunchEnabled --delete 2>/dev/null || true
-        kwriteconfig6 --file kwinrc --group Plugins --key nglauncheffectEnabled --delete 2>/dev/null || true
-        # (a first version switched the bouncing icon off in the settings and wrote down what it was: put back)
-        local before
+        rm -rf "$HOME/.local/ng-launch" "$HOME/.local/kwin-ng" "$share/applications/ng-launch.desktop" "$HOME/.config/autostart/ng-launch.desktop" \
+            "$share/kwin/scripts/nglaunch" "$share/kwin/effects/nglauncheffect" "$SRC/ng-launch-build" "$SRC/kwin-ng-build" "$SRC/kwin-ng"
+        rm -f "$HOME/.config/plasma-workspace/env/kwin-ng.sh"
+        for k in nglaunchEnabled nglauncheffectEnabled ng_launchEnabled ng_titletoneEnabled; do
+            kwriteconfig6 --file kwinrc --group Plugins --key "$k" --delete 2>/dev/null || true
+        done
+        dbus-send --session --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure 2>/dev/null || true
+        # (the first NG Launch turned the busy cursor off in the settings in its first days: given back)
         before=$(cat "$HOME/.config/ng-launch/busy-cursor-before" 2>/dev/null || true)
         if [ -f "$HOME/.config/ng-launch/busy-cursor-before" ]; then
             if [ -n "$before" ]; then kwriteconfig6 --file klaunchrc --group FeedbackStyle --key BusyCursor "$before" 2>/dev/null || true
@@ -303,7 +308,7 @@ uninstall() {
         fi
         rm -rf "$HOME/.config/ng-launch"
         dbus-send --session --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure 2>/dev/null || true
-        ok "Launch screen removed (the launch feedback is as it was)"
+        ok "KWin NG removed (the launch feedback and the title bars are as they were, from the next login)"
     fi
     # the file change service is the one thing of ours outside the home folder: removed as root, with its journal
     # (a file that could not be removed makes the whole step fail: then the sources stay for the command below)
@@ -325,13 +330,13 @@ uninstall() {
         rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/ng-installer"
         ok "sources and logs removed"
     else
-        # (a part's own sources; Breeze NG's stay while the launch screen, built from them, is installed)
+        # (each part's own sources)
         gone dolphin && rm -rf "$SRC/dolphin-ng"
         gone icons && rm -rf "$SRC/neoline-icons"
         gone dialog && rm -rf "$SRC/dialog-ng" "$SRC/dialog-ng-src"
         gone recent && rm -rf "$SRC/ng-recent"
         gone fsevents && [ "${keep_fsevents:-0}" != 1 ] && rm -rf "$SRC/ng-fsevents"
-        gone breeze && [ ! -d "$HOME/.local/ng-launch" ] && rm -rf "$SRC/breeze-ng"
+        gone breeze && rm -rf "$SRC/breeze-ng"
         gone recent && [ -e /usr/local/libexec/ng-fseventsd ] && ! gone fsevents && warn "the file change service is still installed and has no use without Recent Files: --uninstall --only fsevents removes it"
         true
     fi
@@ -346,11 +351,12 @@ uninstall() {
     if [ -z "$ONLY" ]; then printf '\n  Your settings (dolphinrc, breezengrc) are kept. Log out and in once to finish.\n'
     else printf '\n  The other parts stay as they are. Log out and in once to finish.\n'; fi
 }
+ONLY=$(printf '%s' "$ONLY" | sed 's/\blaunch\b/kwin/g') # (the part's name until 2026-12)
 if [ "$UNINSTALL" = 1 ]; then
     if [ -n "$ONLY" ]; then
         IFS=',' read -ra asked <<<"$ONLY"
         for w in "${asked[@]}"; do
-            case "$w" in dolphin|breeze|icons|dialog|recent|launch|fsevents|effects|transcribe) ;; *) die "unknown part: $w (dolphin, breeze, icons, dialog, recent, launch, fsevents, effects, transcribe)" ;; esac
+            case "$w" in dolphin|breeze|icons|dialog|recent|kwin|fsevents|effects|transcribe) ;; *) die "unknown part: $w (dolphin, breeze, icons, dialog, recent, kwin, fsevents, effects, transcribe)" ;; esac
         done
     fi
     if [ "$YES" != 1 ]; then
@@ -370,12 +376,12 @@ if [ "$UNINSTALL" = 1 ]; then
 fi
 
 # ---- the parts
-KEYS=(dolphin breeze icons dialog recent launch fsevents effects transcribe)
-NAMES=("Dolphin NG" "Breeze NG" "NeoLine icons" "Dialog NG" "Recent Files" "Launch screen" "  in real time" "Blur" "Transcription")
+KEYS=(dolphin breeze icons dialog recent kwin fsevents effects transcribe)
+NAMES=("Dolphin NG" "Breeze NG" "NeoLine icons" "Dialog NG" "Recent Files" "KWin NG" "  in real time" "Blur" "Transcription")
 NOTES=("the file manager: cards view, two-line list, glass sidebar, previews" "widget style and window decoration: Soft, Glass and Aurora Glass" "outline icon themes: NeoLine (colour, white, yellow) and Aurora (Filo, Vetro, Gemma)"
        "the file dialog of every KDE app, like Dolphin NG: rows, quick preview, filters, glass sidebar"
        "what happened lately to your files, and with which application; for Dolphin NG and Dialog NG"
-       "a starting program shows the shape of its window at once, in place of the icon that bounces by the pointer (Wayland)"
+       "two effects of KWin's (Wayland): a starting program shows its window's shape at once, and title bars continue the window"
        "a SYSTEM SERVICE (root, outside the home folder) that sees what changes anywhere in the home; needs Recent Files"
        "Better Blur DX, the blur behind the glass: a THIRD-PARTY project, installed system-wide (sudo)"
        "speech to text for Dolphin NG, offline (whisper.cpp): a 550 MB model download")
@@ -389,7 +395,7 @@ if [ -n "$ONLY" ]; then
     for w in "${wanted[@]}"; do
         found=0
         for i in "${!KEYS[@]}"; do [ "${KEYS[$i]}" = "$w" ] && PICK[$i]=1 && found=1; done
-        [ "$found" = 1 ] || die "unknown part: $w (dolphin, breeze, icons, dialog, recent, launch, fsevents, effects, transcribe)"
+        [ "$found" = 1 ] || die "unknown part: $w (dolphin, breeze, icons, dialog, recent, kwin, fsevents, effects, transcribe)"
     done
 fi
 
@@ -534,11 +540,11 @@ fi
 SESSION="${XDG_SESSION_TYPE:-}"; [ -n "$SESSION" ] || { [ -n "${WAYLAND_DISPLAY:-}" ] && SESSION=wayland || SESSION=x11; }
 want() { local i; for i in "${!KEYS[@]}"; do [ "${KEYS[$i]}" = "$1" ] && [ "${PICK[$i]}" = 1 ] && return 0; done; return 1; }
 
-# The launch screen listens to the Wayland compositor (which program is starting) and stands on the screen as a layer
-# surface: there is no such thing on X11. Left out there, with a word.
-if [ "$SESSION" != wayland ] && want launch; then
-    [ -n "$ONLY" ] && warn "the launch screen is left out: it works in a Wayland session only (this one is $SESSION)"
-    unpick launch
+# KWin NG's effects are plugins of the Wayland compositor (kwin_wayland): there is no such thing on X11. Left out
+# there, with a word.
+if [ "$SESSION" != wayland ] && want kwin; then
+    [ -n "$ONLY" ] && warn "KWin NG is left out: its effects work in a Wayland session only (this one is $SESSION)"
+    unpick kwin
 fi
 
 # ---- 1. dependencies
@@ -674,7 +680,7 @@ if older "$HAVE_QT" "$NEED_QT" || older "$HAVE_KF" "$NEED_KF"; then
     printf '  They should work on Kubuntu 26.04, Fedora 44 and later, and rolling distributions with a current Plasma.\n'
     # (Recent Files is shown by Dolphin NG and Dialog NG: without them it and its service have no use)
     for i in "${!KEYS[@]}"; do
-        case "${KEYS[$i]}" in dolphin|breeze|dialog|recent|launch|fsevents|effects|transcribe) PICK[$i]=0 ;; esac
+        case "${KEYS[$i]}" in dolphin|breeze|dialog|recent|kwin|fsevents|effects|transcribe) PICK[$i]=0 ;; esac
     done
     if ! any_pick; then
         echo
@@ -686,7 +692,7 @@ fi
 
 # The icons alone are not built: they are drawn by a Python script. No development packages for them, only git and
 # Python, which are checked for and asked of the user when missing
-if [ "$DEPS" = 1 ] && want icons && ! want dolphin && ! want breeze && ! want dialog && ! want recent && ! want launch && ! want fsevents && ! want effects && ! want transcribe; then
+if [ "$DEPS" = 1 ] && want icons && ! want dolphin && ! want breeze && ! want dialog && ! want recent && ! want kwin && ! want fsevents && ! want effects && ! want transcribe; then
     DEPS=0
     [ "$DEPS_ONLY" = 1 ] && { ok "the icons need no build dependencies"; exit 0; }
     command -v git >/dev/null && command -v python3 >/dev/null || die "the icons need git and python3: install them with your package manager and run this again."
@@ -704,7 +710,7 @@ if [ "$DEPS" = 1 ]; then
         want breeze && { safe_pkgs dnf install kf6-kirigami-devel || warn "Kirigami's development files were not installed: Aurora for Qt Quick applications will be left out"; }
         want dialog && { safe_pkgs dnf builddep kf6-kio || warn "dialog: could not install the build dependencies of KIO"; }
         want recent && { safe_pkgs dnf install kf6-kio-devel kf6-kstatusnotifieritem-devel || warn "recent: KIO's or KStatusNotifierItem's development files were not installed"; }
-        want launch && { safe_pkgs dnf install plasma-wayland-protocols-devel qt6-qtwayland-devel layer-shell-qt-devel wayland-devel kf6-kwindowsystem-devel || warn "launch screen: its development files were not installed (Wayland protocols, Qt Wayland, Layer Shell Qt)"; }
+        want kwin && { safe_pkgs dnf install kwin-devel kdecoration-devel libepoxy-devel libdrm-devel wayland-devel vulkan-loader-devel qt6-qtdeclarative-devel kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kservice-devel kf6-kwindowsystem-devel || warn "KWin NG: its development files were not installed (KWin's, which must match the installed KWin, and KDecoration, epoxy)"; }
         if want effects; then
             # what the two READMEs list for Fedora; the X11 session needs the X11 flavour of the KWin headers.
             # (kwin-devel must match the installed KWin: if it needs a newer one, safe_pkgs stops here)
@@ -737,7 +743,7 @@ if [ "$DEPS" = 1 ]; then
         fi
         want breeze && { safe_pkgs apt-get install libkirigami-dev || safe_pkgs apt-get install libkf6kirigami-dev || warn "Kirigami's development files were not installed: Aurora for Qt Quick applications will be left out"; }
         want recent && { safe_pkgs apt-get install libkf6kio-dev libkf6statusnotifieritem-dev || warn "recent: KIO's or KStatusNotifierItem's development files were not installed"; }
-        want launch && { safe_pkgs apt-get install plasma-wayland-protocols qt6-wayland-dev liblayershellqtinterface-dev libwayland-dev libkf6windowsystem-dev || warn "launch screen: its development files were not installed (Wayland protocols, Qt Wayland, Layer Shell Qt)"; }
+        want kwin && { safe_pkgs apt-get install kwin-dev libkdecorations3-dev libepoxy-dev libdrm-dev libwayland-dev libvulkan-dev qt6-declarative-dev libkf6config-dev libkf6coreaddons-dev libkf6service-dev libkf6windowsystem-dev || warn "KWin NG: its development files were not installed (KWin's, which must match the installed KWin, and KDecoration, epoxy)"; }
         want dialog && { safe_pkgs apt-get install qt6-base-dev-tools; safe_pkgs apt-get build-dep kf6-kio || safe_pkgs apt-get build-dep kio || warn "dialog: could not install the build dependencies of KIO"; }
         if want effects; then
             safe_pkgs apt-get install kwin-dev qt6-base-private-dev qt6-base-dev-tools qt6-tools-dev libkf6kcmutils-dev libkf6configwidgets-dev libdrm-dev \
@@ -791,7 +797,7 @@ if [ "$DEPS" = 1 ]; then
             kdecoration kwindowsystem kconfigwidgets kguiaddons ki18n kiconthemes kcoreaddons kcolorscheme frameworkintegration kirigami \
             || { warn "the build dependencies were not installed"; DEPS_MISSING=1; }
         want recent && { pac_safe kstatusnotifieritem || true; }
-        want launch && { pac_safe plasma-wayland-protocols layer-shell-qt qt6-wayland wayland kwindowsystem || true; }
+        want kwin && { pac_safe kwin kdecoration libepoxy libdrm wayland vulkan-headers qt6-declarative kconfig kcoreaddons kservice kwindowsystem || true; }
         if want effects; then
             pac_safe qt6-tools vulkan-headers kwin || true
             [ "$SESSION" = x11 ] && command -v kwin_x11 >/dev/null && { pac_safe kwin-x11 || true; }
@@ -817,7 +823,7 @@ if [ "$DEPS" = 1 ]; then
             'cmake(KF6ItemViews)' 'cmake(KF6JobWidgets)' 'cmake(KF6DocTools)' 'pkgconfig(mount)' libacl-devel \
             || warn "dialog: could not install the build dependencies of KIO"; }
         want recent && { $SUDO zypper install -y 'cmake(KF6StatusNotifierItem)' || warn "recent: KStatusNotifierItem's development files were not installed (the tray icon is left out)"; }
-        want launch && { $SUDO zypper install -y 'cmake(PlasmaWaylandProtocols)' 'cmake(LayerShellQt)' 'cmake(Qt6WaylandClient)' 'cmake(KF6WindowSystem)' || warn "launch screen: its development files were not installed"; }
+        want kwin && { $SUDO zypper install -y 'cmake(KWin)' 'cmake(KDecoration3)' 'pkgconfig(epoxy)' 'cmake(Qt6Quick)' 'cmake(KF6Config)' 'cmake(KF6CoreAddons)' 'cmake(KF6Service)' 'cmake(KF6WindowSystem)' || warn "KWin NG: its development files were not installed"; }
         want effects && warn "effects: install the KWin development packages listed in the two projects' READMEs if the build fails"
     else
         die "No known package manager (dnf, apt, pacman, zypper): install the build dependencies of Dolphin and Breeze by hand, then use --no-deps."
@@ -1059,41 +1065,55 @@ if want recent; then
     fi
 fi
 
-# The launch screen (NG Launch, ng/launch in Breeze NG's sources): a session program in a prefix of its own in the
-# home folder, started with the session, and two small things of KWin's, a script and an effect (JavaScript, in the
-# home folder too). The bouncing icon is off while ng-launch runs (it unloads KWin's effect for it; no setting changes).
-build_launch() {
-    local source="$BREEZE/ng/launch"
-    if [ ! -f "$source/CMakeLists.txt" ] && [ "$BREEZE" = "$SRC/breeze-ng" ]; then fetch breeze-ng ng || return 1; fi
-    [ -f "$source/CMakeLists.txt" ] || { echo "the launch screen's sources are not in $BREEZE (ng/launch)"; return 1; }
-    local prefix="$HOME/.local/ng-launch" build="$SRC/ng-launch-build" share="${XDG_DATA_HOME:-$HOME/.local/share}"
+# KWin NG (github.com/Morzilla/kwin-ng): two effects of KWin's, plugins built against the installed KWin, in a prefix of
+# their own in the home folder. NG Launch is the pre-screen of a starting program; NG Title Tone hands the colours of
+# a window's top to Breeze NG's title bar. KWin finds them through QT_PLUGIN_PATH, set for the session from the next
+# login by a small script, which leaves them out when KWin is no longer the version they were built for (after an
+# update of Plasma: run the installer again). Their settings are in Breeze NG's settings ("Program start", "Windows",
+# "Desktop"). The first NG Launch, a session program with a script and an effect of KWin's in JavaScript, is taken
+# away when these are installed.
+launch_old_out() {
+    local share="${XDG_DATA_HOME:-$HOME/.local/share}"
+    pkill -u "$(id -u)" -x ng-launch 2>/dev/null || true
+    rm -rf "$HOME/.local/ng-launch" "$share/applications/ng-launch.desktop" "$HOME/.config/autostart/ng-launch.desktop" "$share/kwin/scripts/nglaunch" "$share/kwin/effects/nglauncheffect" "$SRC/ng-launch-build"
+    kwriteconfig6 --file kwinrc --group Plugins --key nglaunchEnabled --delete 2>/dev/null || true
+    kwriteconfig6 --file kwinrc --group Plugins --key nglauncheffectEnabled --delete 2>/dev/null || true
+}
+build_kwin() {
+    fetch kwin-ng main || return 1
+    local source="$SRC/kwin-ng" prefix="$HOME/.local/kwin-ng" build="$SRC/kwin-ng-build" plugin plugins version
+    [ -f "$source/CMakeLists.txt" ] || { echo "the sources of KWin NG are not in $source"; return 1; }
+    version=$(kwin_wayland --version 2>/dev/null | awk '{print $NF}')
+    [ -n "$version" ] || { echo "kwin_wayland did not tell its version: these are effects of KWin's on Wayland"; return 1; }
     cmake -S "$source" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" || return 1
-    cmake --build "$build" -j"$JOBS" --target ng-launch || return 1
+    cmake --build "$build" -j"$JOBS" || return 1
     rm -rf "$prefix.new"
     cmake --install "$build" --prefix "$prefix.new" >/dev/null || return 1
-    [ -x "$prefix.new/bin/ng-launch" ] || { echo "ng-launch was not installed"; rm -rf "$prefix.new"; return 1; }
-    pkill -u "$(id -u)" -x ng-launch 2>/dev/null || true # (the one that runs, if any: the new one is started below)
+    plugin=$(find "$prefix.new" -path '*/kwin/effects/plugins/ng_launch.so' | head -n1)
+    [ -n "$plugin" ] || { echo "the effects were not installed"; rm -rf "$prefix.new"; return 1; }
+    plugins="${plugin%/kwin/effects/plugins/ng_launch.so}"
+    plugins="$prefix${plugins#"$prefix.new"}"
+    launch_old_out
     rm -rf "$prefix" && mv "$prefix.new" "$prefix" || return 1
-    mkdir -p "$share/applications" "$share/kwin/scripts" "$share/kwin/effects" "$HOME/.config/autostart" || return 1
-    # (the compositor tells which programs start only to a program whose desktop file asks for it, by its path)
-    sed "s|^Exec=.*|Exec=$prefix/bin/ng-launch|" "$prefix/share/applications/ng-launch.desktop" > "$share/applications/ng-launch.desktop" || return 1
-    cp "$share/applications/ng-launch.desktop" "$HOME/.config/autostart/ng-launch.desktop" || return 1
-    rm -rf "$share/kwin/scripts/nglaunch" "$share/kwin/effects/nglauncheffect"
-    cp -r "$prefix/share/kwin/scripts/nglaunch" "$share/kwin/scripts/nglaunch" && cp -r "$prefix/share/kwin/effects/nglauncheffect" "$share/kwin/effects/nglauncheffect" || return 1
-    kwriteconfig6 --file kwinrc --group Plugins --key nglaunchEnabled true || return 1
-    kwriteconfig6 --file kwinrc --group Plugins --key nglauncheffectEnabled true || return 1
-    # (the icon that bounces by the pointer: ng-launch unloads KWin's effect for it while it runs, no setting is changed)
-    dbus-send --session --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure 2>/dev/null || true
-    # started now, for this session (from the next login it starts by itself)
-    if [ -n "${WAYLAND_DISPLAY:-}" ]; then (setsid "$prefix/bin/ng-launch" >/dev/null 2>&1 </dev/null &); fi
+    mkdir -p "$HOME/.config/plasma-workspace/env" || return 1
+    {
+        echo "# KWin NG (the NG desktop's installer): KWin finds the effects here, as long as it is the KWin they were built for"
+        printf 'if [ "$(kwin_wayland --version 2>/dev/null | awk %s)" = "%s" ]; then\n' "'{print \$NF}'" "$version"
+        printf '    export QT_PLUGIN_PATH="%s${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"\n' "$plugins"
+        echo "fi"
+    } > "$HOME/.config/plasma-workspace/env/kwin-ng.sh" || return 1
+    kwriteconfig6 --file kwinrc --group Plugins --key ng_launchEnabled true || return 1
+    kwriteconfig6 --file kwinrc --group Plugins --key ng_titletoneEnabled true || return 1
     return 0
 }
-if want launch; then
-    say "Launch screen"
-    if ready "Launch screen" ng-launch PlasmaWaylandProtocols LayerShellQt Qt6WaylandClient KF6WindowSystem && part "Launch screen" ng-launch build_launch; then
-        ok "Launch screen installed"
-        DONE+=("Launch screen  a starting program shows the shape of its window at once; the bouncing icon is off")
-        DONE+=("               the bouncing icon is back when the launch screen is removed (or not running)")
+if want kwin; then
+    say "KWin NG"
+    if ready "KWin NG" kwin-ng KWin KDecoration3 KF6Service KF6WindowSystem && part "KWin NG" kwin-ng build_kwin; then
+        ok "KWin NG installed"
+        DONE+=("KWin NG      from the next login: a starting program shows the shape of its window at once (NG Launch),")
+        DONE+=("             and Breeze NG's title bars continue the window (NG Title Tone)")
+        DONE+=("             their options, and the bouncing icon instead, are in Breeze NG's settings")
+        DONE+=("             built for KWin $(kwin_wayland --version 2>/dev/null | awk '{print $NF}'): after an update of Plasma run the installer again with --only kwin")
     fi
 fi
 
