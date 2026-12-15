@@ -279,11 +279,14 @@ redraw('widgets/menubaritem', [
 ])
 
 # fields (the launcher's search)
+# (Aurora: the pill field of the widget style, Helper::renderAuroraPillField: a veil of ink, a little more under the
+# pointer, a ring of the accent with the focus; round ends for a field 30 px high, which the launcher's search is)
+R_FIELD = 15 if AURORA else R_BUTTON
 redraw('widgets/lineedit', [
-    ('base-', R_BUTTON, (BG, 0.85) if AURORA else (INK, 0.06), (INK, 0.08) if AURORA else rim),
-    ('hover-', R_BUTTON, None, (INK, 0.24)),
-    ('focus-', R_BUTTON, None, focus),
-    ('focusframe-', R_BUTTON, None, focus),
+    ('base-', R_FIELD, (INK, 0.09) if AURORA else (INK, 0.06), None if AURORA else rim),
+    ('hover-', R_FIELD, (INK, 0.05) if AURORA else None, None if AURORA else (INK, 0.24)),
+    ('focus-', R_FIELD, None, (HL, 1.0) if AURORA else focus),
+    ('focusframe-', R_FIELD, None, (HL, 1.0) if AURORA else focus),
 ])
 
 # tabs (the launcher's Applications / Places)
@@ -318,6 +321,121 @@ redraw('widgets/scrollbar', [
     ('background-vertical-', R_SCROLL, None, None),
     ('background-horizontal-', R_SCROLL, None, None),
 ])
+
+# Aurora: the controls of the widget style (2026-12-04, "Pillola piena"), for what Plasma draws itself: the switches,
+# sliders and progress bars of the panel's popups were still the default style's (a dark knob on a thin groove) beside
+# applications whose own are pills; asked for with a picture of the network popup, 2026-12-15.
+#   switch       a pill 24 px high, the veil of a field; the accent fills it from its start to the knob; the knob a
+#                white disc of 18 px inside the pill (a switch is a slider of two positions)
+#   slider       the same pill and knob
+#   progress     a pill 10 px high, veil and accent
+#   radio        18 px: a disc of the veil, of the accent with a white dot when chosen
+# These files are written whole, not the default's with some pieces replaced: nothing of the default's shapes is used.
+def blank(rel):
+    """A new picture for rel: only the colour scheme's stylesheet of the default one is kept."""
+    old = E.fromstring(gzip.open(f'{SRC}/{rel}.svgz').read())
+    root = E.Element(f'{{{NS}}}svg', {'width': '600', 'height': '200', 'viewBox': '0 0 600 200', 'version': '1.1'})
+    defs = E.SubElement(root, f'{{{NS}}}defs')
+    for node in old.iter():
+        if node.get('id') == 'current-color-scheme':
+            defs.append(node)
+            break
+    else:
+        raise SystemExit(f'{rel}: the default picture has no colour scheme stylesheet')
+    return root
+
+
+def write(rel, root):
+    os.makedirs(os.path.dirname(f'{DST}/{rel}'), exist_ok=True)
+    with gzip.open(f'{DST}/{rel}.svgz', 'wb') as out:
+        out.write(E.tostring(root, xml_declaration=True, encoding='utf-8'))
+
+
+def paint_of(colour, opacity=1.0):
+    if colour.startswith('#'):
+        return {'fill': colour, 'fill-opacity': str(opacity)}
+    return {'class': colour, 'fill': 'currentColor', 'fill-opacity': str(opacity)}
+
+
+def box(root, name, x, y, w, h):
+    """An element that is only its size: a hint, or the bounds of something drawn inside it."""
+    g = E.SubElement(root, f'{{{NS}}}g', {'id': name})
+    E.SubElement(g, f'{{{NS}}}rect', {'x': str(x), 'y': str(y), 'width': str(w), 'height': str(h), 'fill': '#000000', 'fill-opacity': '0.001'})
+    return g
+
+
+def disc(g, cx, cy, r, colour, opacity=1.0, ring=0):
+    """A disc, or a ring of that width just inside the radius."""
+    if ring:
+        E.SubElement(g, f'{{{NS}}}path', {'d': f'M {cx - r},{cy} a {r},{r} 0 1 0 {2 * r},0 a {r},{r} 0 1 0 {-2 * r},0 z '
+                                               f'M {cx - r + ring},{cy} a {r - ring},{r - ring} 0 1 1 {2 * (r - ring)},0 a {r - ring},{r - ring} 0 1 1 {-2 * (r - ring)},0 z',
+                                          'fill-rule': 'evenodd', **paint_of(colour, opacity)})
+    else:
+        E.SubElement(g, f'{{{NS}}}circle', {'cx': str(cx), 'cy': str(cy), 'r': str(r), **paint_of(colour, opacity)})
+
+
+def knobs(root, names, x, y, side=24, knob=18):
+    """The knob of a switch or a slider in its states: (at rest, hover, pressed, focus, shadow) element names."""
+    rest, over, down, focused, shade = names
+    for i, (name, parts) in enumerate((
+            (rest, [(knob / 2, '#ffffff', 1.0, 0)]),
+            (over, [(knob / 2, '#ffffff', 1.0, 0), (knob / 2 + 2, HL, 0.55, 2)]),
+            (down, [(knob / 2 - 1, '#ffffff', 1.0, 0)]),
+            (focused, [(knob / 2 + 3, HL, 0.9, 2)]),
+            (shade, [(knob / 2 + 1, '#000000', 0.22, 0)]))):
+        if not name:
+            continue
+        g = box(root, name, x + i * (side + 6), y, side, side)
+        for r, colour, opacity, ring in parts:
+            disc(g, x + i * (side + 6) + side / 2, y + side / 2 + (1 if name == shade else 0), r, colour, opacity, ring)
+
+
+if AURORA:
+    VEIL = (INK, 0.11)
+    PILL = 24
+    # (the accent as the widget style fills its pills with, Helper::auroraFill: the highlight's hue made light on a
+    # dark scheme. The scheme's own colour nearest to it is the one its buttons take under the pointer; the
+    # selection's background, ColorScheme-Highlight, is a deep blue on a dark scheme, and a switch that is on was
+    # hardly told from one that is off)
+    ACC = 'ColorScheme-ButtonHover'
+    root = blank('widgets/switch')
+    for g in pieces('inactive-', PILL // 2, 10, 10, VEIL, None) + pieces('active-', PILL // 2, 80, 10, (ACC, 1.0), None):
+        root.append(g)
+    box(root, 'hint-bar-size', 10, 50, 42, PILL)
+    box(root, 'hint-stretch-borders', 60, 50, 4, 4)
+    knobs(root, ('handle', 'handle-hover', 'handle-pressed', 'handle-focus', 'handle-shadow'), 10, 90)
+    write('widgets/switch', root)
+
+    root = blank('widgets/slider')
+    for g in pieces('groove-', PILL // 2, 10, 10, VEIL, None) + pieces('groove-highlight-', PILL // 2, 80, 10, (ACC, 1.0), None):
+        root.append(g)
+    box(root, 'hint-handle-size', 10, 50, PILL, PILL)
+    box(root, 'hint-tile-center', 60, 50, 4, 4)
+    knobs(root, ('horizontal-slider-handle', 'horizontal-slider-hover', None, 'horizontal-slider-focus', 'horizontal-slider-shadow'), 10, 90)
+    knobs(root, ('vertical-slider-handle', 'vertical-slider-hover', None, 'vertical-slider-focus', 'vertical-slider-shadow'), 10, 130)
+    write('widgets/slider', root)
+
+    root = blank('widgets/bar_meter_horizontal')
+    for g in pieces('bar-inactive-', 5, 10, 10, VEIL, None) + pieces('bar-active-', 5, 80, 10, (ACC, 1.0), None):
+        root.append(g)
+    box(root, 'hint-bar-size', 10, 50, 30, 10)
+    box(root, 'hint-tile-center', 60, 50, 4, 4)
+    write('widgets/bar_meter_horizontal', root)
+
+    root = blank('widgets/radiobutton')
+    SIDE = 18
+    box(root, 'hint-size', 10, 50, SIDE, SIDE)
+    for i, (name, parts) in enumerate((
+            ('normal', [(SIDE / 2, INK, 0.14, 0)]),
+            ('checked', [(SIDE / 2, ACC, 1.0, 0)]),
+            ('symbol', [(3.5, '#ffffff', 1.0, 0)]),
+            ('hover', [(SIDE / 2, INK, 0.08, 0)]),
+            ('focus', [(SIDE / 2 , ACC, 0.9, 2)]),
+            ('shadow', []))):
+        g = box(root, name, 10 + i * (SIDE + 6), 10, SIDE, SIDE)
+        for r, colour, opacity, ring in parts:
+            disc(g, 10 + i * (SIDE + 6) + SIDE / 2, 10 + SIDE / 2, r, colour, opacity, ring)
+    write('widgets/radiobutton', root)
 
 # separator lines (the launcher's, the panel popups'): the default draws them in the scheme's frame colour, black
 # lines on a dark glass. Breeze NG has no separator lines: a breath of ink, enough to tell two areas apart (Aurora: none,
