@@ -18,11 +18,12 @@ The development branch is `ng`. Upstream is Breeze from invent.kde.org.
 kstyle/                     the widget style
 ├── breezestyle.cpp         drawing of every control, polish rules, event filters
 ├── breezehelper.cpp        colours and shapes: the looks, Aurora's veils, lights and selections, glass layers
-└── config/                 the settings window (breezengrc; Look, Transparency, Aurora, Controls, Windows, KWin effects)
+└── config/                 the settings window (breezengrc; Look, Glass, Lights and colour, Controls, Sidebars and views, Windows, Program start, Desktop, About)
 kdecoration/                the KWin window decoration (title bar, buttons, Aurora's lights behind the window)
 ng/
 ├── breeze-ng               build, env, use soft|glass|aurora, relogin, status (see its header)
 ├── kirigami-platform/      Aurora for Qt Quick applications: Kirigami's platform plugin (see its README)
+├── launch/                 the first NG Launch, history only: the effect is in github.com/Morzilla/kwin-ng (see its README)
 ├── install-desktop.sh      the NG desktop installer (into the home folder), install-gui.py its graphical front
 ├── install-system.sh       the same, system-wide under /opt/ng
 ├── look-and-feel/          the global themes (one per look and colour scheme)
@@ -66,6 +67,23 @@ text it draws itself: keep the two in step. In Qt Quick windows (Aurora) the Kir
 `Text.Raised` with a `styleColor` on every `QQuickText` (`textShadows()` in ng/kirigami-platform/plugin.cpp), with
 the same choice and reckoning; `BREEZE_NG_QUICK_NO_SHADOW=1` switches it off for one application.
 
+### The settings window
+
+`kstyle/config/breezestyleconfig.cpp` builds the nine pages by hand (`pageLook()` … `pageAbout()`), each in a scroll
+area of its own; its texts are in English and Italian side by side (`ngText`), picked by the session's language.
+Most options are the style's own (`StyleConfigData`, `kstyle/breeze.kcfg`). A few are kept outside it, as one list
+of values (`enum Extra`, `extraSaved()`, `extraSave()`): `[Common] DecorationBlur` and `TitleTone`, the group
+`[Launch]` that NG Launch reads (`Feedback`, `Kind`, `Style`, `Delay`, `Dissolve`, `RememberPlaces`, `WaitForContent`,
+`Exclude`; `Style` replaces the older `Shimmer`, read when there is no `Style` and deleted when the page saves),
+and the window decoration's options, saved through the decoration's own settings class. The decoration's
+settings module must not be added to `breezeng-settings` as a second module again (`kstyle/config/main.cpp`): it
+saved its older values over the Windows page's when both had changes. The look is read from the name of the
+decoration's theme when that is one of Breeze NG's, otherwise from `[Common] Variant` and `AuroraAiry`: the style,
+the decoration and the settings must agree on that order.
+
+NG Launch and NG Title Tone, the effects those keys are for, are not in this repository:
+[kwin-ng](https://github.com/Morzilla/kwin-ng). A change to a key or to its values is a change for both.
+
 ## Conventions
 
 - **Rules, not exceptions.** The style serves every application: fix a look with a rule that holds for all of them
@@ -84,8 +102,16 @@ the same choice and reckoning; `BREEZE_NG_QUICK_NO_SHADOW=1` switches it off for
 
 There are no unit tests: a change is checked by building it and looking at windows on screen. Never send synthetic
 input to someone's desktop; use a test machine or session. Useful: `ng/demo-controls.py` (a window with the common
-controls), `BREEZE_NG_SETTINGS_PAGE=N` (the settings window opens on page N), `QT_STYLE_OVERRIDE=breeze` or
-`-style fusion` to compare with another style. Report what you built and looked at, and what you could not check.
+controls), `QT_STYLE_OVERRIDE=breeze` or `-style fusion` to compare with another style. Report what you built and
+looked at, and what you could not check.
+
+For the settings window: `BREEZE_NG_SETTINGS_PAGE=N` opens it on page N, 0 to 8 in the order of the list (Look,
+Glass, Lights and colour, Controls, Sidebars and views, Windows, Program start, Desktop, About);
+`BREEZE_NG_SETTINGS_SHOTS=folder` saves a picture of every page, whole, into that folder
+(`impostazioni-breeze-<page>.png`) and ends the program, also without a screen (`QT_QPA_PLATFORM=offscreen`), with
+`BREEZE_NG_SETTINGS_SHOTS_LOOK=0..3` to choose a variant in the page first (not applied);
+`BREEZE_NG_SETTINGS_GEOMETRY=1` logs the sizes of the window's pieces a moment after it opens (a page that does
+not fill the window).
 
 ## Commits and packages
 
