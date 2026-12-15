@@ -271,16 +271,24 @@ bool Decoration::init()
     // (The shadow does not wait: it is not seen against the body. And a title bar can still differ from its body for
     // as long as a window is not the active one for KWin but keeps the keyboard, as under the screenshot tool's
     // overlay: that is not a matter of time.)
-    m_ngActive = window()->isActive();
+    //
+    // A window that has just opened and has not had the focus yet is drawn as the active one for its first two and a
+    // half seconds, as its body is (Helper::windowActive in the widget style, AuroraBackdrop in the Kirigami plugin:
+    // a program does not know that its new window is in the background, and paints it as the one in front). A window
+    // that opens without the focus, while the user is at something else, had a dimmed title bar over a body with
+    // the full lights for those seconds (2026-12-15).
+    if (!m_ngBorn.isValid()) {
+        m_ngBorn.start();
+        QTimer::singleShot(2500, this, [this] {
+            ngFollowActive();
+        });
+    }
+    m_ngWasActive = m_ngWasActive || window()->isActive();
+    m_ngActive = window()->isActive() || (!m_ngWasActive && m_ngBorn.elapsed() < 2450);
     m_ngLevel = m_ngActive ? 1.0 : 0.0;
     connect(window(), &KDecoration3::DecoratedWindow::activeChanged, this, [this] {
         QTimer::singleShot(40, this, [this] {
-            const bool now = window()->isActive();
-            if (m_ngActive != now) {
-                m_ngActive = now;
-                m_ngLevel = now ? 1.0 : 0.0;
-                update();
-            }
+            ngFollowActive();
         });
     });
     connect(this, &KDecoration3::Decoration::bordersChanged, this, &Decoration::updateTitleBar);
@@ -312,6 +320,17 @@ bool Decoration::init()
 }
 
 //________________________________________________________________
+void Decoration::ngFollowActive()
+{
+    m_ngWasActive = m_ngWasActive || window()->isActive();
+    const bool now = window()->isActive() || (!m_ngWasActive && m_ngBorn.elapsed() < 2450);
+    if (m_ngActive != now) {
+        m_ngActive = now;
+        m_ngLevel = now ? 1.0 : 0.0;
+        update();
+    }
+}
+
 void Decoration::updateTitleBar()
 {
     // The titlebar rect has margins around it so the window can be resized by dragging a decoration edge.

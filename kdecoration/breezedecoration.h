@@ -10,6 +10,7 @@
 #include "breeze.h"
 #include "breezesettings.h"
 
+#include <QElapsedTimer>
 #include <KDecoration3/DecoratedWindow>
 #include <KDecoration3/Decoration>
 #include <KDecoration3/DecorationSettings>
@@ -176,6 +177,9 @@ private:
     //*frame corner radius, scaled according to DPI
     qreal m_scaledCornerRadius = 3;
     bool m_ngActive = true;
+    bool m_ngWasActive = false; // the window has had the focus at least once
+    QElapsedTimer m_ngBorn; // since the decoration was made
+    void ngFollowActive();
     qreal m_ngLevel = 1.0; // 1: the look of the active window, 0: of one in the background, between: on its way
 };
 
