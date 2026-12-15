@@ -1142,6 +1142,11 @@ void sideRowAir(QObject *owner, QObject *notifier)
                 };
                 ink(node, 0);
             }
+            // (a row of a sidebar drawn inside a window of widgets: told to the widget style, which paints its
+            // selection otherwise there. See Style::drawPanelItemViewItemPrimitive)
+            if (side && node->inherits("QQuickItemDelegate") && !node->property("_breeze_ng_in_widgets").isValid()) {
+                node->setProperty("_breeze_ng_in_widgets", node->window() && node->window()->inherits("QQuickWidgetOffscreenWindow"));
+            }
             if (node->inherits("QQuickItemDelegate") && (side || drawerRow(node)) && (!node->property("_breeze_ng_air").toBool() || node->property("leftInset").toReal() != node->property("_breeze_ng_air_at").toReal()
                                                            || node->property("topInset").toReal() != 1.0 || node->property("bottomInset").toReal() != 1.0)) {
                 node->setProperty("_breeze_ng_air", true);
