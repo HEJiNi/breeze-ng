@@ -18,7 +18,7 @@ The development branch is `ng`. Upstream is Breeze from invent.kde.org.
 kstyle/                     the widget style
 ├── breezestyle.cpp         drawing of every control, polish rules, event filters
 ├── breezehelper.cpp        colours and shapes: the looks, Aurora's veils, lights and selections, glass layers
-└── config/                 the settings window (breezengrc; Look, Transparency, Aurora, Controls, Windows, KWin effects)
+└── config/                 the settings window (breezengrc; Look, Glass, Lights and colour, Controls, Sidebars and views, Windows, Program start, Desktop)
 kdecoration/                the KWin window decoration (title bar, buttons, Aurora's lights behind the window)
 ng/
 ├── breeze-ng               build, env, use soft|glass|aurora, relogin, status (see its header)

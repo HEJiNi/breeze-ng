@@ -12,23 +12,25 @@
 #include <QAbstractButton>
 #include <QList>
 #include <QPushButton>
+#include <QStringList>
 #include <QWidget>
 
 class QCheckBox;
-class QComboBox;
 class QLabel;
 class QListWidget;
 class QSlider;
-class QFormLayout;
 class QStackedWidget;
+class QVBoxLayout;
 
 namespace Breeze
 {
-class NgLookTile;
+class NgChoice;
 class NgOpacityPreview;
+class NgLightsPreview;
 class NgEffectCard;
 
-//* Breeze NG: the settings of the style, in pages (look, transparency, controls, windows, KWin effects, about)
+//* Breeze NG: the settings of the style, in pages (look, glass, lights and colour, controls, sidebars and views,
+//* windows, program start, desktop, about)
 class StyleConfig : public QWidget
 {
     Q_OBJECT
@@ -69,73 +71,103 @@ protected Q_SLOTS:
 
 private:
     QWidget *pageLook();
-    QWidget *pageTransparency();
-    QWidget *pageAurora();
+    QWidget *pageGlass();
+    QWidget *pageLights();
     QWidget *pageControls();
+    QWidget *pageViews();
     QWidget *pageWindows();
-    QWidget *pageEffects();
+    QWidget *pageLaunch();
+    QWidget *pageDesktop();
     QWidget *pageAbout();
     void refreshEffects();
     int animationIndex() const;
 
+    // the pieces the pages are made of: a row with a label, a description and a control, which tells of its changes
+    QWidget *row(QVBoxLayout *section, const QString &label, const QString &description, QWidget *control, const QString &tip = QString());
+    QCheckBox *toggle(QVBoxLayout *section, const QString &label, const QString &description = QString(), const QString &tip = QString());
+    QSlider *sliderIn(QVBoxLayout *section, const QString &label, const QString &description, int minimum, int maximum, QLabel **value, const QString &tip = QString());
+    NgChoice *segment(QVBoxLayout *section, const QString &label, const QString &description, const QStringList &options, const QString &tip = QString());
+    void watch(QCheckBox *control);
+    void watch(QSlider *control);
+    void watch(NgChoice *control);
+
+    // the look chosen in the tiles (Aurora Airy is Aurora on a lighter glass)
+    int chosenLook() const;
+    bool auroraChosen() const;
+    bool glassChosen() const;
+
+    // What is not among the style's own settings (StyleConfigData): the decoration's blurred area and title tone, NG
+    // Launch, the options of the window decoration. As a list of values, in the order of the enumeration in the .cpp:
+    // as the page shows them, and shown from a list (the saved ones, the defaults).
+    QStringList extraShown() const;
+    void showExtra(const QStringList &values);
+    void addExcluded(const QString &program);
+    void refreshPlaces();
+
     QListWidget *m_nav = nullptr;
     QPushButton *m_applyButton = nullptr; // added to System Settings' dialog, see showEvent()
     QStackedWidget *m_pages = nullptr;
+    int m_desktopIndex = -1; // the page with the effects' cards
+    bool m_built = false; // every page is there (a control may tell of a change before)
 
     // look
-    NgLookTile *m_soft = nullptr;
-    NgLookTile *m_glass = nullptr;
-    NgLookTile *m_aurora = nullptr;
+    NgChoice *m_look = nullptr; // Soft, Glass, Aurora, Aurora Airy
+    QWidget *m_secondGroup = nullptr; // the second colour: Aurora's
     QCheckBox *m_applyDecoration = nullptr;
     QCheckBox *m_applyColours = nullptr;
+    NgChoice *m_auroraAccentRight = nullptr; // the accent's light on the left (0) or on the right (1)
+    QCheckBox *m_iconAccent = nullptr; // the one-colour icon themes (Aurora Pieno, Aurora Velo) tinged by the accent
+    bool m_savedIconAccent = false;
 
-    // transparency
+    // glass
     NgOpacityPreview *m_preview = nullptr;
-    QFormLayout *m_transparencyForm = nullptr; // its opacity rows follow the look chosen
-    QSlider *m_auroraSidebar = nullptr;
-    QLabel *m_auroraSidebarValue = nullptr;
-    QComboBox *m_textShadow = nullptr; // Breeze NG: a soft shadow around text on glass (never, low contrast, always)
-    QSlider *m_windowOpacity = nullptr;
-    QSlider *m_menuOpacity = nullptr;
-    QLabel *m_windowOpacityValue = nullptr;
-    QLabel *m_menuOpacityValue = nullptr;
-    // Aurora: body, panels, buttons, lights, and KWin's blur strength
+    QSlider *m_windowOpacity = nullptr; // Glass's windows; Aurora's are m_auroraBody: one row shows the look's own
     QSlider *m_auroraBody = nullptr;
-    QSlider *m_auroraPanel = nullptr;
+    QSlider *m_auroraSidebar = nullptr;
+    QSlider *m_menuOpacity = nullptr;
+    QSlider *m_auroraPlasmaPanel = nullptr;
+    QSlider *m_plasmaPanelDesktop = nullptr; // the same setting once more, on the Desktop page
+    QSlider *m_blurStrength = nullptr; // KWin's
+    NgChoice *m_decorationBlur = nullptr; // [Common] DecorationBlur: frame, full, off
+    NgChoice *m_textShadow = nullptr; // a soft shadow around text on glass (never, low contrast, always)
+    QSlider *m_auroraPanel = nullptr; // the two veils
     QSlider *m_auroraButton = nullptr;
+    QLabel *m_windowOpacityValue = nullptr;
+    QLabel *m_auroraBodyValue = nullptr;
+    QLabel *m_auroraSidebarValue = nullptr;
+    QLabel *m_menuOpacityValue = nullptr;
+    QLabel *m_auroraPlasmaPanelValue = nullptr;
+    QLabel *m_plasmaPanelDesktopValue = nullptr;
+    QLabel *m_blurStrengthValue = nullptr;
+    QLabel *m_auroraPanelValue = nullptr;
+    QLabel *m_auroraButtonValue = nullptr;
+    QList<QWidget *> m_auroraOnly; // rows that mean something only in Aurora
+    QList<QWidget *> m_glassOnly; // and only on glass (Glass and Aurora)
+
+    // lights and colour
+    NgLightsPreview *m_lightsPreview = nullptr;
+    QWidget *m_auroraGroup = nullptr; // Aurora's lights
+    QCheckBox *m_auroraCorners = nullptr; // the coloured lights in the window's corners
     QSlider *m_auroraLights = nullptr;
     QSlider *m_auroraAccentStrength = nullptr; // the accent's lights and the second light, each on its own
     QSlider *m_auroraSecondStrength = nullptr;
-    QSlider *m_auroraMenuAccent = nullptr; // how much of the accent in the menus' sheet
-    QLabel *m_auroraMenuAccentValue = nullptr;
-    QSlider *m_blurStrength = nullptr;
     QSlider *m_auroraGrain = nullptr;
-    QLabel *m_auroraGrainValue = nullptr;
-    QCheckBox *m_auroraFloatingPanel = nullptr;
-    QComboBox *m_auroraRing = nullptr;
-    QSlider *m_auroraPlasmaPanel = nullptr;
-    QLabel *m_auroraPlasmaPanelValue = nullptr;
-    int m_savedAuroraGrain = 30;
-    QLabel *m_auroraBodyValue = nullptr;
-    QLabel *m_auroraPanelValue = nullptr;
-    QLabel *m_auroraButtonValue = nullptr;
+    QCheckBox *m_auroraDim = nullptr;
+    QCheckBox *m_accentTint = nullptr; // text and light surfaces tinged by the accent (every look)
+    QCheckBox *m_auroraFull = nullptr;
+    QSlider *m_auroraMenuAccent = nullptr; // how much of the accent in the menus' sheet
+    NgChoice *m_accentText = nullptr; // titles in the accent (AccentText, every look)
+    NgChoice *m_auroraRing = nullptr;
     QLabel *m_auroraLightsValue = nullptr;
     QLabel *m_auroraAccentStrengthValue = nullptr;
     QLabel *m_auroraSecondStrengthValue = nullptr;
-    QLabel *m_blurStrengthValue = nullptr;
-    QWidget *m_auroraGroup = nullptr;
+    QLabel *m_auroraGrainValue = nullptr;
+    QLabel *m_auroraMenuAccentValue = nullptr;
+    int m_savedAuroraGrain = 30;
     int m_savedAuroraBody = 52;
-    QCheckBox *m_auroraLight = nullptr;
-    QCheckBox *m_auroraDim = nullptr;
-    QCheckBox *m_auroraFull = nullptr;
-    QCheckBox *m_accentTint = nullptr; // Breeze NG: text and Aurora's light surfaces tinged by the accent
-    QComboBox *m_accentText = nullptr; // Breeze NG: titles and labels in the accent (AccentText)
-    QCheckBox *m_sidebarFlush = nullptr; // Breeze NG Aurora: the sidebars' card against the window's edges
-    QCheckBox *m_sidebarCompact = nullptr; // Breeze NG: compact rows in every application's sidebar
-    QCheckBox *m_auroraCorners = nullptr; // Breeze NG Aurora: the coloured lights in the window's corners
-    QCheckBox *m_auroraAccentRight = nullptr; // the accent's light on the right, the second on the left
-    QCheckBox *m_iconAccent = nullptr; // the one-colour icon themes (Aurora Pieno, Aurora Velo) tinged by the accent
-    bool m_savedIconAccent = false;
+    int m_savedAuroraLights = 100;
+    int m_savedAccentStrength = 100, m_savedSecondStrength = 100;
+
     // an accent picked in the page shows at once but is a trial until Apply (see dropTrial)
     void dropTrial(bool leaving);
     void tryAccent(const QString &accent);
@@ -149,38 +181,61 @@ private:
     bool m_iconsStale = false; // the icons' tinge could not be written: Apply tries again
     QString m_auroraSecond; // the second light's colour (#rrggbb), empty: next to the accent
     QList<QAbstractButton *> m_auroraSecondButtons;
-    int m_savedAuroraLights = 100;
-    int m_savedAccentStrength = 100, m_savedSecondStrength = 100;
 
-    // controls and animations
+    // controls
+    NgChoice *m_focusGlow = nullptr; // a glow inside (0) or a thin outline (1)
+    QCheckBox *m_viewFocus = nullptr;
+    NgChoice *m_menuJoin = nullptr; // joined to the button (0) or apart (1)
+    QCheckBox *m_strongFocus = nullptr;
     QCheckBox *m_animations = nullptr;
-    QSlider *m_animationSpeed = nullptr;
-    QLabel *m_animationSpeedValue = nullptr;
+    NgChoice *m_animationSpeed = nullptr;
     QCheckBox *m_transitions = nullptr;
-    QComboBox *m_mnemonics = nullptr;
-    QComboBox *m_scrollTop = nullptr;
-    QComboBox *m_scrollBottom = nullptr;
+    NgChoice *m_mnemonics = nullptr;
+    NgChoice *m_scrollTop = nullptr;
+    NgChoice *m_scrollBottom = nullptr;
     QCheckBox *m_centeredTabs = nullptr;
     QCheckBox *m_tickMarks = nullptr;
-    QCheckBox *m_focusGlow = nullptr;
-    QCheckBox *m_menuJoin = nullptr;
-    QCheckBox *m_viewFocus = nullptr;
     QCheckBox *m_toolbarSeparators = nullptr;
 
-    // windows
-    QComboBox *m_drag = nullptr;
-    QComboBox *m_shadowSize = nullptr;
-    QSlider *m_shadowStrength = nullptr;
-    QLabel *m_shadowStrengthValue = nullptr;
+    // sidebars and views
+    NgChoice *m_sidebarTiles = nullptr; // the two switches under them, as pictures
+    QCheckBox *m_sidebarCompact = nullptr; // compact rows in every application's sidebar
+    QCheckBox *m_sidebarFlush = nullptr; // Aurora: the sidebars' card against the window's edges
     QCheckBox *m_dockFrame = nullptr;
     QCheckBox *m_sideFrame = nullptr;
     QCheckBox *m_branchLines = nullptr;
-    QCheckBox *m_strongFocus = nullptr;
     QCheckBox *m_splitterProxy = nullptr;
 
-    // KWin effects
-    NgEffectCard *m_blurCard = nullptr;
-    NgEffectCard *m_cornersCard = nullptr;
+    // windows
+    NgChoice *m_titleTone = nullptr; // [Common] TitleTone: the bar continues the window (0) or is the theme's (1)
+    NgChoice *m_titleAlignment = nullptr; // the window decoration's own options
+    NgChoice *m_buttonSize = nullptr;
+    QCheckBox *m_outlineClose = nullptr;
+    QCheckBox *m_backgroundGradient = nullptr;
+    NgChoice *m_shadowSize = nullptr;
+    QSlider *m_shadowStrength = nullptr;
+    QLabel *m_shadowStrengthValue = nullptr;
+    QCheckBox *m_outline = nullptr;
+    QCheckBox *m_roundedCorners = nullptr;
+    QCheckBox *m_borderMaximized = nullptr;
+    NgChoice *m_drag = nullptr;
+
+    // program start (NG Launch)
+    NgChoice *m_launchFeedback = nullptr; // pre-screen, bouncing icon, nothing
+    QList<QWidget *> m_launchPrescreen; // what is about the pre-screen only
+    QCheckBox *m_launchShimmer = nullptr;
+    QSlider *m_launchDelay = nullptr;
+    QLabel *m_launchDelayValue = nullptr;
+    NgChoice *m_launchDissolve = nullptr;
+    QCheckBox *m_launchRemember = nullptr;
+    QCheckBox *m_launchWait = nullptr;
+    QListWidget *m_launchExclude = nullptr;
+    QLabel *m_placesCount = nullptr;
+    QPushButton *m_placesForget = nullptr;
+
+    // desktop
+    QCheckBox *m_auroraFloatingPanel = nullptr;
+    QList<NgEffectCard *> m_effectCards;
 
     bool m_loading = false;
 };

@@ -28,7 +28,9 @@ int main(int argc, char *argv[])
     KCMultiDialog dialog;
     dialog.setWindowTitle(QStringLiteral("Breeze NG"));
     dialog.addModule(KPluginMetaData(QStringLiteral("kstyle_config/breezengstyleconfig")));
-    dialog.addModule(KPluginMetaData(QStringLiteral("org.kde.kdecoration3.kcm/kcm_breezengdecoration.so")));
+    // (Breeze NG: the window decoration's options are on the Windows page, which opens the decoration's own settings
+    // for the per-window exceptions. As a second module here it saved its own, older, values over that page's when
+    // both had changes.)
     dialog.show();
 
     const auto children = dialog.findChildren<QAbstractScrollArea *>();
