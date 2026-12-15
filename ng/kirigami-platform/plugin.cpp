@@ -538,6 +538,74 @@ void paintAuroraLights(QPainter *painter, const QRectF &rect, Look &m_look, bool
     BreezeNg::paintAuroraLights(painter, rect, sheet ? m_look.sheet : QColor(), washes, lights, m_look.grain);
 }
 
+// A window's change of focus, told to its themes after the window has been painted in its new state.
+//
+// The desktop style's theme connects every theme object to its window's activeChanged, and lays the colours of the
+// other group (active, inactive) the moment the focus changes: every binding on a colour of every item is worked out
+// again, at once, before anything is painted. System Settings has some 6400 theme objects: a tenth of a second
+// (96 to 111 ms, measured) in which the window still showed the lights of its old state under a title bar that had
+// changed already, at every change of focus (2026-12-15). The lights are painted first, then the colours are laid:
+// the themes are told by this object, one for each window, a moment after the backdrop has been painted, or after
+// a while if nothing was.
+class LateActivation : public QObject
+{
+    Q_OBJECT
+public:
+    static LateActivation *of(QWindow *window)
+    {
+        if (auto late = window->findChild<LateActivation *>(QString(), Qt::FindDirectChildrenOnly)) {
+            return late;
+        }
+        return new LateActivation(window);
+    }
+    // (painted in the new state: the frame is on its way, the colours can follow. Called in the windows' thread)
+    static void painted(QWindow *window)
+    {
+        auto late = window ? window->findChild<LateActivation *>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+        if (late && late->m_waiting) {
+            late->m_waiting = false;
+            late->m_timer.start(12); // (the frame composed and handed over: a QQuickWidget's goes through its window's)
+        }
+    }
+    static std::atomic<int> s_waiting; // windows waiting for their paint (read where the backdrop is painted)
+
+Q_SIGNALS:
+    void told();
+
+private:
+    explicit LateActivation(QWindow *window)
+        : QObject(window)
+    {
+        m_timer.setSingleShot(true);
+        connect(&m_timer, &QTimer::timeout, this, [this] {
+            if (m_counted) {
+                m_counted = false;
+                --s_waiting;
+            }
+            m_waiting = false;
+            Q_EMIT told();
+        });
+        connect(window, &QWindow::activeChanged, this, [this] {
+            m_waiting = true;
+            if (!m_counted) {
+                m_counted = true;
+                ++s_waiting;
+            }
+            m_timer.start(70); // (nothing painted: a window with no backdrop, or hidden)
+        });
+    }
+    ~LateActivation() override
+    {
+        if (m_counted) {
+            --s_waiting;
+        }
+    }
+    QTimer m_timer;
+    bool m_waiting = false;
+    bool m_counted = false;
+};
+std::atomic<int> LateActivation::s_waiting = 0;
+
 // The lights and the grain of Aurora behind the content of a Qt Quick window, as the widget style paints them in its
 // windows (Helper::renderAuroraLights) and the window decoration in the title bar: the same centres, so that the
 // title bar and the window are one sheet.
@@ -596,6 +664,14 @@ public:
             qWarning("breeze-ng kirigami: backdrop painted %.0fx%.0f, active %d, new %d, quick %d", width(), height(), int(m_window->isActive()), int(m_new.load()), int(m_quick.load()));
         }
         const bool active = m_window->isActive() || m_new;
+        if (LateActivation::s_waiting > 0) {
+            // (the themes of this window wait for this paint to lay the colours of its new state: see LateActivation.
+            // This may be the thread that renders)
+            QMetaObject::invokeMethod(this, [this] {
+                QWindow *shown = QQuickRenderControl::renderWindowFor(m_window);
+                LateActivation::painted(shown ? shown : m_window);
+            }, Qt::QueuedConnection);
+        }
         if (m_quick) {
             paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, true);
             return;
@@ -2101,6 +2177,7 @@ public:
 #else
         if (theme && m_look.aurora) {
             glass(theme, parent);
+            lateActive(theme, parent);
         }
 #endif
         return theme;
@@ -2113,6 +2190,60 @@ public:
     }
 
 private:
+    // The theme hears of its window's change of focus from LateActivation, after the paint, and no longer from the
+    // window: the desktop style's connection (PlasmaDesktopTheme::syncWindow: the window's activeChanged to the
+    // theme's syncColors) is taken off each time it is made, when the item changes window and when the window's scene
+    // graph is ready, and the theme is then told with the event that makes it lay its colours again.
+    void lateActive(PlatformTheme *theme, QObject *parent)
+    {
+        auto item = qobject_cast<QQuickItem *>(parent);
+        if (!item || qEnvironmentVariableIsSet("BREEZE_NG_NO_LATE_ACTIVE")) {
+            return;
+        }
+        struct Held {
+            QMetaObject::Connection late;
+            QMetaObject::Connection ready;
+        };
+        auto held = std::make_shared<Held>();
+        QPointer<PlatformTheme> guard(theme);
+        QPointer<QQuickItem> at(item);
+        auto take = std::make_shared<std::function<void()>>();
+        std::weak_ptr<std::function<void()>> again = take;
+        *take = [guard, at, held, again] {
+            QObject::disconnect(held->late);
+            QObject::disconnect(held->ready);
+            if (!guard || !at) {
+                return;
+            }
+            QQuickWindow *scene = at->window();
+            QWindow *window = scene ? QQuickRenderControl::renderWindowFor(scene) : nullptr;
+            if (!window) {
+                window = scene;
+            }
+            if (!window) {
+                return;
+            }
+            QObject::disconnect(window, &QWindow::activeChanged, guard.data(), nullptr);
+            held->late = QObject::connect(LateActivation::of(window), &LateActivation::told, guard.data(), [guard] {
+                PlatformThemeEvents::ColorGroupChangedEvent told(guard.data(), guard->colorGroup(), guard->colorGroup());
+                QCoreApplication::sendEvent(guard.data(), &told);
+            });
+            if (!scene->isSceneGraphInitialized()) {
+                // (the desktop style looks for the window again then, and connects again: after it)
+                held->ready = QObject::connect(scene, &QQuickWindow::sceneGraphInitialized, guard.data(), [again] {
+                    if (auto call = again.lock()) {
+                        (*call)();
+                    }
+                });
+            }
+        };
+        (*take)();
+        // (connected after the desktop style's own, made when the theme was: called after it)
+        QObject::connect(item, &QQuickItem::windowChanged, theme, [take] {
+            (*take)();
+        });
+    }
+
     // the desktop style's own plugin: the file of this name in a later directory of the plugin path
     PlatformPluginFactory *real()
     {
