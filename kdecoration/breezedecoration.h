@@ -177,7 +177,6 @@ private:
     qreal m_scaledCornerRadius = 3;
     bool m_ngActive = true;
     qreal m_ngLevel = 1.0; // 1: the look of the active window, 0: of one in the background, between: on its way
-    QVariantAnimation *m_ngActiveFade = nullptr;
 };
 
 bool Decoration::hasBorders() const

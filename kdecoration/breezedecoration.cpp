@@ -264,29 +264,23 @@ bool Decoration::init()
     // Breeze NG: the title bar takes the look of an active or a background window a moment after the window became
     // one. KWin draws the title bar, and knows at once; the program draws the body, and has to be told first: its
     // lights dimmed or came up about a tenth of a second after the title bar's, every time, and the two were seen
-    // to change apart (2026-12-15). The title bar waits for the body, and then goes from one look to the other over
-    // an eighth of a second: the body's own moment is not always the same, and changing at a stroke 90 ms later the
-    // title bar still showed a little apart from it. (The shadow does not wait: it is not seen against the body.)
+    // to change apart (2026-12-15). The title bar waits for the body: 40 ms. Measured the same day with the two
+    // clocks side by side (KWin's and the program's): a program is told 3 to 18 ms after KWin knows and paints at
+    // once, and its picture is on the screen two or three frames after the title bar's would be. A longer wait (90 ms)
+    // and a cross-fade (60 ms, then 130) were tried first, on a guess of 100 ms: they made the title bar the late one.
+    // (The shadow does not wait: it is not seen against the body. And a title bar can still differ from its body for
+    // as long as a window is not the active one for KWin but keeps the keyboard, as under the screenshot tool's
+    // overlay: that is not a matter of time.)
     m_ngActive = window()->isActive();
     m_ngLevel = m_ngActive ? 1.0 : 0.0;
-    m_ngActiveFade = new QVariantAnimation(this);
-    m_ngActiveFade->setDuration(130);
-    m_ngActiveFade->setEasingCurve(QEasingCurve::InOutSine);
-    connect(m_ngActiveFade, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
-        m_ngLevel = value.toReal();
-        m_ngActive = m_ngLevel > 0.5;
-        update();
-    });
     connect(window(), &KDecoration3::DecoratedWindow::activeChanged, this, [this] {
-        QTimer::singleShot(60, this, [this] {
-            const qreal wanted = window()->isActive() ? 1.0 : 0.0;
-            if (m_ngActiveFade->state() == QAbstractAnimation::Running ? m_ngActiveFade->endValue().toReal() == wanted : m_ngLevel == wanted) {
-                return;
+        QTimer::singleShot(40, this, [this] {
+            const bool now = window()->isActive();
+            if (m_ngActive != now) {
+                m_ngActive = now;
+                m_ngLevel = now ? 1.0 : 0.0;
+                update();
             }
-            m_ngActiveFade->stop();
-            m_ngActiveFade->setStartValue(m_ngLevel);
-            m_ngActiveFade->setEndValue(wanted);
-            m_ngActiveFade->start();
         });
     });
     connect(this, &KDecoration3::Decoration::bordersChanged, this, &Decoration::updateTitleBar);

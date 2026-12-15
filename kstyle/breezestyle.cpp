@@ -3018,11 +3018,24 @@ bool Style::eventFilter(QObject *object, QEvent *event)
         if ((event->type() == QEvent::WindowActivate || event->type() == QEvent::WindowDeactivate) && _helper->isAurora()
             && widget->property("_breeze_ng_glass").toBool()) {
             // Aurora: a window in the background dims its lights, as its title bar does: everything on it paints again
+            if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_FOCUS")) { // (when, by the system's monotonic clock: set against KWin's)
+                QElapsedTimer now;
+                now.start();
+                qWarning("breeze-ng FOCUS %lld told %s: %s", static_cast<long long>(now.msecsSinceReference()), event->type() == QEvent::WindowActivate ? "active" : "inactive",
+                         qPrintable(widget->windowTitle()));
+                widget->setProperty("_breeze_ng_focus_told", true);
+            }
             widget->update();
             const auto children = widget->findChildren<QWidget *>();
             for (QWidget *child : children) {
                 child->update();
             }
+        }
+        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_focus_told").toBool()) {
+            widget->setProperty("_breeze_ng_focus_told", QVariant());
+            QElapsedTimer now;
+            now.start();
+            qWarning("breeze-ng FOCUS %lld painted: %s", static_cast<long long>(now.msecsSinceReference()), qPrintable(widget->windowTitle()));
         }
         if (event->type() == QEvent::Paint && widget->property("_breeze_ng_glass").toBool()) {
             // DestinationOver: the sheet goes under whatever a child may already have painted in this pass,
