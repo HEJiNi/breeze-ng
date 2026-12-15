@@ -495,6 +495,7 @@ private:
         Shape shape = Shape::Generic;
 
         QPointer<Window> waiting; // the program's window, there but kept unseen until the pre-screen is let go (a resize)
+        QElapsedTimer since; // from the moment the start was told
     };
 
     // ---- whose start
@@ -541,6 +542,7 @@ private:
         start.name = name.isEmpty() ? program : name;
         start.icon = icon;
         start.shape = shapeOf(program, categories);
+        start.since.start();
         m_starts.append(start);
         return &m_starts.last();
     }
@@ -566,7 +568,14 @@ private:
         // (a window of it that is open already: the start brings that one forward, or opens another beside it; a
         // pre-screen is for a program that is not there yet)
         begin(token, program, icon, service->name(), service->categories());
-        QTimer::singleShot(s_chosen.delay, this, [this, token] {
+        // A program whose window came soon after the moment of the pre-screen the last time would have its
+        // pre-screen up for an instant only, a flash before the window (Konsole: there after 260 ms, the pre-screen
+        // from 150: a tenth of a second of it, 2026-12-15). For such a program the pre-screen waits a quarter of a
+        // second longer than the program took: it shows only if this start is slower than the last, the first after
+        // a login for one.
+        const int took = m_places.value(QStringLiteral("Took/") + program, -1).toInt();
+        const int wait = (took >= 0 && took < s_chosen.delay + 350) ? qMax(s_chosen.delay, took + 250) : s_chosen.delay;
+        QTimer::singleShot(wait, this, [this, token] {
             tell(QStringLiteral("the moment has passed for %1 (%2 starts known)").arg(token).arg(m_starts.size()));
             for (Start &start : m_starts) {
                 if (start.token == token && !start.windowCame && !start.screen) {
@@ -729,6 +738,8 @@ private:
             return;
         }
         start->windowCame = true;
+        // (how long the program took, for the next time: see started())
+        m_places.setValue(QStringLiteral("Took/") + start->program, int(start->since.elapsed()));
         const QString token = start->token;
         Window *screen = windowOf(*start);
         if (!screen) {
