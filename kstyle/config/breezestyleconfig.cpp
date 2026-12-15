@@ -1675,7 +1675,7 @@ StyleConfig::StyleConfig(QWidget *parent)
     m_nav = new QListWidget(this);
     m_nav->setFrameShape(QFrame::NoFrame);
     m_nav->setIconSize(QSize(22, 22));
-    m_nav->setSpacing(2);
+    m_nav->setSpacing(0); // (no gaps between the rows: the sliding selection is drawn by the rows it crosses, a gap cut it in two)
     m_nav->setFixedWidth(220);
     m_nav->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     m_nav->setMinimumHeight(9 * 40 + 12); // all the pages, never a scroll bar
@@ -1686,7 +1686,7 @@ StyleConfig::StyleConfig(QWidget *parent)
 
     auto add = [this](const QString &icon, const QString &name, QWidget *content) {
         auto *item = new QListWidgetItem(QIcon::fromTheme(icon), name, m_nav);
-        item->setSizeHint(QSize(0, 36));
+        item->setSizeHint(QSize(0, 38));
         return m_pages->addWidget(scrolled(content));
     };
     add(QStringLiteral("preferences-desktop-theme-global"), ngText("Look", "Aspetto"), pageLook());
