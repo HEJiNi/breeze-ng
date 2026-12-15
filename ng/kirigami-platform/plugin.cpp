@@ -572,14 +572,29 @@ public:
         connect(window, &QWindow::widthChanged, this, resized);
         connect(window, &QWindow::heightChanged, this, resized);
         connect(window, &QWindow::activeChanged, this, [this] {
+            if (m_window->isActive()) {
+                m_new = false;
+            }
             update();
+        });
+        // A window that has just opened is painted as the active one until it is known not to be: it is told that it
+        // has the focus some time after its first frames (Discover: first frame at 0.52 s, active at 1.35 s), and
+        // meanwhile its lights were the dimmed ones of a window in the background, under a title bar that had the
+        // full ones already: a body darker than its title bar for most of a second, 2026-12-15.
+        QTimer::singleShot(2500, this, [this] {
+            if (m_new.exchange(false) && !m_window->isActive()) {
+                update();
+            }
         });
         fit();
     }
 
     void paint(QPainter *painter) override
     {
-        paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, m_window->isActive(), true, m_quick);
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
+            qWarning("breeze-ng kirigami: backdrop painted %.0fx%.0f, active %d, new %d, quick %d", width(), height(), int(m_window->isActive()), int(m_new.load()), int(m_quick.load()));
+        }
+        paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, m_window->isActive() || m_new, true, m_quick);
     }
 
 private:
@@ -587,6 +602,7 @@ private:
     Look *m_look; // (the plugin's own: a change of the settings reaches what is already shown)
     QTimer m_settle;
     std::atomic<bool> m_quick = false; // (read where the item is painted, which may be the thread that renders)
+    std::atomic<bool> m_new = true; // just opened, not yet told whether it is the active window
 };
 
 // What the plugin lays into other people's scenes (lights, cards, sheets): taken out again before the application
@@ -2540,8 +2556,11 @@ private:
                     // colour" (the ground, alpha 0) was added by the compositor to what lies behind the window, which
                     // made the body brighter than the title bar (on a light scheme, plain white). The window itself
                     // is cleared to true nothing, whatever Kirigami binds its colour to.
+                    // (Any colour but true nothing, the opaque ones too: a window set up before its first frame is
+                    // given its colour by Kirigami after this, the theme's opaque background, and Discover came up as
+                    // a solid dark window with the lights painted on it, 2026-12-15.)
                     auto clear = [quickWindow] {
-                        if (quickWindow->color().alpha() == 0 && quickWindow->color() != QColor(Qt::transparent)) {
+                        if (quickWindow->color() != QColor(Qt::transparent)) {
                             quickWindow->setColor(Qt::transparent);
                             dropOpaqueRegion(quickWindow);
                         }
