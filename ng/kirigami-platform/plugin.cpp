@@ -73,6 +73,7 @@ using namespace Kirigami::Platform;
 namespace
 {
 struct Look {
+    int stamp = 0; // counts the times the settings were read again: what was painted from an older look is stale
     bool aurora = false;
     QColor sheet; // the window's glass
     QColor veil; // what lists stand on
@@ -594,7 +595,37 @@ public:
         if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
             qWarning("breeze-ng kirigami: backdrop painted %.0fx%.0f, active %d, new %d, quick %d", width(), height(), int(m_window->isActive()), int(m_new.load()), int(m_quick.load()));
         }
-        paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, m_window->isActive() || m_new, true, m_quick);
+        const bool active = m_window->isActive() || m_new;
+        if (m_quick) {
+            paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, true);
+            return;
+        }
+        // The fine picture is kept, one for the window in front and one for the window in the background. It was
+        // computed anew at every paint, every pixel of the window: when the focus changed the body of a Qt Quick
+        // window took its new look a tenth of a second after the title bar, the time of that computing, every time
+        // (2026-12-15; the widget style keeps its pictures, and its windows changed with their title bars).
+        const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+        const QSize pixels = (QSizeF(width(), height()) * dpr).toSize();
+        if (pixels.isEmpty() || qint64(pixels.width()) * pixels.height() > 40 * 1000 * 1000) {
+            paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, false);
+            return;
+        }
+        const qint64 made = (qint64(m_look->stamp) << 40) ^ QGuiApplication::palette().cacheKey();
+        Kept &kept = m_kept[active ? 1 : 0];
+        if (kept.picture.size() != pixels || kept.made != made || kept.dpr != dpr) {
+            kept.picture = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
+            if (kept.picture.isNull()) {
+                paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, false);
+                return;
+            }
+            kept.picture.setDevicePixelRatio(dpr);
+            kept.picture.fill(Qt::transparent);
+            kept.made = made;
+            kept.dpr = dpr;
+            QPainter own(&kept.picture);
+            paintAuroraLights(&own, QRectF(0, 0, width(), height()), *m_look, active, true, false);
+        }
+        painter->drawImage(QPointF(0, 0), kept.picture);
     }
 
 private:
@@ -603,6 +634,12 @@ private:
     QTimer m_settle;
     std::atomic<bool> m_quick = false; // (read where the item is painted, which may be the thread that renders)
     std::atomic<bool> m_new = true; // just opened, not yet told whether it is the active window
+    struct Kept {
+        QImage picture;
+        qint64 made = -1; // the look and the palette it was painted from
+        qreal dpr = 0;
+    };
+    Kept m_kept[2]; // the fine picture: in the background, in front (touched only where the item is painted)
 };
 
 // What the plugin lays into other people's scenes (lights, cards, sheets): taken out again before the application
@@ -2024,8 +2061,10 @@ public Q_SLOTS:
         // itself, Aurora on or off, needs the application started again, as the glass is set up when it starts)
         KSharedConfig::openConfig(QStringLiteral("breezengrc"))->reparseConfiguration();
         const bool aurora = m_look.aurora;
+        const int stamp = m_look.stamp + 1;
         m_look = readLook();
         m_look.aurora = aurora;
+        m_look.stamp = stamp;
         Q_EMIT m_notifier->changed();
         floatingPanels();
     }
