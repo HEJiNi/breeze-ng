@@ -119,6 +119,11 @@ private:
     //* Also a window that asks for it with the dynamic property "ngShowActive": NG Launch's pre-screen, which never has
     //* the focus (a window of the compositor's own) and stands for a window that will; dimmed, its title bar was a
     //* different glass from its body.
+    /// Breeze NG: active as the title bar shows it, a moment after the window became so (see the constructor's note)
+    bool ngActive() const
+    {
+        return m_ngActive;
+    }
     bool ngSteady() const
     {
         return (m_ngAurora && !m_ngAuroraDim) || property("ngShowActive").toBool();
@@ -170,6 +175,7 @@ private:
 
     //*frame corner radius, scaled according to DPI
     qreal m_scaledCornerRadius = 3;
+    bool m_ngActive = true;
 };
 
 bool Decoration::hasBorders() const
