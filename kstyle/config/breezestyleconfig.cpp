@@ -63,6 +63,10 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QComboBox>
+#include <QEvent>
 #include <QSlider>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -1703,6 +1707,37 @@ private:
 };
 
 //* the pages scroll each on its own: the list of them stays where it is
+// The wheel over a slider, a combo box or a spin box scrolls the page, as it does everywhere else on it: those controls
+// took the wheel for themselves and changed their value under the pointer while the user was only scrolling past them
+// (reported 2026-12-15). They are changed by clicking, dragging and the keyboard.
+class NgWheelPasses : public QObject
+{
+public:
+    using QObject::QObject;
+    static void on(QWidget *page)
+    {
+        auto *filter = new NgWheelPasses(page);
+        const auto children = page->findChildren<QWidget *>();
+        for (QWidget *child : children) {
+            if (qobject_cast<QAbstractSlider *>(child) || qobject_cast<QComboBox *>(child) || qobject_cast<QAbstractSpinBox *>(child)) {
+                if (!child->inherits("QScrollBar")) {
+                    child->installEventFilter(filter);
+                }
+            }
+        }
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::Wheel) {
+            event->ignore(); // (not ours: it goes on to what is under the control, the page)
+            return true;
+        }
+        return false;
+    }
+};
+
 QWidget *scrolled(QWidget *content)
 {
     auto *area = new QScrollArea();
@@ -2007,6 +2042,7 @@ StyleConfig::StyleConfig(QWidget *parent)
     m_desktopIndex = add(QStringLiteral("user-desktop"), QStringLiteral("Desktop"), pageDesktop());
     add(QStringLiteral("help-about"), ngText("About", "Informazioni"), pageAbout());
     m_built = true;
+    NgWheelPasses::on(this);
     connect(m_nav, &QListWidget::currentRowChanged, m_pages, &QStackedWidget::setCurrentIndex);
     connect(m_nav, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row == m_desktopIndex) {
