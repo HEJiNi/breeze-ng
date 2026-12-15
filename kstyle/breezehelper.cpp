@@ -1382,7 +1382,10 @@ void Helper::renderFocusRect(QPainter *painter, const QRectF &rect, const QBrush
         painter->drawRect(rect);
 
     } else {
-        painter->setClipRect(rect);
+        // (within the clip that is there already, not in place of it: the sliding selection of a list is drawn by
+        // every row, each clipped to its own rectangle; with that clip thrown away every row laid the whole pill,
+        // nine see-through layers in a list of nine rows, an opaque patch over the names it crossed, 2026-12-15)
+        painter->setClipRect(rect, Qt::IntersectClip);
 
         QRectF copy(strokedRect(rect));
 
