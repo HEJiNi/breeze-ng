@@ -52,9 +52,12 @@ def pieces(prefix, r, ox, oy, fill=None, edge=None, mask=False, pad=0):
     out = []
     # (pad: a transparent band round the visible shape, the corners and the edges thicker by it: the frame drawn inset
     # in its item, apart from its neighbours. The pieces' sizes are then not the content's margins: hints give those)
-    P = pad
-    xs, ys = [ox, ox + r + P, ox + r + P + W], [oy, oy + r + P, oy + r + P + W]
-    ws = [r + P, W, r + P]
+    # (pad can be two bands, (at the sides, above and below), where the frame is to stand further from its neighbours
+    # one way than the other)
+    PX, PY = pad if isinstance(pad, tuple) else (pad, pad)
+    P = PX or PY
+    xs, ys = [ox, ox + r + PX, ox + r + PX + W], [oy, oy + r + PY, oy + r + PY + W]
+    ws, hs = [r + PX, W, r + PX], [r + PY, W, r + PY]
     fills = fill if isinstance(fill, list) else ([fill] if fill else [])
     paints = [{'class': f[0], 'fill': 'currentColor', 'fill-opacity': str(f[1])} for f in fills]
     paint = {'fill': '#000000'} if mask else (paints[0] if paints else None)
@@ -62,14 +65,14 @@ def pieces(prefix, r, ox, oy, fill=None, edge=None, mask=False, pad=0):
     pin = {'fill': '#000000', 'fill-opacity': '0.001'}  # keeps the piece's bounds when nothing else is painted
     for i, name in enumerate(NAMES):
         cx, cy = i % 3, i // 3
-        bx, by, bw, bh = xs[cx], ys[cy], ws[cx], ws[cy]   # the piece's bounds, with the band
+        bx, by, bw, bh = xs[cx], ys[cy], ws[cx], hs[cy]   # the piece's bounds, with the band
         g = E.Element(f'{{{NS}}}g', {'id': prefix + name})
         E.SubElement(g, f'{{{NS}}}rect', {'x': str(bx), 'y': str(by), 'width': str(bw), 'height': str(bh), **(paint if (paint and mask and not P) else pin)})
         # what is painted: the piece less the band on its outer sides
-        x = bx + (P if cx == 0 else 0)
-        y = by + (P if cy == 0 else 0)
-        w = bw - (P if cx != 1 else 0)
-        h = bh - (P if cy != 1 else 0)
+        x = bx + (PX if cx == 0 else 0)
+        y = by + (PY if cy == 0 else 0)
+        w = bw - (PX if cx != 1 else 0)
+        h = bh - (PY if cy != 1 else 0)
         if cx != 1 and cy != 1:  # corner: a quarter disc around the inner corner of the piece
             px, py = (x + w if cx == 0 else x), (y + h if cy == 0 else y)   # centre of the arc
             ax, ay = (x if cx == 0 else x + w), (y if cy == 0 else y + h)   # outer corner
@@ -184,7 +187,7 @@ def redraw(rel, frames, drop=(), shadow=0):
                 horizontal = i < 2   # top and bottom: a bar as tall as the margin
                 E.SubElement(root, f'{{{NS}}}rect', {'id': prefix + h, 'x': str(ox + 40 * i), 'y': '1900', 'width': str(20 if horizontal else margin),
                                                      'height': str(margin if horizontal else 20), 'fill': '#000000', 'fill-opacity': '0.001'})
-        ox += 2 * (r + pad) + W + 10
+        ox += 2 * (r + (max(pad) if isinstance(pad, tuple) else pad)) + W + 10
     if shadow:
         shadows(root, shadow)
     os.makedirs(os.path.dirname(f'{DST}/{rel}'), exist_ok=True)
@@ -303,8 +306,12 @@ if AURORA:
     # (2026-12-15: a sheet of the accent, as what is chosen is in the widget style, and no longer a grey key: behind
     # the system tray's open applet, and behind the active application in the task manager below, the grey read as
     # a button and not as "this one")
-    CHOSEN = ('ColorScheme-ButtonHover', 0.34)
-    redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, CHOSEN, None, False, 3, R_ITEM) for side in ('north', 'south', 'east', 'west')])
+    # (0.34 at first: "più carina, ma poco visibile" on the panel's own blue. And further in along the panel than
+    # across it: behind the whole tray, with the popup of the hidden icons open, it reached the widget beside the
+    # tray, the updates' icon in his panel, and overlapped it.)
+    CHOSEN = ('ColorScheme-ButtonHover', 0.58)
+    redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, CHOSEN, None, False, (8, 3) if side in ('north', 'south') else (3, 8), R_ITEM)
+                              for side in ('north', 'south', 'east', 'west')])
 else:
     redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, (INK, 0.12), rim) for side in ('north', 'south', 'east', 'west')])
 
