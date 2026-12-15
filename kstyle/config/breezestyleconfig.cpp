@@ -1823,6 +1823,7 @@ enum Extra {
     XDissolve, // 0 instant, 1 quick, 2 soft
     XRemember,
     XWait,
+    XZoom, // the pre-screen grows out of the point where the program was started ([Launch] Entrance=zoom)
     XExclude, // the programs' ids, one a line
     XTitleAlignment,
     XButtonSize,
@@ -1881,6 +1882,7 @@ QStringList extraSaved(bool defaults = false)
     values << ngIndexOf(launchDissolves, defaults ? QString() : launch.readEntry("Dissolve", QString()), 1);
     values << flag(launch, "RememberPlaces", true);
     values << flag(launch, "WaitForContent", true);
+    values << ngFlag(!defaults && launch.readEntry("Entrance", QString()) == QLatin1String("zoom"));
     values << (defaults ? QString() : launch.readEntry("Exclude", QStringList()).join(QLatin1Char('\n')));
     values << QString::number(decoration.titleAlignment());
     values << QString::number(decoration.buttonSize());
@@ -1909,6 +1911,7 @@ void extraSave(const QStringList &values)
     launch.writeEntry("Dissolve", launchDissolves[qBound(0, values.at(XDissolve).toInt(), 2)]);
     launch.writeEntry("RememberPlaces", on(XRemember));
     launch.writeEntry("WaitForContent", on(XWait));
+    launch.writeEntry("Entrance", on(XZoom) ? "zoom" : "fade");
     launch.writeEntry("Exclude", values.at(XExclude).split(QLatin1Char('\n'), Qt::SkipEmptyParts));
     config->sync();
     // (the decoration's settings class, as its own settings module does: read as they are now, the style's just saved)
@@ -2757,6 +2760,9 @@ QWidget *StyleConfig::pageLaunch()
         m_launchRemember = toggle(s, ngText("Remember where each program's window was, and how large", "Ricorda posizione e misura di ogni programma"));
         m_launchWait = toggle(s, ngText("Wait until the window has drawn its content", "Aspetta che la finestra abbia disegnato il contenuto"),
                               ngText("Avoids the flash of an empty window; costs a few tenths of a second.", "Evita il lampo di una finestra vuota; costa qualche decimo di secondo."));
+        m_launchZoom = toggle(s, ngText("Grows out of where you clicked", "Esce in zoom dal punto in cui hai cliccato"),
+                              ngText("The pre-screen grows from the icon you started the program with to its place, while it appears.",
+                                     "La pre-finestra cresce dall'icona da cui hai avviato il programma fino al suo posto, mentre compare."));
     }
     {
         QVBoxLayout *s = section(body, ngText("Programs without a pre-screen", "Programmi senza pre-finestra"),
@@ -2961,6 +2967,7 @@ QStringList StyleConfig::extraShown() const
     values << QString::number(m_launchDissolve->currentIndex());
     values << ngFlag(m_launchRemember->isChecked());
     values << ngFlag(m_launchWait->isChecked());
+    values << ngFlag(m_launchZoom->isChecked());
     values << excluded.join(QLatin1Char('\n'));
     values << QString::number(m_titleAlignment->currentIndex());
     values << QString::number(m_buttonSize->currentIndex());
@@ -2986,6 +2993,7 @@ void StyleConfig::showExtra(const QStringList &values)
     m_launchDissolve->setCurrentIndex(values.at(XDissolve).toInt());
     m_launchRemember->setChecked(on(XRemember));
     m_launchWait->setChecked(on(XWait));
+    m_launchZoom->setChecked(on(XZoom));
     m_launchExclude->clear();
     const QStringList excluded = values.at(XExclude).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     for (const QString &program : excluded) {

@@ -124,7 +124,7 @@ Plasma style together. Each colour scheme has the same name as the themes that u
 
 ### KWin NG: the pre-screen and the title tone
 
-NG Launch began in this repository as a program of the session with a script of KWin's ([what is left of it](ng/launch/README.md)).
+NG Launch began in this repository as a program of the session with a script of KWin's (taken out on 2026-12-15: the installer removes it where it finds it).
 It is now an effect inside the compositor, and lives with NG Title Tone in a repository of its own,
 [kwin-ng](https://github.com/Morzilla/kwin-ng): refer to it for how they work and how they are built.
 
@@ -153,7 +153,6 @@ each on *Desktop*. The installer's part **KWin NG** builds them ([below](#the-gr
   lists and fields) in the same tones, radii and rims as the widget style
 - [`ng/color-schemes/BreezeNG.colors`](ng/color-schemes/BreezeNG.colors) – the colour scheme both looks were designed on
 - [`ng/demo-controls.py`](ng/demo-controls.py) – a small window with the common controls, to see the style at a glance
-- [`ng/launch/`](ng/launch/) – the first NG Launch, kept as history: no longer installed (it is now in [kwin-ng](https://github.com/Morzilla/kwin-ng))
 
 The installers keep the sources in `~/.local/src/breeze-ng`, so the commands below use that path.
 
@@ -212,7 +211,7 @@ kept without Breeze NG's decoration. The new pages write a few keys more: `[Comm
 (`frame`, `full`, `off`) and `TitleTone`, and the group `[Launch]`, which NG Launch reads: `Feedback` (`prescreen`,
 `bounce`, `none`), `Kind` (`skeleton`, `splash`, `tile`, `grow`, `outline`, `discreet`), `Style` (`shimmer`,
 `pulse`, `build`, `line`, `wave`, `aurora`, `still`; it replaces `Shimmer`, the older key, still read when there is
-no `Style`: `Shimmer=false` is `still`), `Delay` (milliseconds, 150 unless changed), `Dissolve` (`instant`, `quick`, `soft`),
+no `Style`: `Shimmer=false` is `still`), `Delay` (milliseconds, 150 unless changed), `Dissolve` (`instant`, `quick`, `soft`), `Entrance` (`fade`, or `zoom`: the pre-screen grows out of the icon the program was started from),
 `RememberPlaces`, `WaitForContent`, `Exclude` (the programs without a pre-screen).
 
 The pictures show the window in Aurora Glass on the dark scheme, with Italian labels (the window is in English or

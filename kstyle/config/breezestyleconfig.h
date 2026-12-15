@@ -231,6 +231,7 @@ private:
     NgChoice *m_launchDissolve = nullptr;
     QCheckBox *m_launchRemember = nullptr;
     QCheckBox *m_launchWait = nullptr;
+    QCheckBox *m_launchZoom = nullptr;
     QListWidget *m_launchExclude = nullptr;
     QLabel *m_placesCount = nullptr;
     QPushButton *m_placesForget = nullptr;
