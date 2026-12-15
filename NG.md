@@ -190,8 +190,9 @@ window was rebuilt in December 2026; every option of the old one is still there,
   it saved its own, older, values over this page's when both had changes. A button opens it for the per-window
   exceptions and the shadow colour.
 - **Program start** – what shows while a program starts: NG Launch's pre-screen, Plasma's bouncing icon, or
-  nothing; for the pre-screen, the gleam that runs across it, after how long it shows, how it dissolves into the
-  real window, whether places are remembered and whether the window is waited for until it has drawn its content;
+  nothing; for the pre-screen, its kind (skeleton, the program's screen, tile, from the panel, outline, discreet)
+  and what moves on it (gleam, breath, build-up, line, wave, living Aurora, or nothing), each as a tile with a small
+  picture, after how long it shows, how it dissolves into the real window, whether places are remembered and whether the window is waited for until it has drawn its content;
   a list of programs that get no pre-screen, and a button that forgets the remembered places. The pre-screen needs
   NG Launch, an effect of KWin's from [kwin-ng](https://github.com/Morzilla/kwin-ng).
 - **Desktop** – the Plasma panel (floating, how dense), and KWin's effects as cards: Better Blur DX, NG Launch,
@@ -209,7 +210,9 @@ themes and the Look page set. Under another window decoration, `[Common] Variant
 `[Common] AuroraAiry` are read instead: Aurora Airy used to be only the end of the theme's name, and could not be
 kept without Breeze NG's decoration. The new pages write a few keys more: `[Common] DecorationBlur`
 (`frame`, `full`, `off`) and `TitleTone`, and the group `[Launch]`, which NG Launch reads: `Feedback` (`prescreen`,
-`bounce`, `none`), `Shimmer`, `Delay` (milliseconds, 150 unless changed), `Dissolve` (`instant`, `quick`, `soft`),
+`bounce`, `none`), `Kind` (`skeleton`, `splash`, `tile`, `grow`, `outline`, `discreet`), `Style` (`shimmer`,
+`pulse`, `build`, `line`, `wave`, `aurora`, `still`; it replaces `Shimmer`, the older key, still read when there is
+no `Style`: `Shimmer=false` is `still`), `Delay` (milliseconds, 150 unless changed), `Dissolve` (`instant`, `quick`, `soft`),
 `RememberPlaces`, `WaitForContent`, `Exclude` (the programs without a pre-screen).
 
 The pictures show the window in Aurora Glass on the dark scheme, with Italian labels (the window is in English or

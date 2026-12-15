@@ -223,7 +223,9 @@ private:
     // program start (NG Launch)
     NgChoice *m_launchFeedback = nullptr; // pre-screen, bouncing icon, nothing
     QList<QWidget *> m_launchPrescreen; // what is about the pre-screen only
-    QCheckBox *m_launchShimmer = nullptr;
+    NgChoice *m_launchKind = nullptr; // skeleton, the program's screen, tile, from the panel, outline, discreet
+    NgChoice *m_launchStyle = nullptr; // what moves on it: gleam, breath, build-up, line, wave, living Aurora, still
+    QWidget *m_launchStyleSection = nullptr; // (not for the discreet kind, which has no window)
     QSlider *m_launchDelay = nullptr;
     QLabel *m_launchDelayValue = nullptr;
     NgChoice *m_launchDissolve = nullptr;

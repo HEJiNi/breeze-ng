@@ -60,6 +60,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSlider>
 #include <QStackedWidget>
@@ -691,6 +692,184 @@ NgPicture ngLaunchPicture(int kind)
             p.drawEllipse(QPointF(tip.x() + 34, tip.y() + 26), 13, 3);
             p.setBrush(accent);
             p.drawRoundedRect(QRectF(tip.x() + 21, tip.y() - 12, 26, 26), 7, 7);
+        }
+    };
+}
+
+//* a glass window of NG Launch over the desktop, empty: the sheet and its lights (as strong as said)
+void ngPaintGlassWindow(QPainter &p, const QRectF &window, const QPalette &palette, qreal lights = 1.0, qreal radius = 6)
+{
+    QPainterPath shape;
+    shape.addRoundedRect(window, radius, radius);
+    p.save();
+    p.setClipPath(shape, Qt::IntersectClip);
+    p.fillRect(window, QColor(24, 27, 40, 175));
+    const QColor accent = ngAccent(palette);
+    ngPaintLights(p, window, ngGlow(accent), ngGlow(accent, 0.17), lights, lights, false);
+    p.restore();
+}
+
+//* the kind of pre-screen, on a piece of desktop: 0 skeleton, 1 the program's screen, 2 tile, 3 from the panel,
+//* 4 outline, 5 discreet
+NgPicture ngLaunchKindPicture(int kind)
+{
+    return [kind](QPainter &p, const QRectF &area, const QPalette &palette) {
+        const QColor accent = ngAccent(palette);
+        const QColor shapes(255, 255, 255, 60);
+        ngPaintDesk(p, area);
+        const QRectF window(area.left() + area.width() * 0.16, area.top() + 9, area.width() * 0.68, area.height() - 18);
+        auto icon = [&p, &accent](const QPointF &centre, qreal size) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(accent);
+            p.drawRoundedRect(QRectF(centre.x() - size / 2, centre.y() - size / 2, size, size), size * 0.27, size * 0.27);
+        };
+        p.setPen(Qt::NoPen);
+        switch (kind) {
+        case 0: { // the window with the shape of its content: a sidebar and cards
+            ngPaintGlassWindow(p, window, palette);
+            ngPaintWindowButtons(p, window);
+            p.setPen(Qt::NoPen);
+            p.setBrush(shapes);
+            const qreal top = window.top() + 15, height = window.bottom() - 6 - top;
+            p.drawRoundedRect(QRectF(window.left() + 6, top, window.width() * 0.24, height), 3, 3);
+            const qreal left = window.left() + 6 + window.width() * 0.24 + 5, width = (window.right() - 6 - left - 5) / 2, half = (height - 5) / 2;
+            for (int i = 0; i < 4; ++i) {
+                p.drawRoundedRect(QRectF(left + (i % 2) * (width + 5), top + (i / 2) * (half + 5), width, half), 3, 3);
+            }
+            break;
+        }
+        case 1: // a real window with only a large icon, the name and three dots
+            ngPaintGlassWindow(p, window, palette);
+            ngPaintWindowButtons(p, window);
+            icon(QPointF(window.center().x(), window.center().y() - 6), 22);
+            p.setBrush(QColor(255, 255, 255, 150));
+            p.drawRoundedRect(QRectF(window.center().x() - 19, window.center().y() + 11, 38, 4), 2, 2);
+            p.setBrush(QColor(255, 255, 255, 110));
+            for (int i = -1; i <= 1; ++i) {
+                p.drawEllipse(QPointF(window.center().x() + i * 7, window.center().y() + 22), 1.6, 1.6);
+            }
+            break;
+        case 2: { // a small tile of glass in the middle of where the window will be
+            p.setPen(QPen(QColor(255, 255, 255, 75), 1, Qt::DashLine));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(window, 6, 6);
+            const QRectF tile(window.center().x() - 21, window.center().y() - 16, 42, 32);
+            ngPaintGlassWindow(p, tile, palette, 1.0, 7);
+            icon(tile.center(), 14);
+            break;
+        }
+        case 3: { // the window grows from where the program was started, in the panel
+            const QRectF panel(area.left() + area.width() * 0.08, area.bottom() - 11, area.width() * 0.84, 8);
+            p.setBrush(QColor(20, 22, 32, 200));
+            p.drawRoundedRect(panel, 4, 4);
+            const QPointF from(panel.left() + 12, panel.center().y());
+            const QRectF grown = window.adjusted(0, -3, 0, -12);
+            for (int i = 1; i <= 3; ++i) { // three moments of it, the last one in its place
+                const qreal t = i / 3.0;
+                const QRectF step(from.x() + (grown.left() - from.x()) * t, from.y() + (grown.top() - from.y()) * t, grown.width() * t, grown.height() * t);
+                if (i == 3) {
+                    ngPaintGlassWindow(p, step, palette);
+                    ngPaintWindowButtons(p, step);
+                } else {
+                    p.setPen(QPen(QColor(255, 255, 255, 50 + 40 * i), 1));
+                    p.setBrush(QColor(24, 27, 40, 60));
+                    p.drawRoundedRect(step, 4, 4);
+                }
+            }
+            icon(from, 6);
+            for (int i = 1; i <= 3; ++i) {
+                p.setBrush(QColor(255, 255, 255, 110));
+                p.drawEllipse(QPointF(from.x() + i * 11, from.y()), 2, 2);
+            }
+            break;
+        }
+        case 4: // only the border and a small icon: what is under it stays in sight
+            p.setPen(QPen(QColor(255, 255, 255, 215), 1.5));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(window, 6, 6);
+            icon(window.center(), 13);
+            break;
+        default: { // no window: a line at the top of the screen and a pill
+            QLinearGradient line(area.topLeft(), area.topRight());
+            QColor faint = accent;
+            faint.setAlphaF(0);
+            line.setColorAt(0, faint);
+            line.setColorAt(0.45, ngGlow(accent).lighter(135)); // (lighter than the accent: the desktop under it is dark)
+            line.setColorAt(0.75, faint);
+            p.fillRect(QRectF(area.left(), area.top(), area.width(), 4), line);
+            const QRectF pill(area.center().x() - 37, area.top() + 12, 74, 18);
+            p.setBrush(QColor(20, 22, 32, 215));
+            p.drawRoundedRect(pill, 9, 9);
+            icon(QPointF(pill.left() + 11, pill.center().y()), 9);
+            p.setBrush(QColor(255, 255, 255, 170));
+            p.drawRoundedRect(QRectF(pill.left() + 21, pill.center().y() - 2, 42, 4), 2, 2);
+            break;
+        }
+        }
+    };
+}
+
+//* what moves on the pre-screen, as a still hint of it: 0 gleam, 1 breath, 2 build-up, 3 line, 4 wave, 5 living
+//* Aurora, 6 still
+NgPicture ngLaunchStylePicture(int style)
+{
+    return [style](QPainter &p, const QRectF &area, const QPalette &palette) {
+        const QColor accent = ngAccent(palette);
+        ngPaintDesk(p, area);
+        ngPaintGlassWindow(p, area, palette, style == 5 ? 1.7 : 0.55, 0);
+        // the shapes: a title and three blocks
+        const QRectF title(area.left() + 9, area.top() + 9, area.width() * 0.38, 6);
+        const qreal top = area.top() + 24, height = area.bottom() - 8 - top, width = (area.width() - 18 - 12) / 3;
+        auto block = [&](int i) {
+            return QRectF(area.left() + 9 + i * (width + 6), top, width, height);
+        };
+        auto white = [](int alpha) {
+            return QColor(255, 255, 255, alpha);
+        };
+        static const int alphas[7][3] = {{50, 50, 50}, {105, 105, 105}, {105, 55, 0}, {50, 50, 50}, {40, 120, 40}, {38, 38, 38}, {50, 50, 50}};
+        p.setPen(Qt::NoPen);
+        p.setBrush(white(style == 1 ? 105 : 60));
+        p.drawRoundedRect(title, 3, 3);
+        for (int i = 0; i < 3; ++i) {
+            const QRectF shape = block(i);
+            if (style == 1) { // the shapes brighter, all of them, with a halo
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(white(26), 5));
+                p.drawRoundedRect(shape, 4, 4);
+                p.setPen(Qt::NoPen);
+            }
+            if (alphas[style][i] > 0) {
+                p.setBrush(white(alphas[style][i]));
+                p.drawRoundedRect(shape, 4, 4);
+            } else { // (build-up: the one that has not come yet)
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(white(70), 1, Qt::DashLine));
+                p.drawRoundedRect(shape.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+                p.setPen(Qt::NoPen);
+            }
+        }
+        if (style == 0) { // a band of light across the shapes, slanted
+            QPainterPath shapes;
+            shapes.addRoundedRect(title, 3, 3);
+            for (int i = 0; i < 3; ++i) {
+                shapes.addRoundedRect(block(i), 4, 4);
+            }
+            p.save();
+            p.setClipPath(shapes, Qt::IntersectClip);
+            QLinearGradient gleam(QPointF(area.left() + area.width() * 0.28, area.top()), QPointF(area.left() + area.width() * 0.66, area.top() + area.width() * 0.10));
+            gleam.setColorAt(0, white(0));
+            gleam.setColorAt(0.5, white(150));
+            gleam.setColorAt(1, white(0));
+            p.fillRect(area, gleam);
+            p.restore();
+        } else if (style == 3) { // a line of the accent under the title, on its way
+            QLinearGradient line(QPointF(area.left() + 9, 0), QPointF(area.left() + area.width() * 0.72, 0));
+            QColor faint = accent;
+            faint.setAlphaF(0);
+            line.setColorAt(0, faint);
+            line.setColorAt(1, ngGlow(accent));
+            p.setBrush(line);
+            p.drawRoundedRect(QRectF(area.left() + 9, area.top() + 18, area.width() * 0.72 - 9, 2.5), 1.25, 1.25);
         }
     };
 }
@@ -1373,9 +1552,34 @@ private:
 
 namespace
 {
+// A page's content. Its height is the one its width asks for: the scroll area takes the larger of that and the size
+// hint's, and the hint is reckoned with the tiles and the wrapped texts at their narrow preferred width, taller by
+// some 240 px on a page with long descriptions (seen as empty space at the end of the page, scrolled into view).
+class NgPage : public QWidget
+{
+public:
+    QSize sizeHint() const override
+    {
+        return fitted(QWidget::sizeHint());
+    }
+    QSize minimumSizeHint() const override
+    {
+        return fitted(QWidget::minimumSizeHint());
+    }
+
+private:
+    QSize fitted(QSize hint) const
+    {
+        if (layout() && width() > hint.width()) {
+            hint.setHeight(layout()->heightForWidth(width()));
+        }
+        return hint;
+    }
+};
+
 QWidget *page(const QString &title, const QString &hint, QVBoxLayout **body)
 {
-    auto *widget = new QWidget();
+    auto *widget = new NgPage();
     auto *layout = new QVBoxLayout(widget);
     layout->setContentsMargins(18, 12, 18, 16);
     layout->setSpacing(12);
@@ -1480,7 +1684,8 @@ enum Extra {
     XDecorationBlur, // 0 frame, 1 full, 2 off
     XTitleTone,
     XFeedback, // 0 prescreen, 1 bounce, 2 none
-    XShimmer,
+    XKind, // 0 skeleton, 1 splash, 2 tile, 3 grow, 4 outline, 5 discreet
+    XStyle, // 0 shimmer, 1 pulse, 2 build, 3 line, 4 wave, 5 aurora, 6 still
     XDelay, // ms
     XDissolve, // 0 instant, 1 quick, 2 soft
     XRemember,
@@ -1498,10 +1703,13 @@ enum Extra {
 const char *const decorationBlurs[] = {"frame", "full", "off"};
 const char *const launchFeedbacks[] = {"prescreen", "bounce", "none"};
 const char *const launchDissolves[] = {"instant", "quick", "soft"};
+const char *const launchKinds[] = {"skeleton", "splash", "tile", "grow", "outline", "discreet"};
+const char *const launchStyles[] = {"shimmer", "pulse", "build", "line", "wave", "aurora", "still"};
 
-QString ngIndexOf(const char *const names[3], const QString &value, int fallback)
+template<int count>
+QString ngIndexOf(const char *const (&names)[count], const QString &value, int fallback)
 {
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < count; ++i) {
         if (value.compare(QLatin1String(names[i]), Qt::CaseInsensitive) == 0) {
             return QString::number(i);
         }
@@ -1533,7 +1741,9 @@ QStringList extraSaved(bool defaults = false)
     values << ngIndexOf(decorationBlurs, defaults ? QString() : common.readEntry("DecorationBlur", QString()), 0);
     values << flag(common, "TitleTone", true);
     values << ngIndexOf(launchFeedbacks, defaults ? QString() : launch.readEntry("Feedback", QString()), 0);
-    values << flag(launch, "Shimmer", true);
+    values << ngIndexOf(launchKinds, defaults ? QString() : launch.readEntry("Kind", QString()), 0);
+    // (Style took the place of Shimmer, on or off: without a Style, a gleam switched off is "still")
+    values << ngIndexOf(launchStyles, defaults ? QString() : launch.readEntry("Style", QString()), defaults || launch.readEntry("Shimmer", true) ? 0 : 6);
     values << QString::number(defaults ? 150 : qBound(0, launch.readEntry("Delay", 150), 500));
     values << ngIndexOf(launchDissolves, defaults ? QString() : launch.readEntry("Dissolve", QString()), 1);
     values << flag(launch, "RememberPlaces", true);
@@ -1559,7 +1769,9 @@ void extraSave(const QStringList &values)
     common.writeEntry("DecorationBlur", decorationBlurs[qBound(0, values.at(XDecorationBlur).toInt(), 2)]);
     common.writeEntry("TitleTone", on(XTitleTone));
     launch.writeEntry("Feedback", launchFeedbacks[qBound(0, values.at(XFeedback).toInt(), 2)]);
-    launch.writeEntry("Shimmer", on(XShimmer));
+    launch.writeEntry("Kind", launchKinds[qBound(0, values.at(XKind).toInt(), 5)]);
+    launch.writeEntry("Style", launchStyles[qBound(0, values.at(XStyle).toInt(), 6)]);
+    launch.deleteEntry("Shimmer"); // (the older key, which Style replaces)
     launch.writeEntry("Delay", qBound(0, values.at(XDelay).toInt(), 500));
     launch.writeEntry("Dissolve", launchDissolves[qBound(0, values.at(XDissolve).toInt(), 2)]);
     launch.writeEntry("RememberPlaces", on(XRemember));
@@ -1755,11 +1967,15 @@ StyleConfig::StyleConfig(QWidget *parent)
             for (int i = 0; i < m_pages->count() && i < 9; ++i) {
                 m_nav->setCurrentRow(i);
                 auto *area = qobject_cast<QScrollArea *>(m_pages->widget(i));
-                // (tall enough for the whole page: twice, the first pass gives the page its width)
-                for (int pass = 0; pass < 2 && area && area->widget(); ++pass) {
+                // (tall enough for the whole page: first by the page's height for its width, then by what the scroll
+                // bar says is still out of sight, until nothing is)
+                for (int pass = 0; pass < 5 && area && area->widget(); ++pass) {
                     QCoreApplication::processEvents();
-                    const int needed = qMax(area->widget()->heightForWidth(area->viewport()->width()), area->widget()->minimumSizeHint().height());
-                    window()->resize(qMax(window()->width(), 1040), window()->height() + needed - area->viewport()->height());
+                    const int missing = pass == 0 ? area->widget()->heightForWidth(area->viewport()->width()) - area->viewport()->height() : area->verticalScrollBar()->maximum();
+                    if (pass > 0 && missing <= 0) {
+                        break;
+                    }
+                    window()->resize(qMax(window()->width(), 1040), window()->height() + missing);
                 }
                 QCoreApplication::processEvents();
                 window()->grab().save(folder + QStringLiteral("/impostazioni-breeze-%1.png").arg(QLatin1String(names[i])));
@@ -2350,9 +2566,46 @@ QWidget *StyleConfig::pageLaunch()
         watch(m_launchFeedback);
     }
     {
+        QVBoxLayout *s = section(body, ngText("Kind of pre-screen", "Tipo di pre-finestra"), ngText("What appears where the window will be.", "Cosa compare dove sarà la finestra."));
+        m_launchPrescreen << s->parentWidget();
+        auto *tiles = new NgTiles(3, 84, s->parentWidget());
+        tiles->addTile(ngLaunchKindPicture(0), ngText("Skeleton", "Scheletro"), ngText("The window with the shape of its content", "La finestra con la forma del suo contenuto"));
+        tiles->addTile(ngLaunchKindPicture(1), ngText("Program's screen", "Schermata del programma"),
+                       ngText("A real window in the right place, with only a large icon, the name and three dots in it", "Una finestra vera al posto giusto, con dentro solo icona grande, nome e tre puntini"));
+        tiles->addTile(ngLaunchKindPicture(2), ngText("Tile", "Tessera"),
+                       ngText("A small tile of glass in the middle of where the window will appear, which then widens into the window",
+                              "Una tessera di vetro piccola al centro di dove comparirà la finestra, che poi si allarga nella finestra"));
+        tiles->addTile(ngLaunchKindPicture(3), ngText("From the panel", "Dal pannello"),
+                       ngText("The glass window grows from where you started the program to its place, and waits there",
+                              "La finestra di vetro cresce dal punto da cui hai avviato il programma fino al suo posto, e lì aspetta"));
+        tiles->addTile(ngLaunchKindPicture(4), ngText("Outline", "Contorno"),
+                       ngText("Only the window's border with a small icon, without covering what is under it", "Solo il bordo della finestra con l'icona piccola, senza coprire quello che c'è sotto"));
+        tiles->addTile(ngLaunchKindPicture(5), ngText("Discreet", "Discreto"),
+                       ngText("No window: a line at the top of the screen and a pill “Opening …”", "Nessuna finestra: una linea in cima allo schermo e una pillola «Apro …»"));
+        s->addWidget(tiles);
+        m_launchKind = tiles;
+        watch(m_launchKind);
+    }
+    {
+        QVBoxLayout *s = section(body, ngText("What moves", "Cosa si muove"),
+                                 ngText("On the shapes of the Skeleton; Line, Living Aurora and Still on every kind. Not with Discreet, which has no window.",
+                                        "Sulle forme dello Scheletro; Linea, Aurora viva e Fermo su ogni tipo. Non con Discreto, che non ha una finestra."));
+        m_launchStyleSection = s->parentWidget();
+        auto *tiles = new NgTiles(4, 62, s->parentWidget());
+        tiles->addTile(ngLaunchStylePicture(0), ngText("Gleam", "Riflesso"), ngText("A light runs across the shapes", "Una luce scorre sulle forme"));
+        tiles->addTile(ngLaunchStylePicture(1), ngText("Breath", "Respiro"), ngText("The shapes brighten and fade together", "Le forme si schiariscono e si attenuano insieme"));
+        tiles->addTile(ngLaunchStylePicture(2), ngText("Build-up", "Composizione"), ngText("The shapes arrive one after the other", "Le forme arrivano una dopo l'altra"));
+        tiles->addTile(ngLaunchStylePicture(3), ngText("Line", "Linea"), ngText("A line of the accent runs under the title", "Una linea d'accento corre sotto il titolo"));
+        tiles->addTile(ngLaunchStylePicture(4), ngText("Wave", "Onda"), ngText("The shapes light up in turn", "Le forme si accendono a turno"));
+        tiles->addTile(ngLaunchStylePicture(5), ngText("Living Aurora", "Aurora viva"), ngText("The lights of the glass move slowly", "Si muovono piano le luci del vetro"));
+        tiles->addTile(ngLaunchStylePicture(6), ngText("Still", "Fermo"), ngText("Nothing moves", "Niente si muove"));
+        s->addWidget(tiles);
+        m_launchStyle = tiles;
+        watch(m_launchStyle);
+    }
+    {
         QVBoxLayout *s = section(body, ngText("Pre-screen", "Pre-finestra"));
         m_launchPrescreen << s->parentWidget();
-        m_launchShimmer = toggle(s, ngText("A gleam that runs across it", "Riflesso che scorre"), ngText("Off: the pre-screen stays still.", "Spento: la pre-finestra resta ferma."));
         m_launchDelay = sliderIn(s, ngText("Shows after", "Compare dopo"),
                                  ngText("Programs quicker than this open without a pre-screen.", "I programmi più rapidi di così si aprono senza pre-finestra."), 0, 500, &m_launchDelayValue);
         m_launchDelay->setSingleStep(10);
@@ -2560,7 +2813,8 @@ QStringList StyleConfig::extraShown() const
     values << QString::number(m_decorationBlur->currentIndex());
     values << ngFlag(m_titleTone->currentIndex() == 0);
     values << QString::number(m_launchFeedback->currentIndex());
-    values << ngFlag(m_launchShimmer->isChecked());
+    values << QString::number(m_launchKind->currentIndex());
+    values << QString::number(m_launchStyle->currentIndex());
     values << QString::number(m_launchDelay->value());
     values << QString::number(m_launchDissolve->currentIndex());
     values << ngFlag(m_launchRemember->isChecked());
@@ -2584,7 +2838,8 @@ void StyleConfig::showExtra(const QStringList &values)
     m_decorationBlur->setCurrentIndex(values.at(XDecorationBlur).toInt());
     m_titleTone->setCurrentIndex(on(XTitleTone) ? 0 : 1);
     m_launchFeedback->setCurrentIndex(values.at(XFeedback).toInt());
-    m_launchShimmer->setChecked(on(XShimmer));
+    m_launchKind->setCurrentIndex(values.at(XKind).toInt());
+    m_launchStyle->setCurrentIndex(values.at(XStyle).toInt());
     m_launchDelay->setValue(values.at(XDelay).toInt());
     m_launchDissolve->setCurrentIndex(values.at(XDissolve).toInt());
     m_launchRemember->setChecked(on(XRemember));
@@ -2956,6 +3211,8 @@ void StyleConfig::updateChanged()
     for (QWidget *widget : std::as_const(m_launchPrescreen)) {
         widget->setEnabled(m_launchFeedback->currentIndex() == 0);
     }
+    // (what moves, moves on a window: Discreet has none)
+    m_launchStyleSection->setEnabled(m_launchFeedback->currentIndex() == 0 && m_launchKind->currentIndex() != 5);
     m_preview->setOpacities(aurora ? m_auroraBody->value() : m_windowOpacity->value(), m_menuOpacity->value(), glass || aurora);
     m_lightsPreview->setLights(m_auroraCorners->isChecked(), m_auroraLights->value(), m_auroraAccentStrength->value(), m_auroraSecondStrength->value(), m_auroraSecond,
                                m_auroraAccentRight->currentIndex() == 1, m_look->currentIndex() == 3);
