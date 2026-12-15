@@ -279,6 +279,72 @@ ToolButtonMenuArrowStyle toolButtonMenuArrowStyle(const QStyleOption *option)
 
 namespace Breeze
 {
+// A glass window that still tells the compositor it is opaque. The style has the window's native surface made again
+// with an alpha channel when it polishes it (see polish()), and for most programs that is enough. Kontact's main
+// window, drawn through OpenGL for the web views inside it, was made again and still declared itself opaque from
+// edge to edge (seen in its talk with the compositor: wl_surface.set_opaque_region(0, 0, 943, 614), 2026-12-15): KWin
+// then does not repaint what is behind it, and the blur under the glass shows stale pictures that change with every
+// small repaint, a move of the pointer over the window was enough: the whole window flickered between see-through
+// and solid. Once the window is shown, the opaque region is taken back the only way Qt Wayland allows: it is set
+// from the window's mask while the format has no alpha, so for a moment the format has none and the mask is one
+// pixel, which leaves an opaque region of one pixel; then both are put back. (As the Kirigami plugin does for
+// Qt Quick windows, dropOpaqueRegion.)
+class NgOpaqueRegionDrop : public QObject
+{
+public:
+    static void watch(QWidget *window)
+    {
+        if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland")) || window->property("_breeze_ng_opaque_watch").toBool()) {
+            return;
+        }
+        window->setProperty("_breeze_ng_opaque_watch", true);
+        window->installEventFilter(new NgOpaqueRegionDrop(window));
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        // (shown, or given another native window while it is shown: a moment later, when the surface is there)
+        if (event->type() == QEvent::Show || event->type() == QEvent::WinIdChange) {
+            QPointer<QWidget> window(qobject_cast<QWidget *>(watched));
+            QTimer::singleShot(0, this, [window] {
+                drop(window);
+            });
+            QTimer::singleShot(400, this, [window] {
+                drop(window);
+            });
+        }
+        return false;
+    }
+
+private:
+    using QObject::QObject;
+    static void drop(QWidget *window)
+    {
+        QWindow *handle = window ? window->windowHandle() : nullptr;
+        if (!handle || !handle->handle() || !handle->isVisible() || !window->property("_breeze_ng_glass").toBool() || !window->mask().isEmpty()) {
+            return;
+        }
+        // (once for each native window: its address would do, but a window made again may get the same one)
+        const quintptr native = quintptr(handle->handle());
+        if (handle->property("_breeze_ng_opaque_dropped").toULongLong() == native) {
+            return;
+        }
+        handle->setProperty("_breeze_ng_opaque_dropped", qulonglong(native));
+        QSurfaceFormat format = handle->requestedFormat();
+        format.setAlphaBufferSize(-1);
+        handle->setFormat(format);
+        handle->setMask(QRegion(0, 0, 1, 1));
+        format.setAlphaBufferSize(8);
+        handle->setFormat(format);
+        handle->setMask(QRegion());
+        handle->requestUpdate();
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
+            qWarning("breeze-ng glass: opaque region taken back for %s", window->metaObject()->className());
+        }
+    }
+};
+
 //______________________________________________________________
 Style::Style()
     : _helper(std::make_shared<Helper>(StyleConfigData::self()->sharedConfig()))
@@ -568,6 +634,7 @@ void Style::polish(QWidget *widget)
         widget->setProperty("_breeze_ng_glass", true);
         addEventFilter(widget); // paints the sheet, see eventFilter()
         _blurHelper->registerWidget(widget);
+        NgOpaqueRegionDrop::watch(widget);
     }
 
     // Breeze NG Aurora: a Qt Quick view inside a window (System Settings, Info Centre: their pages are Kirigami) is an
