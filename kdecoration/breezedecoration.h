@@ -147,7 +147,7 @@ private:
     // Breeze NG: the colour of the window's shadow: the accent, deep (the user's own colour if one was chosen)
     QColor ngShadowColor() const;
     bool ngShadowTucked() const;
-    void updateShadow();
+    Q_INVOKABLE void updateShadow(); // (asked by name by NG Launch, once its pre-screen is marked "ngShowActive")
     std::shared_ptr<KDecoration3::DecorationShadow> createShadowObject(const float strengthScale);
     void setScaledCornerRadius();
 

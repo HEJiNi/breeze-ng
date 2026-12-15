@@ -327,6 +327,9 @@ void Decoration::ngFollowActive()
     if (m_ngActive != now) {
         m_ngActive = now;
         m_ngLevel = now ? 1.0 : 0.0;
+        if (m_shadowAnimation->state() != QAbstractAnimation::Running) {
+            updateShadow();
+        }
         update();
     }
 }
@@ -375,7 +378,15 @@ void Decoration::ngApplyBlurRegion()
 //________________________________________________________________
 void Decoration::updateAnimationState()
 {
-    if (m_shadowAnimation->duration() > 0) {
+    // (Breeze NG: a new window is drawn as the active one from the start, shadow and outline included: see the
+    // constructor's note. When it is then told that it is the active one, for the first time, nothing changes: the
+    // shadow's animation, from half its strength up, was a flicker of the shadow and of the line round the window a
+    // quarter of a second after the window had come; seen in the film of a pre-screen's hand-over, 2026-12-15.)
+    if (window()->isActive() && !m_ngWasActive && m_ngActive) {
+        m_shadowAnimation->stop();
+        m_shadowOpacity = 1.0;
+        updateShadow();
+    } else if (m_shadowAnimation->duration() > 0) {
         m_shadowAnimation->setDirection(window()->isActive() ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
         m_shadowAnimation->setEasingCurve(window()->isActive() ? QEasingCurve::OutCubic : QEasingCurve::InCubic);
         if (m_shadowAnimation->state() != QAbstractAnimation::Running) {
@@ -1141,7 +1152,9 @@ void Decoration::updateShadow()
         g_shadowTucked = ngShadowTucked();
     }
 
-    auto &shadow = (window()->isActive()) ? g_sShadow : g_sShadowInactive;
+    // (the shadow of the active window for whatever is drawn as active: a new window not told yet, NG Launch's
+    // pre-screen, which never has the focus: its outline was the paler one, and darkened when the window took its place)
+    auto &shadow = (m_ngActive || window()->isActive() || property("ngShowActive").toBool()) ? g_sShadow : g_sShadowInactive;
     if (!shadow) {
         g_sShadow = createShadowObject(1.0);
         g_sShadowInactive = createShadowObject(0.5);
