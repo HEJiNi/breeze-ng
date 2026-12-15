@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      ff07897f0ab9653ac654fdd92fccf00c30fbf1f3
+%global commit      ec47451bb621e3476917a794c9ed6f0644e28b9c
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612111342
+%global snapdate    202612151740
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -74,12 +74,13 @@ Requires:       neoline-icons
 Requires:       dialog-ng
 Requires:       ng-recent
 Requires:       ng-fsevents
+Requires:       kwin-ng
 Requires:       python3-pyqt6
 Requires:       libnotify
 
 %description -n desktop-ng
 Installs every part of the NG desktop: Breeze NG (style, window decoration,
-launch screen), Dolphin NG, Dialog NG, the NeoLine and Aurora icons, Recent
+settings), KWin NG (the pre-screen of a starting program), Dolphin NG, Dialog NG, the NeoLine and Aurora icons, Recent
 Files and its file change service.
 
 Right after it is installed a notification offers to open the window where the
@@ -185,6 +186,15 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Tue Dec 15 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612151740gitec47451-1
+- The pre-screen of a starting program is KWin NG's (package kwin-ng): the first NG Launch is no longer in this package
+- Settings window rebuilt in nine pages, with a page for the program start
+- Title bars continue the top of the window with NG Title Tone (the effect is in kwin-ng)
+- Plasma style (Aurora): pill switches, sliders, progress bars, fields and buttons, as the applications have; what is chosen on the panel in the accent
+- Qt Quick lists fade at their ends when there is more to scroll; a list's header that stays in place keeps its glass
+- A window's change of focus is painted before its colours are laid: System Settings and Discover no longer change a tenth of a second after their title bar
+- A new window not yet focused has the title bar of an active one, as its body; the active shadow from the start
+
 * Sat Dec 05 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612050014gitc721338-1
 - NG Launch: the pre-screen goes when the program's window is there and fades by itself; quick programs get none
 
