@@ -130,6 +130,8 @@ void Helper::loadConfig()
             StyleConfigData::self()->load();
             _aurora = StyleConfigData::variant() == StyleConfigData::Aurora;
             _glass = _aurora || StyleConfigData::variant() == StyleConfigData::Glass;
+            // (the theme is another decoration's and says nothing: Aurora Airy is in the settings too)
+            _auroraLight = _aurora && StyleConfigData::auroraAiry();
         }
     }
 

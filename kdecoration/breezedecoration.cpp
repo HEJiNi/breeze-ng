@@ -612,13 +612,19 @@ void Decoration::reconfigure()
     m_internalSettings = SettingsProvider::self()->internalSettings(this);
     m_ngGlass = ngGlass();
     m_ngAurora = ngAurora();
-    m_ngAuroraLight = KSharedConfig::openConfig(QStringLiteral("kwinrc"))->group(QStringLiteral("org.kde.kdecoration2")).readEntry("theme", QString()).endsWith(QLatin1String("Aurora Light"), Qt::CaseInsensitive);
+    const QString ngTheme = KSharedConfig::openConfig(QStringLiteral("kwinrc"))->group(QStringLiteral("org.kde.kdecoration2")).readEntry("theme", QString());
+    m_ngAuroraLight = ngTheme.endsWith(QLatin1String("Aurora Light"), Qt::CaseInsensitive);
     {
         // Aurora: the title bar is the same glass as the window's body, with the same lights (breezengrc, as the style)
         auto config = KSharedConfig::openConfig(QStringLiteral("breezengrc"));
         config->reparseConfiguration();
         const auto common = config->group(QStringLiteral("Common"));
         m_ngAuroraBody = common.readEntry("AuroraBodyOpacity", -1); // (-1: the scheme's preset, see ngBody)
+        if (m_ngAurora && !ngTheme.startsWith(QLatin1String("Breeze NG Aurora"), Qt::CaseInsensitive)) {
+            // (Aurora by the settings, under a theme's name that says nothing: Aurora Airy is in the settings too, as
+            // the style reads it)
+            m_ngAuroraLight = common.readEntry("AuroraAiry", false);
+        }
         m_ngAuroraLights = qBound(0, common.readEntry("AuroraLights", 100), 180) / 100.0;
         m_ngAccentStrength = qBound(0, common.readEntry("AuroraAccentStrength", 100), 200) / 100.0;
         m_ngSecondStrength = qBound(0, common.readEntry("AuroraSecondStrength", 100), 200) / 100.0;
