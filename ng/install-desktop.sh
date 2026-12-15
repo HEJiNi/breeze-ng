@@ -1078,6 +1078,18 @@ launch_old_out() {
     rm -rf "$HOME/.local/ng-launch" "$share/applications/ng-launch.desktop" "$HOME/.config/autostart/ng-launch.desktop" "$share/kwin/scripts/nglaunch" "$share/kwin/effects/nglauncheffect" "$SRC/ng-launch-build"
     kwriteconfig6 --file kwinrc --group Plugins --key nglaunchEnabled --delete 2>/dev/null || true
     kwriteconfig6 --file kwinrc --group Plugins --key nglauncheffectEnabled --delete 2>/dev/null || true
+    # (the one a Breeze NG package installed is started for every user from /etc/xdg/autostart: it drew its own
+    # pre-screen under the new one, two sheets of glass and the lower one not blurred, 2026-12-15. It is not ours to
+    # remove here: it is turned off for this user)
+    local dir
+    for dir in /etc/xdg ${XDG_CONFIG_DIRS//:/ }; do
+        if [ -f "$dir/autostart/ng-launch.desktop" ]; then
+            mkdir -p "$HOME/.config/autostart"
+            printf '[Desktop Entry]\nType=Application\nName=NG Launch\nHidden=true\n' > "$HOME/.config/autostart/ng-launch.desktop"
+            systemctl --user stop 'app-ng\x2dlaunch@autostart.service' 2>/dev/null || true
+            break
+        fi
+    done
 }
 build_kwin() {
     fetch kwin-ng main || return 1
