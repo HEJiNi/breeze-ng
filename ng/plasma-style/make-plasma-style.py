@@ -300,7 +300,11 @@ redraw('widgets/lineedit', [
 # (Aurora: the active tab is a key, as the segments of the widget style's page tabs, a little inside its tab: the system
 # tray's open applet is shown with it too, and filling the cell it reached into the icons beside)
 if AURORA:
-    redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, KEY, KEY_EDGE, False, 3, R_ITEM) for side in ('north', 'south', 'east', 'west')])
+    # (2026-12-15: a sheet of the accent, as what is chosen is in the widget style, and no longer a grey key: behind
+    # the system tray's open applet, and behind the active application in the task manager below, the grey read as
+    # a button and not as "this one")
+    CHOSEN = ('ColorScheme-ButtonHover', 0.34)
+    redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, CHOSEN, None, False, 3, R_ITEM) for side in ('north', 'south', 'east', 'west')])
 else:
     redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, (INK, 0.12), rim) for side in ('north', 'south', 'east', 'west')])
 
@@ -311,7 +315,7 @@ if AURORA:
     TASK_PAD, TASK_MARGIN = 4, 6
     redraw('widgets/tasks', [(f'{loc}{state}-', R_BUTTON, fill, edge, False, TASK_PAD, TASK_MARGIN)
                              for loc in ('', 'north-', 'east-', 'west-')
-                             for state, fill, edge in (('normal', (INK, 0.07), None), ('focus', KEY, KEY_EDGE),
+                             for state, fill, edge in (('normal', (INK, 0.07), None), ('focus', CHOSEN, None),
                                                       ('hover', (INK, 0.10), None), ('minimized', (INK, 0.04), None))])
 
 # the header and footer bands of the panel popups (the launcher's user and search row, its tabs and buttons): a
