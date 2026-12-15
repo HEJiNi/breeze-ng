@@ -2072,6 +2072,7 @@ public Q_SLOTS:
                 QQmlComponent holder(qmlEngine(m_view));
                 holder.setData(QByteArrayLiteral(R"(
 import QtQuick
+import QtQuick.Window
 import QtQuick.Effects
 QtObject {
 property Component effect: Component {
@@ -2082,9 +2083,11 @@ MultiEffect {
     property real ngBottom: 0
     property real ngTopFrom: 0
     property real ngBottomFrom: 0
-    readonly property real ngBand: 28
+    property real ngBand: 28
     maskEnabled: true
-    maskThresholdMin: 0.0
+    // (tried alone on the test PC: with the threshold at 0 the mask did nothing at all; at a half, and this spread,
+    // the picture goes from nothing to whole as the mask's alpha does)
+    maskThresholdMin: 0.5
     maskSpreadAtMin: 1.0
     maskSource: mask
     Item {
@@ -2093,7 +2096,8 @@ MultiEffect {
         height: fx.height
         visible: false
         layer.enabled: true
-        Rectangle { width: mask.width; height: fx.ngTopFrom; color: "black" }
+        // (under a header or over a footer that stays in place nothing of the view is shown: the header itself is
+        // drawn again over the view, see ScrollFade::lay(), and the rows do not go by under its words)
         Rectangle {
             y: fx.ngTopFrom; width: mask.width; height: fx.ngBand
             gradient: Gradient {
@@ -2109,9 +2113,15 @@ MultiEffect {
                 GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 1 - fx.ngBottom) }
             }
         }
-        Rectangle { y: mask.height - fx.ngBottomFrom; width: mask.width; height: fx.ngBottomFrom; color: "black" }
     }
 }
+}
+property Component again: Component {
+    ShaderEffectSource {
+        live: true
+        hideSource: false
+        textureSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
+    }
 }
 }
 )"), QUrl(QStringLiteral("file:///breeze-ng/ScrollFade.qml"))); // (a local address: with one of another kind the component stays "loading")
@@ -2119,6 +2129,7 @@ MultiEffect {
                 if (made) {
                     made->setParent(this);
                     m_effect = qobject_cast<QQmlComponent *>(made->property("effect").value<QObject *>());
+                    m_again = qobject_cast<QQmlComponent *>(made->property("again").value<QObject *>());
                 }
                 if (!m_effect) {
                     qWarning("breeze-ng kirigami: the scroll fade's effect was not made (%s)", made ? "no component in it" : qPrintable(QStringLiteral("status %1: %2").arg(int(holder.status())).arg(holder.errorString())));
@@ -2131,6 +2142,11 @@ MultiEffect {
             QQmlProperty(m_view, QStringLiteral("layer.effect")).write(QVariant::fromValue(more ? m_effect : nullptr));
             QQmlProperty(m_view, QStringLiteral("layer.enabled")).write(more);
             m_shown = nullptr;
+            if (!more) {
+                for (QPointer<QQuickItem> &one : m_over) {
+                    delete one.data();
+                }
+            }
         }
         if (!more) {
             return;
@@ -2160,20 +2176,40 @@ MultiEffect {
             }
             m_looks = 0;
         }
-        // (a header or footer that stays over the rows: ListView.OverlayHeader is 1)
+        // A header or footer that stays over the rows (ListView.OverlayHeader is 1). Its background is the view's
+        // colour, which here is glass: the rows went by under its words, one writing over the other. Given a dense
+        // colour it was a black band across the glass ("nero, assai brutto", 2026-12-15). So nothing of the view is
+        // shown where it stands, the rows fade out as they reach it, and the header itself is drawn once more over
+        // the view, from its own picture: it stays glass, with nothing under it.
         qreal topFrom = 0, bottomFrom = 0;
-        if (m_view->property("headerPositioning").toInt() == 1) {
-            if (auto header = m_view->property("headerItem").value<QQuickItem *>()) {
-                topFrom = header->height();
+        const char *const places[2] = {"headerPositioning", "footerPositioning"};
+        const char *const items[2] = {"headerItem", "footerItem"};
+        for (int i = 0; i < 2; ++i) {
+            auto part = m_view->property(places[i]).toInt() == 1 ? m_view->property(items[i]).value<QQuickItem *>() : nullptr;
+            if (!part || !part->isVisible() || part->height() <= 0 || !m_again) {
+                delete m_over[i].data();
+                continue;
             }
-        }
-        if (m_view->property("footerPositioning").toInt() == 1) {
-            if (auto footer = m_view->property("footerItem").value<QQuickItem *>()) {
-                bottomFrom = footer->height();
+            (i == 0 ? topFrom : bottomFrom) = part->height();
+            if (!m_over[i]) {
+                m_over[i] = qobject_cast<QQuickItem *>(m_again->create(qmlContext(m_view)));
+                if (!m_over[i]) {
+                    continue;
+                }
+                m_over[i]->setParent(this);
+                m_over[i]->setParentItem(m_view->parentItem());
+                m_over[i]->setProperty("sourceItem", QVariant::fromValue(part));
             }
+            m_over[i]->setZ(m_view->z());
+            m_over[i]->stackAfter(m_shown);
+            m_over[i]->setPosition(m_view->position() + QPointF(0, i == 0 ? 0 : height - part->height()));
+            m_over[i]->setSize(QSizeF(m_view->width(), part->height()));
         }
         const qreal above = at + topMargin;
         const qreal below = content + bottomMargin - at - height;
+        if (qEnvironmentVariableIsSet("BREEZE_NG_FADE_BAND")) {
+            m_shown->setProperty("ngBand", qEnvironmentVariableIntValue("BREEZE_NG_FADE_BAND")); // (to see it at work)
+        }
         m_shown->setProperty("ngTopFrom", topFrom);
         m_shown->setProperty("ngBottomFrom", bottomFrom);
         m_shown->setProperty("ngTop", qBound(0.0, above / Band, 1.0));
@@ -2202,7 +2238,9 @@ private:
     }
     QQuickItem *m_view;
     QQmlComponent *m_effect = nullptr;
+    QQmlComponent *m_again = nullptr;
     QPointer<QQuickItem> m_shown;
+    QPointer<QQuickItem> m_over[2]; // the header and the footer that stay in place, drawn again over the view
     bool m_on = false;
     bool m_broken = false;
     int m_looks = 0;
@@ -2869,19 +2907,6 @@ private:
                 if (owner && !owner->property("_breeze_ng_fade_sought").toBool()) {
                     owner->setProperty("_breeze_ng_fade_sought", true);
                     QTimer::singleShot(0, owner, seek);
-                }
-                // A header that stays in place over the rows of a list (Kirigami.InlineViewHeader with ListView's
-                // OverlayHeader: "Entries" in the system tray's settings): its background is the view's colour, which
-                // here is glass, and the rows went by under its words, one writing over the other (2026-12-15). It
-                // is given the window's own colour, nearly whole: the rows under it are gone, the glass is not.
-                if (auto ground = qobject_cast<QQuickItem *>(owner.data()); ground && ground->parentItem()
-                    && QByteArray(ground->parentItem()->metaObject()->className()).startsWith("InlineViewHeader")) {
-                    QColor dense = QGuiApplication::palette().color(QPalette::Active, QPalette::Window);
-                    dense.setAlphaF(0.93);
-                    guard->setCustomBackgroundColor(dense);
-                    guard->setCustomAlternateBackgroundColor(dense);
-                    guard->setProperty("_breeze_ng_glass", 7);
-                    return;
                 }
             }
             sideRowAir(owner, m_notifier);
