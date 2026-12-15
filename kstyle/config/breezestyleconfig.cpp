@@ -37,6 +37,7 @@
 #include <QDesktopServices>
 #include <QFile>
 #include <QFileInfo>
+#include <QGraphicsOpacityEffect>
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -1607,6 +1608,73 @@ QVBoxLayout *section(QVBoxLayout *body, const QString &title, const QString &hin
     return sheet->body();
 }
 
+// A page that scrolls fades out towards the edge beyond which there is more of it, over some 28 px, in place of
+// content cut off sharply there: at the top once it is scrolled, at the bottom until its end is reached, at neither
+// when the page fits. It is the opacity of the content that fades (an opacity effect on the viewport, with a mask),
+// so what shows through is what is really behind: under Aurora the window's own glass, as the style paints it, not
+// a band of a colour guessed for it.
+class NgScrollFade : public QObject
+{
+public:
+    explicit NgScrollFade(QAbstractScrollArea *area)
+        : QObject(area)
+        , m_area(area)
+        , m_effect(new QGraphicsOpacityEffect(area->viewport()))
+    {
+        m_effect->setOpacity(1.0);
+        m_effect->setEnabled(false);
+        area->viewport()->setGraphicsEffect(m_effect);
+        area->viewport()->installEventFilter(this);
+        const QScrollBar *bar = area->verticalScrollBar();
+        connect(bar, &QScrollBar::valueChanged, this, [this] {
+            refresh();
+            // (under an effect the viewport is not scrolled by moving its picture: all of it is painted again, or
+            // the faded bands would travel with the content)
+            m_area->viewport()->update();
+        });
+        connect(bar, &QScrollBar::rangeChanged, this, [this] {
+            refresh();
+        });
+        refresh();
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Resize) {
+            refresh();
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    void refresh()
+    {
+        static const int reach = 28;
+        const QScrollBar *bar = m_area->verticalScrollBar();
+        const int height = m_area->viewport()->height();
+        const bool top = bar->value() > bar->minimum(), bottom = bar->value() < bar->maximum();
+        if ((!top && !bottom) || height < 3 * reach) {
+            m_effect->setEnabled(false); // (the page fits, or is at neither edge's mercy: painted as without the effect)
+            return;
+        }
+        if (!m_effect->isEnabled() || top != m_top || bottom != m_bottom || height != m_height) {
+            m_top = top;
+            m_bottom = bottom;
+            m_height = height;
+            QLinearGradient mask(0, 0, 0, height); // (in the viewport's coordinates)
+            mask.setColorAt(0, QColor(0, 0, 0, top ? 0 : 255));
+            mask.setColorAt(qreal(reach) / height, QColor(0, 0, 0, 255));
+            mask.setColorAt(1.0 - qreal(reach) / height, QColor(0, 0, 0, 255));
+            mask.setColorAt(1, QColor(0, 0, 0, bottom ? 0 : 255));
+            m_effect->setOpacityMask(mask);
+            m_effect->setEnabled(true);
+        }
+    }
+    QAbstractScrollArea *m_area;
+    QGraphicsOpacityEffect *m_effect;
+    bool m_top = false, m_bottom = false;
+    int m_height = 0;
+};
+
 //* the pages scroll each on its own: the list of them stays where it is
 QWidget *scrolled(QWidget *content)
 {
@@ -1618,6 +1686,7 @@ QWidget *scrolled(QWidget *content)
     // (after setWidget, which makes the page fill its background: on glass the window's own sheet has to show)
     content->setAutoFillBackground(false);
     area->viewport()->setAutoFillBackground(false);
+    new NgScrollFade(area);
     return area;
 }
 
@@ -1955,7 +2024,9 @@ StyleConfig::StyleConfig(QWidget *parent)
     }
     // BREEZE_NG_SETTINGS_SHOTS=folder: a moment after opening, a picture of every page, whole, is saved there
     // (impostazioni-breeze-<page>.png) and the program ends. BREEZE_NG_SETTINGS_SHOTS_LOOK=0..3 chooses a look in
-    // the page first (not applied). For checks without a screen (QT_QPA_PLATFORM=offscreen).
+    // the page first (not applied). BREEZE_NG_SETTINGS_SHOTS_SCROLL=1: the window as it opens, too low for most
+    // pages, each scrolled to its middle (the fades at the two edges). For checks without a screen
+    // (QT_QPA_PLATFORM=offscreen).
     if (qEnvironmentVariableIsSet("BREEZE_NG_SETTINGS_SHOTS")) {
         QTimer::singleShot(1200, this, [this] {
             static const char *const names[] = {"aspetto", "vetro", "luci", "controlli", "viste", "finestre", "avvio", "desktop", "informazioni"};
@@ -1969,7 +2040,13 @@ StyleConfig::StyleConfig(QWidget *parent)
                 auto *area = qobject_cast<QScrollArea *>(m_pages->widget(i));
                 // (tall enough for the whole page: first by the page's height for its width, then by what the scroll
                 // bar says is still out of sight, until nothing is)
-                for (int pass = 0; pass < 5 && area && area->widget(); ++pass) {
+                const bool scrolledShot = qEnvironmentVariableIntValue("BREEZE_NG_SETTINGS_SHOTS_SCROLL") != 0;
+                if (scrolledShot && area) {
+                    window()->resize(1040, 700);
+                    QCoreApplication::processEvents();
+                    area->verticalScrollBar()->setValue(area->verticalScrollBar()->maximum() / 2);
+                }
+                for (int pass = 0; pass < 5 && area && area->widget() && !scrolledShot; ++pass) {
                     QCoreApplication::processEvents();
                     const int missing = pass == 0 ? area->widget()->heightForWidth(area->viewport()->width()) - area->viewport()->height() : area->verticalScrollBar()->maximum();
                     if (pass > 0 && missing <= 0) {
