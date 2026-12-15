@@ -2020,6 +2020,195 @@ public:
 };
 }
 
+// What a view inside a ScrollView shows fades out at the top and at the bottom when there is more that way, as the
+// scrolling sections of Breeze NG's settings do (NgScrollFade, widgets): a row cut by the edge of the view said
+// nothing of there being more, and stood hard against the buttons under the view (the system tray's settings,
+// 2026-12-15). On glass there is nothing to paint over the rows, the desktop is behind them: the view's own picture
+// is made see-through there, by a mask (the view becomes a layer, with MultiEffect as its effect; QtQuick.Effects,
+// Qt 6.5). Only while the view has more than it shows. A header or a footer that stays in place over the rows
+// (ListView's OverlayHeader) is left whole: the fade begins under it.
+// BREEZE_NG_NO_SCROLL_FADE turns it off.
+class ScrollFade : public QObject
+{
+    Q_OBJECT
+public:
+    static void on(QQuickItem *view)
+    {
+        if (!view || view->property("_breeze_ng_fade").isValid() || qEnvironmentVariableIsSet("BREEZE_NG_NO_SCROLL_FADE")) {
+            return;
+        }
+        view->setProperty("_breeze_ng_fade", true);
+        // (a view that is a layer already, or has an effect: the application's own business)
+        if (QQmlProperty(view, QStringLiteral("layer.enabled")).read().toBool() || QQmlProperty(view, QStringLiteral("layer.effect")).read().value<QQmlComponent *>()) {
+            return;
+        }
+        QQmlEngine *engine = qmlEngine(view);
+        if (!engine) {
+            return;
+        }
+        new ScrollFade(view, engine);
+    }
+
+public Q_SLOTS:
+    void lay()
+    {
+        const qreal height = m_view->height();
+        const qreal content = m_view->property("contentHeight").toReal();
+        const qreal origin = m_view->property("originY").toReal();
+        const qreal at = m_view->property("contentY").toReal() - origin;
+        const qreal topMargin = m_view->property("topMargin").toReal();
+        const qreal bottomMargin = m_view->property("bottomMargin").toReal();
+        const bool more = m_view->isVisible() && height > 3 * Band && content + topMargin + bottomMargin > height + 1;
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK") && !m_told) {
+            m_told = true;
+            qWarning("breeze-ng kirigami: scroll fade watches a %s %.0fx%.0f, content %.0f, visible %d", m_view->metaObject()->className(), m_view->width(), height, content, int(m_view->isVisible()));
+        }
+        if (more != m_on) {
+            m_on = more;
+            if (more && !m_effect) {
+                // (The effect is a Component written in QML, inside an object made here: a layer makes its effect in
+                // the context the component was declared in, and one made in C++ has none. Handed to the layer as
+                // it was, Qt crashed in QQmlComponent::beginCreate: System Settings, on the test PC, 2026-12-15.)
+                QQmlComponent holder(qmlEngine(m_view));
+                holder.setData(QByteArrayLiteral(R"(
+import QtQuick
+import QtQuick.Effects
+QtObject {
+property Component effect: Component {
+MultiEffect {
+    id: fx
+    property bool ngScrollFade: true
+    property real ngTop: 0
+    property real ngBottom: 0
+    property real ngTopFrom: 0
+    property real ngBottomFrom: 0
+    readonly property real ngBand: 28
+    maskEnabled: true
+    maskThresholdMin: 0.0
+    maskSpreadAtMin: 1.0
+    maskSource: mask
+    Item {
+        id: mask
+        width: fx.width
+        height: fx.height
+        visible: false
+        layer.enabled: true
+        Rectangle { width: mask.width; height: fx.ngTopFrom; color: "black" }
+        Rectangle {
+            y: fx.ngTopFrom; width: mask.width; height: fx.ngBand
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 1 - fx.ngTop) }
+                GradientStop { position: 1; color: "black" }
+            }
+        }
+        Rectangle { y: fx.ngTopFrom + fx.ngBand; width: mask.width; height: Math.max(0, mask.height - fx.ngTopFrom - fx.ngBottomFrom - 2 * fx.ngBand); color: "black" }
+        Rectangle {
+            y: mask.height - fx.ngBottomFrom - fx.ngBand; width: mask.width; height: fx.ngBand
+            gradient: Gradient {
+                GradientStop { position: 0; color: "black" }
+                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 1 - fx.ngBottom) }
+            }
+        }
+        Rectangle { y: mask.height - fx.ngBottomFrom; width: mask.width; height: fx.ngBottomFrom; color: "black" }
+    }
+}
+}
+}
+)"), QUrl(QStringLiteral("file:///breeze-ng/ScrollFade.qml"))); // (a local address: with one of another kind the component stays "loading")
+                QObject *made = holder.isError() ? nullptr : holder.create(qmlContext(m_view));
+                if (made) {
+                    made->setParent(this);
+                    m_effect = qobject_cast<QQmlComponent *>(made->property("effect").value<QObject *>());
+                }
+                if (!m_effect) {
+                    qWarning("breeze-ng kirigami: the scroll fade's effect was not made (%s)", made ? "no component in it" : qPrintable(QStringLiteral("status %1: %2").arg(int(holder.status())).arg(holder.errorString())));
+                    m_broken = true;
+                }
+            }
+            if (m_broken) {
+                return;
+            }
+            QQmlProperty(m_view, QStringLiteral("layer.effect")).write(QVariant::fromValue(more ? m_effect : nullptr));
+            QQmlProperty(m_view, QStringLiteral("layer.enabled")).write(more);
+            m_shown = nullptr;
+        }
+        if (!more) {
+            return;
+        }
+        if (!m_shown) {
+            // (the effect's item is made by the layer, beside the view: the one over the view's own place)
+            QQuickItem *beside = m_view->parentItem();
+            const auto items = beside ? beside->childItems() : QList<QQuickItem *>();
+            for (QQuickItem *item : items) {
+                if (item->property("ngScrollFade").toBool() && qFuzzyCompare(item->width(), m_view->width()) && qFuzzyCompare(item->height(), m_view->height())
+                    && qFuzzyCompare(item->x() + 1, m_view->x() + 1) && qFuzzyCompare(item->y() + 1, m_view->y() + 1)) {
+                    m_shown = item;
+                }
+            }
+            if (!m_shown) {
+                // (not made yet: a few more looks, not for ever)
+                if (++m_looks <= 12) {
+                    QTimer::singleShot(m_looks < 4 ? 0 : 50, this, &ScrollFade::lay);
+                } else if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
+                    QByteArray beside;
+                    for (QQuickItem *item : items) {
+                        beside += item->metaObject()->className() + QByteArray(" ") + QByteArray::number(item->width()) + "x" + QByteArray::number(item->height()) + ", ";
+                    }
+                    qWarning("breeze-ng kirigami: scroll fade of a %s %.0fx%.0f: its effect was not found beside it (%s)", m_view->metaObject()->className(), m_view->width(), m_view->height(), beside.constData());
+                }
+                return;
+            }
+            m_looks = 0;
+        }
+        // (a header or footer that stays over the rows: ListView.OverlayHeader is 1)
+        qreal topFrom = 0, bottomFrom = 0;
+        if (m_view->property("headerPositioning").toInt() == 1) {
+            if (auto header = m_view->property("headerItem").value<QQuickItem *>()) {
+                topFrom = header->height();
+            }
+        }
+        if (m_view->property("footerPositioning").toInt() == 1) {
+            if (auto footer = m_view->property("footerItem").value<QQuickItem *>()) {
+                bottomFrom = footer->height();
+            }
+        }
+        const qreal above = at + topMargin;
+        const qreal below = content + bottomMargin - at - height;
+        m_shown->setProperty("ngTopFrom", topFrom);
+        m_shown->setProperty("ngBottomFrom", bottomFrom);
+        m_shown->setProperty("ngTop", qBound(0.0, above / Band, 1.0));
+        m_shown->setProperty("ngBottom", qBound(0.0, below / Band, 1.0));
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
+            qWarning("breeze-ng kirigami: scroll fade of a %s %.0fx%.0f, content %.0f, above %.0f below %.0f, header %.0f footer %.0f",
+                     m_view->metaObject()->className(), m_view->width(), height, content, above, below, topFrom, bottomFrom);
+        }
+    }
+
+private:
+    static constexpr qreal Band = 28;
+    ScrollFade(QQuickItem *view, QQmlEngine *)
+        : QObject(view)
+        , m_view(view)
+    {
+        connect(view, SIGNAL(contentYChanged()), this, SLOT(lay()));
+        connect(view, SIGNAL(contentHeightChanged()), this, SLOT(lay()));
+        connect(view, &QQuickItem::heightChanged, this, &ScrollFade::lay);
+        connect(view, &QQuickItem::widthChanged, this, [this] {
+            m_shown = nullptr;
+            lay();
+        });
+        connect(view, &QQuickItem::visibleChanged, this, &ScrollFade::lay);
+        QTimer::singleShot(0, this, &ScrollFade::lay);
+    }
+    QQuickItem *m_view;
+    QQmlComponent *m_effect = nullptr;
+    QPointer<QQuickItem> m_shown;
+    bool m_on = false;
+    bool m_broken = false;
+    int m_looks = 0;
+    bool m_told = false;
+};
+
 // A slider of Plasma's own (org.kde.plasma.components): its filled part reaches the knob's far side.
 //
 // The widget style's slider is a pill that the accent fills from its start up to and round the knob, a white disc
@@ -2651,6 +2840,50 @@ private:
                 }
             }
             debugGrab(owner);
+            // (the view this item is in, when it is one inside a ScrollView: see ScrollFade)
+            if (look.aurora) {
+                // (looked for now and once more a moment later: an item is asked about when it is made, often before
+                // it is put into its view; the rows of a settings page's list were never found in one)
+                const QPointer<QObject> asked(owner);
+                auto seek = [asked] {
+                    int depth = 0;
+                    for (QQuickItem *up = qobject_cast<QQuickItem *>(asked.data()); up && depth < 8; up = up->parentItem(), ++depth) {
+                        if (up->inherits("QQuickFlickable")) {
+                            QQuickItem *around = up->parentItem();
+                            if (around && (around->inherits("QQuickScrollView") || (around->parentItem() && around->parentItem()->inherits("QQuickScrollView")))) {
+                                ScrollFade::on(up);
+                            } else if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK") && !up->property("_breeze_ng_fade_told").toBool()) {
+                                up->setProperty("_breeze_ng_fade_told", true);
+                                QByteArray chain;
+                                for (QQuickItem *a = up; a && chain.size() < 300; a = a->parentItem()) {
+                                    chain += a->metaObject()->className();
+                                    chain += " < ";
+                                }
+                                qWarning("breeze-ng kirigami: no scroll fade for %s", chain.constData());
+                            }
+                            break;
+                        }
+                    }
+                };
+                seek();
+                if (owner && !owner->property("_breeze_ng_fade_sought").toBool()) {
+                    owner->setProperty("_breeze_ng_fade_sought", true);
+                    QTimer::singleShot(0, owner, seek);
+                }
+                // A header that stays in place over the rows of a list (Kirigami.InlineViewHeader with ListView's
+                // OverlayHeader: "Entries" in the system tray's settings): its background is the view's colour, which
+                // here is glass, and the rows went by under its words, one writing over the other (2026-12-15). It
+                // is given the window's own colour, nearly whole: the rows under it are gone, the glass is not.
+                if (auto ground = qobject_cast<QQuickItem *>(owner.data()); ground && ground->parentItem()
+                    && QByteArray(ground->parentItem()->metaObject()->className()).startsWith("InlineViewHeader")) {
+                    QColor dense = QGuiApplication::palette().color(QPalette::Active, QPalette::Window);
+                    dense.setAlphaF(0.93);
+                    guard->setCustomBackgroundColor(dense);
+                    guard->setCustomAlternateBackgroundColor(dense);
+                    guard->setProperty("_breeze_ng_glass", 7);
+                    return;
+                }
+            }
             sideRowAir(owner, m_notifier);
             // (before checkedIcon: a button that is on has its own text colour. The titles take AccentText with
             // the text's tint off too)
