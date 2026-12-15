@@ -700,9 +700,40 @@ if [ "$DEPS" = 1 ]; then
             poppler-utils qt6-qtmultimedia-devel qt6-qtsvg-devel kf6-frameworkintegration-devel ImageMagick || { warn "some build tools were not installed"; DEPS_MISSING=1; }
         # ffmpeg is only a runtime helper, and ffmpeg-free conflicts with the RPM Fusion ffmpeg many people have
         command -v ffmpeg >/dev/null || safe_pkgs dnf install ffmpeg-free || echo "ffmpeg not installed: video thumbnails in the preview may be missing"
-        safe_pkgs dnf builddep dolphin breeze || safe_pkgs dnf builddep dolphin plasma-breeze || { warn "the build dependencies of Dolphin and Breeze were not installed"; DEPS_MISSING=1; }
+        # "dnf builddep" reads the source packages of the distribution: where their repositories are missing or cannot
+        # be reached (a Fedora remix: Ultramarine 45, dialog-ng#3) it installs nothing. The same set is then asked
+        # for by what the CMakeLists look for, as cmake() capabilities, which need the binary repositories only
+        if safe_pkgs dnf builddep dolphin breeze || safe_pkgs dnf builddep dolphin plasma-breeze; then
+            :
+        elif [ "$PKGS_WHY" != declined ] && safe_pkgs dnf install 'cmake(Qt6Core)' 'cmake(Qt6Concurrent)' 'cmake(Qt6Widgets)' 'cmake(Qt6Gui)' 'cmake(Qt6DBus)' \
+            'cmake(Qt6GuiPrivate)' 'cmake(Qt6Multimedia)' 'cmake(Qt6MultimediaWidgets)' 'cmake(Qt6Quick)' 'cmake(Qt6Svg)' 'cmake(Qt6Qml)' \
+            'cmake(KF6KCMUtils)' 'cmake(KF6NewStuff)' 'cmake(KF6CoreAddons)' 'cmake(KF6I18n)' 'cmake(KF6DBusAddons)' 'cmake(KF6Bookmarks)' \
+            'cmake(KF6Config)' 'cmake(KF6KIO)' 'cmake(KF6Parts)' 'cmake(KF6Solid)' 'cmake(KF6IconThemes)' 'cmake(KF6Completion)' \
+            'cmake(KF6TextWidgets)' 'cmake(KF6Notifications)' 'cmake(KF6Crash)' 'cmake(KF6WindowSystem)' 'cmake(KF6WidgetsAddons)' \
+            'cmake(KF6Codecs)' 'cmake(KF6GuiAddons)' 'cmake(KF6ColorScheme)' 'cmake(KF6FileMetaData)' 'cmake(KF6Baloo)' 'cmake(KF6BalooWidgets)' \
+            'cmake(KF6FrameworkIntegration)' 'cmake(KDecoration3)' 'cmake(KF6XmlGui)' 'cmake(KF6DocTools)' 'cmake(Phonon4Qt6)'; then
+            :
+        else
+            warn "the build dependencies of Dolphin and Breeze were not installed"
+            DEPS_MISSING=1
+        fi
         want breeze && { safe_pkgs dnf install kf6-kirigami-devel || warn "Kirigami's development files were not installed: Aurora for Qt Quick applications will be left out"; }
-        want dialog && { safe_pkgs dnf builddep kf6-kio || warn "dialog: could not install the build dependencies of KIO"; }
+        # (the same way out for KIO, the library of Dialog NG: without it the build stopped at the first package CMake
+        # did not find, KF6Crash)
+        if want dialog; then
+            if safe_pkgs dnf builddep kf6-kio; then
+                :
+            elif [ "$PKGS_WHY" != declined ] && safe_pkgs dnf install 'cmake(Qt6Network)' 'cmake(Qt6Xml)' 'cmake(Qt6Test)' 'cmake(Qt6Core5Compat)' 'cmake(Qt6UiPlugin)' \
+                'cmake(Qt6Qml)' 'cmake(KF6Archive)' 'cmake(KF6Auth)' 'cmake(KF6Bookmarks)' 'cmake(KF6ColorScheme)' 'cmake(KF6Completion)' 'cmake(KF6Config)' \
+                'cmake(KF6ConfigWidgets)' 'cmake(KF6CoreAddons)' 'cmake(KF6Crash)' 'cmake(KF6DBusAddons)' 'cmake(KF6DocTools)' 'cmake(KF6GuiAddons)' \
+                'cmake(KF6I18n)' 'cmake(KF6IconThemes)' 'cmake(KF6ItemViews)' 'cmake(KF6JobWidgets)' 'cmake(KF6KDED)' 'cmake(KF6Notifications)' \
+                'cmake(KF6Service)' 'cmake(KF6Solid)' 'cmake(KF6Wallet)' 'cmake(KF6WidgetsAddons)' 'cmake(KF6WindowSystem)' 'cmake(KF6XmlGui)' \
+                'pkgconfig(mount)' libacl-devel; then
+                :
+            else
+                warn "dialog: could not install the build dependencies of KIO"
+            fi
+        fi
         want recent && { safe_pkgs dnf install kf6-kio-devel kf6-kstatusnotifieritem-devel || warn "recent: KIO's or KStatusNotifierItem's development files were not installed"; }
         want launch && { safe_pkgs dnf install plasma-wayland-protocols-devel qt6-qtwayland-devel layer-shell-qt-devel wayland-devel kf6-kwindowsystem-devel || warn "launch screen: its development files were not installed (Wayland protocols, Qt Wayland, Layer Shell Qt)"; }
         if want effects; then
