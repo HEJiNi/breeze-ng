@@ -10,6 +10,7 @@
 #include "breeze.h"
 #include "breezesettings.h"
 
+#include <QElapsedTimer>
 #include <KDecoration3/DecoratedWindow>
 #include <KDecoration3/Decoration>
 #include <KDecoration3/DecorationSettings>
@@ -115,10 +116,18 @@ private:
     qreal m_ngAuroraLights = 1.0;
     int m_ngAuroraGrain = 30;
     bool m_ngAuroraDim = true;
-    //* Breeze NG Aurora with "dim windows in the background" off: the frame looks the same in front and behind
+    //* Breeze NG Aurora with "dim windows in the background" off: the frame looks the same in front and behind.
+    //* Also a window that asks for it with the dynamic property "ngShowActive": NG Launch's pre-screen, which never has
+    //* the focus (a window of the compositor's own) and stands for a window that will; dimmed, its title bar was a
+    //* different glass from its body.
+    /// Breeze NG: active as the title bar shows it, a moment after the window became so (see the constructor's note)
+    bool ngActive() const
+    {
+        return m_ngActive;
+    }
     bool ngSteady() const
     {
-        return m_ngAurora && !m_ngAuroraDim;
+        return (m_ngAurora && !m_ngAuroraDim) || property("ngShowActive").toBool();
     }
     QColor m_ngAuroraSecond;
     bool m_ngAuroraCornerLights = true; // the coloured lights in the corners (off: the sheet, the wash and the grain only)
@@ -138,7 +147,7 @@ private:
     // Breeze NG: the colour of the window's shadow: the accent, deep (the user's own colour if one was chosen)
     QColor ngShadowColor() const;
     bool ngShadowTucked() const;
-    void updateShadow();
+    Q_INVOKABLE void updateShadow(); // (asked by name by NG Launch, once its pre-screen is marked "ngShowActive")
     std::shared_ptr<KDecoration3::DecorationShadow> createShadowObject(const float strengthScale);
     void setScaledCornerRadius();
 
@@ -167,6 +176,11 @@ private:
 
     //*frame corner radius, scaled according to DPI
     qreal m_scaledCornerRadius = 3;
+    bool m_ngActive = true;
+    bool m_ngWasActive = false; // the window has had the focus at least once
+    QElapsedTimer m_ngBorn; // since the decoration was made
+    void ngFollowActive();
+    qreal m_ngLevel = 1.0; // 1: the look of the active window, 0: of one in the background, between: on its way
 };
 
 bool Decoration::hasBorders() const

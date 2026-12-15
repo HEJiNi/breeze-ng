@@ -52,9 +52,12 @@ def pieces(prefix, r, ox, oy, fill=None, edge=None, mask=False, pad=0):
     out = []
     # (pad: a transparent band round the visible shape, the corners and the edges thicker by it: the frame drawn inset
     # in its item, apart from its neighbours. The pieces' sizes are then not the content's margins: hints give those)
-    P = pad
-    xs, ys = [ox, ox + r + P, ox + r + P + W], [oy, oy + r + P, oy + r + P + W]
-    ws = [r + P, W, r + P]
+    # (pad can be two bands, (at the sides, above and below), where the frame is to stand further from its neighbours
+    # one way than the other)
+    PX, PY = pad if isinstance(pad, tuple) else (pad, pad)
+    P = PX or PY
+    xs, ys = [ox, ox + r + PX, ox + r + PX + W], [oy, oy + r + PY, oy + r + PY + W]
+    ws, hs = [r + PX, W, r + PX], [r + PY, W, r + PY]
     fills = fill if isinstance(fill, list) else ([fill] if fill else [])
     paints = [{'class': f[0], 'fill': 'currentColor', 'fill-opacity': str(f[1])} for f in fills]
     paint = {'fill': '#000000'} if mask else (paints[0] if paints else None)
@@ -62,14 +65,14 @@ def pieces(prefix, r, ox, oy, fill=None, edge=None, mask=False, pad=0):
     pin = {'fill': '#000000', 'fill-opacity': '0.001'}  # keeps the piece's bounds when nothing else is painted
     for i, name in enumerate(NAMES):
         cx, cy = i % 3, i // 3
-        bx, by, bw, bh = xs[cx], ys[cy], ws[cx], ws[cy]   # the piece's bounds, with the band
+        bx, by, bw, bh = xs[cx], ys[cy], ws[cx], hs[cy]   # the piece's bounds, with the band
         g = E.Element(f'{{{NS}}}g', {'id': prefix + name})
         E.SubElement(g, f'{{{NS}}}rect', {'x': str(bx), 'y': str(by), 'width': str(bw), 'height': str(bh), **(paint if (paint and mask and not P) else pin)})
         # what is painted: the piece less the band on its outer sides
-        x = bx + (P if cx == 0 else 0)
-        y = by + (P if cy == 0 else 0)
-        w = bw - (P if cx != 1 else 0)
-        h = bh - (P if cy != 1 else 0)
+        x = bx + (PX if cx == 0 else 0)
+        y = by + (PY if cy == 0 else 0)
+        w = bw - (PX if cx != 1 else 0)
+        h = bh - (PY if cy != 1 else 0)
         if cx != 1 and cy != 1:  # corner: a quarter disc around the inner corner of the piece
             px, py = (x + w if cx == 0 else x), (y + h if cy == 0 else y)   # centre of the arc
             ax, ay = (x if cx == 0 else x + w), (y if cy == 0 else y + h)   # outer corner
@@ -184,7 +187,7 @@ def redraw(rel, frames, drop=(), shadow=0):
                 horizontal = i < 2   # top and bottom: a bar as tall as the margin
                 E.SubElement(root, f'{{{NS}}}rect', {'id': prefix + h, 'x': str(ox + 40 * i), 'y': '1900', 'width': str(20 if horizontal else margin),
                                                      'height': str(margin if horizontal else 20), 'fill': '#000000', 'fill-opacity': '0.001'})
-        ox += 2 * (r + pad) + W + 10
+        ox += 2 * (r + (max(pad) if isinstance(pad, tuple) else pad)) + W + 10
     if shadow:
         shadows(root, shadow)
     os.makedirs(os.path.dirname(f'{DST}/{rel}'), exist_ok=True)
@@ -241,15 +244,22 @@ if AURORA:
 
 # buttons: raised ones (normal, pressed, with hover and focus drawn over them) and flat ones (toolbutton-*)
 if AURORA:
+    # (2026-12-15: the buttons of the widget style since its pills, Helper::renderNgButtonFrame: a pill of a veil a
+    # little denser than a field's, 13 % of white on a dark scheme, no edge; more of it under the pointer and when
+    # pressed. They were the keys of 2026-11-24 here still, a grey sheet with an edge and corners of 9 px, beside
+    # applications whose buttons are pills. A thin sheet of the background under the veil keeps a button apart
+    # from the frost on a light scheme, where white on white would not show.)
+    R_PILL = 15
+    PILL_KEY = [(BG, 0.15), (HLT, 0.13)]
     redraw('widgets/button', [
-        ('normal-', R_BUTTON, KEY, KEY_EDGE),
-        ('pressed-', R_BUTTON, [(BG, 0.70), (INK, 0.10)], KEY_EDGE),
-        ('hover-', R_BUTTON, (HLT, 0.12), None),
-        ('focus-', R_BUTTON, None, focus),
-        ('mask-normal-', R_BUTTON, None, None, True),
-        ('toolbutton-hover-', R_BUTTON, (INK, 0.06), None),
-        ('toolbutton-pressed-', R_BUTTON, KEY, KEY_EDGE),
-        ('toolbutton-focus-', R_BUTTON, None, focus),
+        ('normal-', R_PILL, PILL_KEY, None),
+        ('pressed-', R_PILL, [(BG, 0.15), (HLT, 0.21)], None),
+        ('hover-', R_PILL, (HLT, 0.05), None),
+        ('focus-', R_PILL, None, ('ColorScheme-ButtonHover', 1.0)),
+        ('mask-normal-', R_PILL, None, None, True),
+        ('toolbutton-hover-', R_PILL, (INK, 0.06), None),
+        ('toolbutton-pressed-', R_PILL, PILL_KEY, None),
+        ('toolbutton-focus-', R_PILL, None, ('ColorScheme-ButtonHover', 1.0)),
     ], drop=('shadow-',))
 else:
   redraw('widgets/button', [
@@ -279,18 +289,29 @@ redraw('widgets/menubaritem', [
 ])
 
 # fields (the launcher's search)
+# (Aurora: the pill field of the widget style, Helper::renderAuroraPillField: a veil of ink, a little more under the
+# pointer, a ring of the accent with the focus; round ends for a field 30 px high, which the launcher's search is)
+R_FIELD = 15 if AURORA else R_BUTTON
 redraw('widgets/lineedit', [
-    ('base-', R_BUTTON, (BG, 0.85) if AURORA else (INK, 0.06), (INK, 0.08) if AURORA else rim),
-    ('hover-', R_BUTTON, None, (INK, 0.24)),
-    ('focus-', R_BUTTON, None, focus),
-    ('focusframe-', R_BUTTON, None, focus),
+    ('base-', R_FIELD, (INK, 0.09) if AURORA else (INK, 0.06), None if AURORA else rim),
+    ('hover-', R_FIELD, (INK, 0.05) if AURORA else None, None if AURORA else (INK, 0.24)),
+    ('focus-', R_FIELD, None, (HL, 1.0) if AURORA else focus),
+    ('focusframe-', R_FIELD, None, (HL, 1.0) if AURORA else focus),
 ])
 
 # tabs (the launcher's Applications / Places)
 # (Aurora: the active tab is a key, as the segments of the widget style's page tabs, a little inside its tab: the system
 # tray's open applet is shown with it too, and filling the cell it reached into the icons beside)
 if AURORA:
-    redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, KEY, KEY_EDGE, False, 3, R_ITEM) for side in ('north', 'south', 'east', 'west')])
+    # (2026-12-15: a sheet of the accent, as what is chosen is in the widget style, and no longer a grey key: behind
+    # the system tray's open applet, and behind the active application in the task manager below, the grey read as
+    # a button and not as "this one")
+    # (0.34 at first: "più carina, ma poco visibile" on the panel's own blue. And further in along the panel than
+    # across it: behind the whole tray, with the popup of the hidden icons open, it reached the widget beside the
+    # tray, the updates' icon in his panel, and overlapped it.)
+    CHOSEN = ('ColorScheme-ButtonHover', 0.58)
+    redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, CHOSEN, None, False, (8, 3) if side in ('north', 'south') else (3, 8), R_ITEM)
+                              for side in ('north', 'south', 'east', 'west')])
 else:
     redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, (INK, 0.12), rim) for side in ('north', 'south', 'east', 'west')])
 
@@ -301,7 +322,7 @@ if AURORA:
     TASK_PAD, TASK_MARGIN = 4, 6
     redraw('widgets/tasks', [(f'{loc}{state}-', R_BUTTON, fill, edge, False, TASK_PAD, TASK_MARGIN)
                              for loc in ('', 'north-', 'east-', 'west-')
-                             for state, fill, edge in (('normal', (INK, 0.07), None), ('focus', KEY, KEY_EDGE),
+                             for state, fill, edge in (('normal', (INK, 0.07), None), ('focus', CHOSEN, None),
                                                       ('hover', (INK, 0.10), None), ('minimized', (INK, 0.04), None))])
 
 # the header and footer bands of the panel popups (the launcher's user and search row, its tabs and buttons): a
@@ -318,6 +339,121 @@ redraw('widgets/scrollbar', [
     ('background-vertical-', R_SCROLL, None, None),
     ('background-horizontal-', R_SCROLL, None, None),
 ])
+
+# Aurora: the controls of the widget style (2026-12-04, "Pillola piena"), for what Plasma draws itself: the switches,
+# sliders and progress bars of the panel's popups were still the default style's (a dark knob on a thin groove) beside
+# applications whose own are pills; asked for with a picture of the network popup, 2026-12-15.
+#   switch       a pill 24 px high, the veil of a field; the accent fills it from its start to the knob; the knob a
+#                white disc of 18 px inside the pill (a switch is a slider of two positions)
+#   slider       the same pill and knob
+#   progress     a pill 10 px high, veil and accent
+#   radio        18 px: a disc of the veil, of the accent with a white dot when chosen
+# These files are written whole, not the default's with some pieces replaced: nothing of the default's shapes is used.
+def blank(rel):
+    """A new picture for rel: only the colour scheme's stylesheet of the default one is kept."""
+    old = E.fromstring(gzip.open(f'{SRC}/{rel}.svgz').read())
+    root = E.Element(f'{{{NS}}}svg', {'width': '600', 'height': '200', 'viewBox': '0 0 600 200', 'version': '1.1'})
+    defs = E.SubElement(root, f'{{{NS}}}defs')
+    for node in old.iter():
+        if node.get('id') == 'current-color-scheme':
+            defs.append(node)
+            break
+    else:
+        raise SystemExit(f'{rel}: the default picture has no colour scheme stylesheet')
+    return root
+
+
+def write(rel, root):
+    os.makedirs(os.path.dirname(f'{DST}/{rel}'), exist_ok=True)
+    with gzip.open(f'{DST}/{rel}.svgz', 'wb') as out:
+        out.write(E.tostring(root, xml_declaration=True, encoding='utf-8'))
+
+
+def paint_of(colour, opacity=1.0):
+    if colour.startswith('#'):
+        return {'fill': colour, 'fill-opacity': str(opacity)}
+    return {'class': colour, 'fill': 'currentColor', 'fill-opacity': str(opacity)}
+
+
+def box(root, name, x, y, w, h):
+    """An element that is only its size: a hint, or the bounds of something drawn inside it."""
+    g = E.SubElement(root, f'{{{NS}}}g', {'id': name})
+    E.SubElement(g, f'{{{NS}}}rect', {'x': str(x), 'y': str(y), 'width': str(w), 'height': str(h), 'fill': '#000000', 'fill-opacity': '0.001'})
+    return g
+
+
+def disc(g, cx, cy, r, colour, opacity=1.0, ring=0):
+    """A disc, or a ring of that width just inside the radius."""
+    if ring:
+        E.SubElement(g, f'{{{NS}}}path', {'d': f'M {cx - r},{cy} a {r},{r} 0 1 0 {2 * r},0 a {r},{r} 0 1 0 {-2 * r},0 z '
+                                               f'M {cx - r + ring},{cy} a {r - ring},{r - ring} 0 1 1 {2 * (r - ring)},0 a {r - ring},{r - ring} 0 1 1 {-2 * (r - ring)},0 z',
+                                          'fill-rule': 'evenodd', **paint_of(colour, opacity)})
+    else:
+        E.SubElement(g, f'{{{NS}}}circle', {'cx': str(cx), 'cy': str(cy), 'r': str(r), **paint_of(colour, opacity)})
+
+
+def knobs(root, names, x, y, side=24, knob=18):
+    """The knob of a switch or a slider in its states: (at rest, hover, pressed, focus, shadow) element names."""
+    rest, over, down, focused, shade = names
+    for i, (name, parts) in enumerate((
+            (rest, [(knob / 2, '#ffffff', 1.0, 0)]),
+            (over, [(knob / 2, '#ffffff', 1.0, 0), (knob / 2 + 2, HL, 0.55, 2)]),
+            (down, [(knob / 2 - 1, '#ffffff', 1.0, 0)]),
+            (focused, [(knob / 2 + 3, HL, 0.9, 2)]),
+            (shade, [(knob / 2 + 1, '#000000', 0.22, 0)]))):
+        if not name:
+            continue
+        g = box(root, name, x + i * (side + 6), y, side, side)
+        for r, colour, opacity, ring in parts:
+            disc(g, x + i * (side + 6) + side / 2, y + side / 2 + (1 if name == shade else 0), r, colour, opacity, ring)
+
+
+if AURORA:
+    VEIL = (INK, 0.11)
+    PILL = 24
+    # (the accent as the widget style fills its pills with, Helper::auroraFill: the highlight's hue made light on a
+    # dark scheme. The scheme's own colour nearest to it is the one its buttons take under the pointer; the
+    # selection's background, ColorScheme-Highlight, is a deep blue on a dark scheme, and a switch that is on was
+    # hardly told from one that is off)
+    ACC = 'ColorScheme-ButtonHover'
+    root = blank('widgets/switch')
+    for g in pieces('inactive-', PILL // 2, 10, 10, VEIL, None) + pieces('active-', PILL // 2, 80, 10, (ACC, 1.0), None):
+        root.append(g)
+    box(root, 'hint-bar-size', 10, 50, 42, PILL)
+    box(root, 'hint-stretch-borders', 60, 50, 4, 4)
+    knobs(root, ('handle', 'handle-hover', 'handle-pressed', 'handle-focus', 'handle-shadow'), 10, 90)
+    write('widgets/switch', root)
+
+    root = blank('widgets/slider')
+    for g in pieces('groove-', PILL // 2, 10, 10, VEIL, None) + pieces('groove-highlight-', PILL // 2, 80, 10, (ACC, 1.0), None):
+        root.append(g)
+    box(root, 'hint-handle-size', 10, 50, PILL, PILL)
+    box(root, 'hint-tile-center', 60, 50, 4, 4)
+    knobs(root, ('horizontal-slider-handle', 'horizontal-slider-hover', None, 'horizontal-slider-focus', 'horizontal-slider-shadow'), 10, 90)
+    knobs(root, ('vertical-slider-handle', 'vertical-slider-hover', None, 'vertical-slider-focus', 'vertical-slider-shadow'), 10, 130)
+    write('widgets/slider', root)
+
+    root = blank('widgets/bar_meter_horizontal')
+    for g in pieces('bar-inactive-', 5, 10, 10, VEIL, None) + pieces('bar-active-', 5, 80, 10, (ACC, 1.0), None):
+        root.append(g)
+    box(root, 'hint-bar-size', 10, 50, 30, 10)
+    box(root, 'hint-tile-center', 60, 50, 4, 4)
+    write('widgets/bar_meter_horizontal', root)
+
+    root = blank('widgets/radiobutton')
+    SIDE = 18
+    box(root, 'hint-size', 10, 50, SIDE, SIDE)
+    for i, (name, parts) in enumerate((
+            ('normal', [(SIDE / 2, INK, 0.14, 0)]),
+            ('checked', [(SIDE / 2, ACC, 1.0, 0)]),
+            ('symbol', [(3.5, '#ffffff', 1.0, 0)]),
+            ('hover', [(SIDE / 2, INK, 0.08, 0)]),
+            ('focus', [(SIDE / 2 , ACC, 0.9, 2)]),
+            ('shadow', []))):
+        g = box(root, name, 10 + i * (SIDE + 6), 10, SIDE, SIDE)
+        for r, colour, opacity, ring in parts:
+            disc(g, 10 + i * (SIDE + 6) + SIDE / 2, 10 + SIDE / 2, r, colour, opacity, ring)
+    write('widgets/radiobutton', root)
 
 # separator lines (the launcher's, the panel popups'): the default draws them in the scheme's frame colour, black
 # lines on a dark glass. Breeze NG has no separator lines: a breath of ink, enough to tell two areas apart (Aurora: none,

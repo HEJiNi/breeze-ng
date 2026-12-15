@@ -332,7 +332,32 @@ bool Helper::windowActive(const QWidget *widget) const
         return true;
     }
     if (window->isActiveWindow()) {
+        if (!window->property("_breeze_ng_was_active").toBool()) {
+            const_cast<QWidget *>(window)->setProperty("_breeze_ng_was_active", true);
+        }
         return true;
+    }
+    // A window that has just opened counts as the active one until it is known not to be. It is told that it has the
+    // focus some time after its first pictures (a Qt Quick window: first frame at 0.52 s, active at 1.35 s, measured
+    // 2026-12-15), and until then its lights were the dimmed ones of a window in the background, under a title bar
+    // that had the full ones already. For two and a half seconds from its first paint; then it is painted again as
+    // what it is. (As AuroraBackdrop in the Kirigami plugin does for Qt Quick windows.)
+    if (!window->property("_breeze_ng_was_active").toBool() && window->isWindow()) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const qint64 first = window->property("_breeze_ng_first_paint").toLongLong();
+        if (first == 0) {
+            QWidget *shown = const_cast<QWidget *>(window);
+            shown->setProperty("_breeze_ng_first_paint", now);
+            QTimer::singleShot(2600, shown, [shown] {
+                if (!shown->isActiveWindow()) {
+                    shown->update();
+                }
+            });
+            return true;
+        }
+        if (now - first < 2500) {
+            return true;
+        }
     }
     // (the open popup's owner, through a chain of submenus)
     const QWidget *owner = QApplication::activePopupWidget();
@@ -438,14 +463,38 @@ void Helper::renderAuroraSideCard(QPainter *painter, const QRectF &rect, const Q
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setPen(Qt::NoPen);
-    painter->setBrush(auroraVeilColor(palette, false));
     const qreal radius = frameRadius(PenWidth::Frame);
     // (SidebarFlush: on the sides that lie on the window's edges the card runs past them, its corners out of sight,
     // as Dolphin NG's panels with PANELS_EDGE=flush)
     painter->setClipRect(rect, Qt::IntersectClip);
-    painter->drawRoundedRect(rect.adjusted((flush & Qt::LeftEdge) ? -radius : inset, (flush & Qt::TopEdge) ? -radius : inset, (flush & Qt::RightEdge) ? radius : -inset,
-                                           (flush & Qt::BottomEdge) ? radius : -inset),
-                             radius, radius);
+    const QRectF card = rect.adjusted((flush & Qt::LeftEdge) ? -radius : inset, (flush & Qt::TopEdge) ? -radius : inset, (flush & Qt::RightEdge) ? radius : -inset,
+                                      (flush & Qt::BottomEdge) ? radius : -inset);
+    // The sidebars' own opacity (AuroraSidebarOpacity; -1: the scheme's preset, 50 on a dark one and 40 on a light
+    // one), as Dolphin NG's panel has it (DolphinDockWidget::paintEvent): the window's glass under the card is
+    // thinned to it, or thickened with the window's colour, before the veil. Only Dolphin NG followed the setting:
+    // beside it the sidebar of System Settings was the window's glass, another tone and another opacity (2026-12-15).
+    // (Where the card is not painted on the window's own sheet, a Qt Quick window's, thinning takes nothing away:
+    // there the card can only be thicker than the window.)
+    if (_aurora) {
+        const bool dark = isDark(palette);
+        const int set = StyleConfigData::auroraSidebarOpacity();
+        const qreal wanted = (set < 0 ? (dark ? 50 : 40) : qBound(0, set, 100)) / 100.0;
+        const qreal window = qBound(10, auroraBodyOpacity(dark) - ((_auroraLight && dark) ? 22 : 0), 100) / 100.0;
+        if (wanted < window - 0.005) {
+            painter->save();
+            painter->setCompositionMode(QPainter::CompositionMode_DestinationOut);
+            painter->setBrush(QColor::fromRgbF(0, 0, 0, 1.0 - wanted / window));
+            painter->drawRoundedRect(card, radius, radius);
+            painter->restore();
+        } else if (wanted > window + 0.005) {
+            QColor thicker = palette.color(QPalette::Window);
+            thicker.setAlphaF((wanted - window) / (1.0 - window + 1e-6));
+            painter->setBrush(thicker);
+            painter->drawRoundedRect(card, radius, radius);
+        }
+    }
+    painter->setBrush(auroraVeilColor(palette, false));
+    painter->drawRoundedRect(card, radius, radius);
     painter->restore();
 }
 
@@ -1358,7 +1407,10 @@ void Helper::renderFocusRect(QPainter *painter, const QRectF &rect, const QBrush
         painter->drawRect(rect);
 
     } else {
-        painter->setClipRect(rect);
+        // (within the clip that is there already, not in place of it: the sliding selection of a list is drawn by
+        // every row, each clipped to its own rectangle; with that clip thrown away every row laid the whole pill,
+        // nine see-through layers in a list of nine rows, an opaque patch over the names it crossed, 2026-12-15)
+        painter->setClipRect(rect, Qt::IntersectClip);
 
         QRectF copy(strokedRect(rect));
 
