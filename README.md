@@ -20,7 +20,7 @@
 >
 > | Dark | Light |
 > |---|---|
-> | <img src="ng/screenshots/aurora-settings-dark.png" width="400" alt="Breeze NG in Aurora Glass, dark"> | <img src="ng/screenshots/aurora-settings-light.png" width="400" alt="Breeze NG in Aurora Glass, light"> |
+> | <img src="ng/screenshots/aurora-controls-dark.png" width="400" alt="The common controls in Breeze NG Aurora Glass, dark"> | <img src="ng/screenshots/aurora-controls-light.png" width="400" alt="The common controls in Breeze NG Aurora Glass, light"> |
 >
 > What it adds to Breeze:
 >
@@ -33,12 +33,18 @@
 > - **No separator lines**, menus as padded rounded panels that join the button they open from, tabs as one sheet with
 >   their panel, pill tabs in Aurora, a soft glow inside the field or button that has the focus.
 > - **Your accent colour everywhere**: one click in the settings tints selections, sliders and Aurora's lights.
-> - **A settings window of its own** (System Settings › Application Style › Breeze NG › Configure): transparency,
->   Aurora's glass and lights, animations, window dragging, shadows.
+> - **A settings window of its own** (System Settings › Application Style › Breeze NG › Configure), in pages: the
+>   look and the accent, the glass, Aurora's lights, the controls, sidebars and views, windows and their title bars,
+>   what shows while a program starts, and the desktop (the Plasma panel, KWin's effects).
+> - **Two effects of KWin's, in a repository of their own**, [KWin NG](https://github.com/Morzilla/kwin-ng): *NG Launch*,
+>   a pre-screen in the place of a starting program's window, and *NG Title Tone*, the title bar that continues the
+>   window. Their options are in the same settings window.
+>
+> <img src="ng/screenshots/settings-look.jpg" width="400" alt="Breeze NG's settings, the Look page (Italian labels): the four variants as tiles, Soft, Glass, Aurora and Aurora Airy, and the accent colour"> <img src="ng/screenshots/settings-glass.jpg" width="400" alt="Breeze NG's settings, the Glass page (Italian labels): a preview and the opacity sliders of windows, sidebar, menus and the Plasma panel">
 >
 > **Every look and setting in detail, with pictures: [NG.md](NG.md).**
 >
-> **Try it with the graphical installer:** [what it does and how to run it](NG.md#everything-at-once) (it sets up Breeze NG and, if you want, the rest of the NG desktop: Dolphin NG, the NeoLine icons, Dialog NG, Recent Files, all in your home folder).
+> **Try it with the graphical installer:** [what it does and how to run it](NG.md#everything-at-once) (it sets up Breeze NG and, if you want, the rest of the NG desktop: Dolphin NG, the NeoLine icons, Dialog NG, Recent Files, KWin NG, all in your home folder).
 >
 > <img src="ng/screenshots/installer-welcome.png" width="400" alt="The graphical installer: welcome page with a gallery"> <img src="ng/screenshots/installer-parts.png" width="400" alt="The graphical installer: the parts to install, as tiles">
 >

@@ -26,7 +26,7 @@ The same PPA has `breeze-ng`, `dolphin-ng`, `dialog-ng`, `neoline-icons`, `ng-re
 
 **Try it with the graphical installer: [what it does, step by step](#everything-at-once).** Pick the parts of the NG
 desktop (Breeze NG, [Dolphin NG](https://github.com/Morzilla/dolphin-ng), the NeoLine icons, Dialog NG, Recent
-Files), pick a look, and watch it build. Everything goes into your home folder, next to the stock applications, and nothing is replaced:
+Files, [KWin NG](https://github.com/Morzilla/kwin-ng)), pick a look, and watch it build. Everything goes into your home folder, next to the stock applications, and nothing is replaced:
 
 ```sh
 bash <(curl -fsSL https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/install-gui.sh)
@@ -47,28 +47,44 @@ and a menu opened from a button that joins it into one shape.
 
 Glass pushed further: no rims, soft lights in the accent colour behind each window, veils instead of outlines,
 pill tabs. It works with the dark and with the light colour scheme (on the light one the glass turns to frost:
-white veils, a pale sheet of the accent for what is selected). A page of its own in the settings sets how
-see-through the glass is, how much the surfaces on it stand out, the lights, the grain and the blur, and whether
-selections use a light sheet of the accent or the full accent with white text.
+white veils, a pale sheet of the accent for what is selected). Two pages of the settings are about it: *Glass* sets
+how see-through the glass is, how much the surfaces on it stand out and the blur, *Lights and colour* the lights, the
+grain, and whether selections use a light sheet of the accent or the full accent with white text. *Aurora Airy*, a
+lighter glass on the dark scheme, is a variant of its own beside Aurora, in the settings as among the global themes.
+
+A window has its look from the first frame: one just opened is painted with the lights of the active window until
+it is known whether it has the focus (they used to come up dimmed for a moment, under a title bar already lit), in
+widget applications and in Qt Quick ones.
 
 Qt Quick applications built with Kirigami (System Settings' modules, Info Centre, System Monitor, Discover) get the
 same glass through a small platform plugin that comes with Breeze NG ([how it works](ng/kirigami-platform/README.md)):
 their pages, cards and inline messages are sheets of the same glass, and System Monitor's gauges are drawn as the
-style's own rings.
+style's own rings. Their windows are glass from the first frame too, not a solid dark sheet that turns into glass
+a moment later.
+
+Sidebars are alike from one application to the other. Every sidebar drawn as a card follows the *Sidebar* opacity
+of the settings (`AuroraSidebarOpacity`), which only Dolphin NG read before: System Settings' sidebar is no longer
+the window's own glass beside Dolphin NG's panel. And the selected row of a Qt Quick sidebar inside a window of
+widgets (System Settings again) has the colour of the same row in Dolphin NG's sidebar; it came out darker and of
+another hue. The selection that slides from one row of a list to the next no longer covers the names it crosses on
+the way (it showed in the page list of Breeze NG's settings).
+
+<img src="ng/screenshots/aurora-sidebars.jpg" width="420" alt="System Settings (Italian labels) in Aurora Glass, dark: its sidebar as a card of glass with the selected row in a light sheet of the accent; behind it, the top of a Dolphin NG window">
 
 Plasma follows too. The panel is frosted glass with the same lights (how dense is a setting, and it floats by
 default), and its popups, the launcher, the network and volume lists, look like any other Aurora window.
 
-A few things are options of the look, all on the Aurora page of the settings:
+A few things are options of the look:
 
-- **Rings** (dials, gauges): plain, a gradient from the accent to the second light, a glow, or ticks.
-- **Titles**: the text colour, the accent, or a gradient of the two lights (page titles; also the secondary ones).
-- **The Plasma panel**: how dense its glass is, and whether it floats.
+- **Rings** (dials, gauges): plain, a gradient from the accent to the second light, a glow, or ticks (*Lights and
+  colour*).
+- **Titles**: the text colour, the accent, or a gradient of the two lights (page titles; also the secondary ones;
+  *Lights and colour*).
+- **The Plasma panel**: how dense its glass is (*Glass* and *Desktop*), and whether it floats (*Desktop*).
 
 | Dark | Light |
 |---|---|
 | <img src="ng/screenshots/aurora-controls-dark.png" width="420" alt="The common controls in Aurora Glass, dark"> | <img src="ng/screenshots/aurora-controls-light.png" width="420" alt="The common controls in Aurora Glass, light"> |
-| <img src="ng/screenshots/aurora-settings-dark.png" width="420" alt="Breeze NG's settings in Aurora Glass, dark"> | <img src="ng/screenshots/aurora-settings-light.png" width="420" alt="Breeze NG's settings in Aurora Glass, light"> |
 | <img src="ng/screenshots/aurora-qtquick-dark.png" width="420" alt="System Monitor (Qt Quick, Kirigami) in Aurora Glass, dark, with ring gauges"> | <img src="ng/screenshots/aurora-qtquick-light.png" width="420" alt="System Monitor (Qt Quick, Kirigami) in Aurora Glass, light, with ring gauges"> |
 | <img src="ng/screenshots/aurora-plasma-dark.png" width="420" alt="Plasma's floating panel and launcher in Aurora Glass, dark"> | <img src="ng/screenshots/aurora-plasma-light.png" width="420" alt="Plasma's floating panel and launcher in Aurora Glass, light"> |
 
@@ -103,7 +119,26 @@ Plasma style together. Each colour scheme has the same name as the themes that u
 - [NeoLine](https://github.com/Morzilla/neoline-icons) – the outline icon theme in the screenshots ([KDE Store](https://store.kde.org/p/2381562/))
 - [Aurora icons](https://github.com/Morzilla/neoline-icons#aurora-icons-new) – five new icon themes drawn for the Aurora look (Filo, Vetro, Gemma, Pieno, Velo), in the NeoLine repository and in the installer; not in the packages yet
 - [Dialog NG](https://github.com/Morzilla/dialog-ng) – the Open/Save window of every KDE app in Dolphin NG's look: drawn rows, a quick preview on hover, filters with their counts, the glass sidebar
+- [KWin NG](https://github.com/Morzilla/kwin-ng) – two effects of KWin's (Wayland): *NG Launch*, the pre-screen of a starting program in place of the icon that bounces by the pointer, and *NG Title Tone*, which lets Breeze NG's title bar continue the window; see [below](#kwin-ng-the-pre-screen-and-the-title-tone)
 - Breeze NG on the KDE Store: https://store.kde.org/p/2381557/
+
+### KWin NG: the pre-screen and the title tone
+
+NG Launch began in this repository as a program of the session with a script of KWin's ([what is left of it](ng/launch/README.md)).
+It is now an effect inside the compositor, and lives with NG Title Tone in a repository of its own,
+[kwin-ng](https://github.com/Morzilla/kwin-ng): refer to it for how they work and how they are built.
+
+- **NG Launch**: a moment after a program is started, a pre-screen opens where that program's window was last and as
+  large, with the title bar of a real window and the shapes of the kind of program it stands for. When the program's
+  window has something to show, the pre-screen dissolves into it. In the Aurora look its sheet is the glass of an
+  Aurora window.
+- **NG Title Tone**: Breeze NG's title bar takes the colour of the top of the program under it (the settings name
+  Slack, VS Code and Elisa as examples), so that the bar continues the window.
+
+What they do is set in Breeze NG's settings: the pages [*Program start* and *Windows*](#settings), and a switch for
+each on *Desktop*. The installer's part **KWin NG** builds them ([below](#the-graphical-installer)).
+
+<img src="ng/screenshots/launch-prescreen.jpg" width="640" alt="NG Launch's pre-screen of Discover in the Aurora look: a glass window with its title bar, an empty sidebar shape and a grid of empty cards, over a Dolphin NG window and the wallpaper">
 
 ## Parts
 
@@ -118,52 +153,80 @@ Plasma style together. Each colour scheme has the same name as the themes that u
   lists and fields) in the same tones, radii and rims as the widget style
 - [`ng/color-schemes/BreezeNG.colors`](ng/color-schemes/BreezeNG.colors) – the colour scheme both looks were designed on
 - [`ng/demo-controls.py`](ng/demo-controls.py) – a small window with the common controls, to see the style at a glance
+- [`ng/launch/`](ng/launch/) – the first NG Launch, kept as history: no longer installed (it is now in [kwin-ng](https://github.com/Morzilla/kwin-ng))
 
 The installers keep the sources in `~/.local/src/breeze-ng`, so the commands below use that path.
 
 ## Settings
 
 System Settings › Appearance › Application Style › Breeze NG › Configure (or `~/.local/src/breeze-ng/ng/breeze-ng settings`) opens the
-settings of the style, in pages:
+settings of the style: a list of pages on the left, and on each page titled sections with a line under every option
+that says what it does. Choices among looks are tiles with a small picture, and each page scrolls on its own. The
+window was rebuilt in December 2026; every option of the old one is still there, on the same keys.
 
-- **Look** – Soft, Glass or Aurora, and the accent colour; choosing a look also applies the Breeze NG window decoration and the BreezeNG colour
-  scheme (each can be left out).
-- **Transparency** – how see-through windows (Glass) and menus are, with a live preview; and the **text shadow**: on
-  glass, text (and the icons beside it) can get a soft shadow of the opposite tone, as on macOS, so that it stays
-  readable over a white or black window behind. *When the contrast may be low* (the default) puts it where the glass
-  is see-through enough for that to happen (an application cannot see what is behind its window: the worst case is
-  reckoned from the glass's colour and opacity); *Always* and *Never* do what they say. Qt Quick applications in
-  Aurora (System Settings, Discover…) get it too, from the Kirigami plugin. Without the compositor's blur,
-  glass windows are painted solid instead.
-- **Aurora** – the glass, the surfaces on it, the lights, the grain, the blur, and the colour of selections.
-- **Controls and animations** – animation speed, keyboard shortcut underlines, scroll bar arrows, centred tabs, the
-  glow inside the focused field or button (off: a thin outline), menus joining the button they open from.
-- **Windows** – where windows can be dragged from, the shadow of menus and tooltips, frames and tree lines.
-- **KWin effects** – whether Better Blur DX, the external effect the screenshots rely on for the blur, is installed
-  and on; and whether KDE Rounded Corners is: that one is better off, it breaks the windows' outline at the corners
-  (Breeze NG rounds the windows itself).
+- **Look** – the variant, as four tiles: Soft, Glass, Aurora and Aurora Airy; the accent colour (tried at once on the
+  desktop, kept with Apply); in Aurora the second colour and which side the accent's light is on. Choosing a variant
+  also applies the Breeze NG window decoration and the BreezeNG colour scheme (each can be left out).
+- **Glass** – how see-through each surface is, with a live preview: one row for the windows of Glass and Aurora
+  (each variant keeps its own value), the sidebar, menus and tooltips, the Plasma panel; the blur and how much of
+  the window decoration is blurred behind (bar and borders, the whole window, none); the veils under the surfaces
+  and the controls on Aurora's glass; and the **text shadow**: on glass, text (and the icons beside it) can get a
+  soft shadow of the opposite tone, as on macOS, so that it stays readable over a white or black window behind.
+  *If the contrast is low* (the default) puts it where the glass is see-through enough for that to happen (an
+  application cannot see what is behind its window: the worst case is reckoned from the glass's colour and
+  opacity); *Always* and *Never* do what they say. Qt Quick applications in Aurora (System Settings, Discover…) get
+  it too, from the Kirigami plugin. Without the compositor's blur, glass windows are painted solid instead.
+- **Lights and colour** – Aurora's lights (on or off, their strength, the grain, whether windows in the background
+  dim theirs) and how much the accent colours the rest: tinged text and surfaces, selections in the full accent or
+  as a light sheet of it, the accent in the menus, page titles, rings.
+- **Controls** – the glow inside the focused field or button (or a thin outline), menus joining the button they
+  open from, animations and their speed, keyboard shortcut underlines, scroll bar arrows, centred tabs.
+- **Sidebars and views** – how sidebars are drawn in every application, not only in Dolphin NG (compact or roomy,
+  as a card or against the window's edges, or as each application has them), frames around panels, branch lines in
+  trees.
+- **Windows** – the title bar (whether it continues the window, which needs NG Title Tone, or always has the theme's
+  colour; title alignment, button size), borders and shadows, and where windows can be dragged from. The window
+  decoration's options are on this page now: its settings module is no longer a second module of this window, where
+  it saved its own, older, values over this page's when both had changes. A button opens it for the per-window
+  exceptions and the shadow colour.
+- **Program start** – what shows while a program starts: NG Launch's pre-screen, Plasma's bouncing icon, or
+  nothing; for the pre-screen, the gleam that runs across it, after how long it shows, how it dissolves into the
+  real window, whether places are remembered and whether the window is waited for until it has drawn its content;
+  a list of programs that get no pre-screen, and a button that forgets the remembered places. The pre-screen needs
+  NG Launch, an effect of KWin's from [kwin-ng](https://github.com/Morzilla/kwin-ng).
+- **Desktop** – the Plasma panel (floating, how dense), and KWin's effects as cards: Better Blur DX, NG Launch,
+  NG Title Tone and KDE Rounded Corners, each with whether it is installed, a switch that acts at once, and links
+  to how to install it. Rounded Corners is better off: it breaks the windows' outline at the corners (Breeze NG
+  rounds the windows itself). At the bottom, *Breeze NG's defaults* and *Back to Breeze*.
+- **About**.
 
 **Apply** saves without closing the window (System Settings' own dialog has only OK, Cancel and Defaults: Breeze NG
 adds the button). **Defaults** brings back Breeze NG's values on every page; the look you chose stays.
 
-Everything is stored in `breezengrc`. The variant follows the decoration theme chosen in KWin (`Breeze NG Soft` or
-`Breeze NG Glass`), which is what the global themes and the Look page set; `[Common] Variant=Soft|Glass` is the
-fallback.
+Everything is stored in `breezengrc`. The variant follows the decoration theme chosen in KWin (`Breeze NG Soft`,
+`Breeze NG Glass`, `Breeze NG Aurora`, and `Breeze NG Aurora Light` for Aurora Airy), which is what the global
+themes and the Look page set. Under another window decoration, `[Common] Variant=Soft|Glass|Aurora` and, beside it,
+`[Common] AuroraAiry` are read instead: Aurora Airy used to be only the end of the theme's name, and could not be
+kept without Breeze NG's decoration. The new pages write a few keys more: `[Common] DecorationBlur`
+(`frame`, `full`, `off`) and `TitleTone`, and the group `[Launch]`, which NG Launch reads: `Feedback` (`prescreen`,
+`bounce`, `none`), `Shimmer`, `Delay` (milliseconds, 150 unless changed), `Dissolve` (`instant`, `quick`, `soft`),
+`RememberPlaces`, `WaitForContent`, `Exclude` (the programs without a pre-screen).
 
-<img src="ng/screenshots/settings-look.png" width="640" alt="Breeze NG settings: Look (Soft, Glass or Aurora, the accent colour, with the decoration and the colour scheme)">
+The pictures show the window in Aurora Glass on the dark scheme, with Italian labels (the window is in English or
+Italian, like the session).
 
-| Transparency | Aurora |
+| Look | Glass |
 |---|---|
-| <img src="ng/screenshots/settings-transparency.png" width="400" alt="Breeze NG settings: Transparency, with a live preview"> | <img src="ng/screenshots/settings-aurora.png" width="400" alt="Breeze NG settings: Aurora (the glass, the surfaces on it, the lights, the grain, the blur, the colour of selections)"> |
-| **Controls and animations** | **Windows** |
-| <img src="ng/screenshots/settings-controls.png" width="400" alt="Breeze NG settings: Controls and animations"> | <img src="ng/screenshots/settings-windows.png" width="400" alt="Breeze NG settings: Windows"> |
-| **KWin effects** | |
-| <img src="ng/screenshots/settings-effects.png" width="400" alt="Breeze NG settings: whether the two external KWin effects are installed and on"> | |
+| <img src="ng/screenshots/settings-look.jpg" width="400" alt="Breeze NG settings, Look: the variants Soft, Glass, Aurora and Aurora Airy as tiles with a small picture, the accent colour and the second colour as rows of swatches"> | <img src="ng/screenshots/settings-glass.jpg" width="400" alt="Breeze NG settings, Glass: a preview with a window and a menu over a gradient, and the opacity sliders of windows (70 %), sidebar (65 %), menus and tooltips (85 %) and the Plasma panel"> |
+| **Lights and colour** | **Windows** |
+| <img src="ng/screenshots/settings-lights.jpg" width="400" alt="Breeze NG settings, Lights and colour: a preview of Aurora's lights, a switch for the coloured lights in the corners, sliders for their strength and for the grain"> | <img src="ng/screenshots/settings-windows.jpg" width="400" alt="Breeze NG settings, Windows: two tiles for the title bar, one that continues the window and one always in the theme's colour, then title alignment, button size and two switches"> |
+| **Program start** | **Desktop** |
+| <img src="ng/screenshots/settings-program-start.jpg" width="400" alt="Breeze NG settings, Program start: three tiles, pre-screen, bouncing icon or nothing, and the pre-screen's options (gleam, a delay of 150 ms, how it dissolves, remembered places)"> | <img src="ng/screenshots/settings-desktop.jpg" width="400" alt="Breeze NG settings, Desktop: the Plasma panel (floating, density) and the cards of KWin's effects, here Better Blur DX, NG Launch and NG Title Tone, each marked as not installed, with its switch and two links"> |
 
 ## Everything at once
 
 [`ng/install-desktop.sh`](ng/install-desktop.sh) installs the whole desktop this style belongs to: [Dolphin NG](https://github.com/Morzilla/dolphin-ng),
-Breeze NG, the [NeoLine icons](https://github.com/Morzilla/neoline-icons), the [NG file dialog](https://github.com/Morzilla/dialog-ng) and [Recent Files](https://github.com/Morzilla/ng-recent), dependencies included. It asks what to
+Breeze NG, the [NeoLine icons](https://github.com/Morzilla/neoline-icons), the [NG file dialog](https://github.com/Morzilla/dialog-ng), [Recent Files](https://github.com/Morzilla/ng-recent) and [KWin NG](https://github.com/Morzilla/kwin-ng), dependencies included. It asks what to
 install and whether to switch the desktop to it; `--yes` runs it without questions, `--help` lists the options,
 `--licence` prints the notices (the installer is MIT; Breeze NG and Dolphin NG stay GPL).
 
@@ -202,6 +265,7 @@ asked. With nothing ticked there is no going on.
 | **NeoLine icons** | Icon themes: NeoLine in three variants, and the five Aurora themes (Filo, Vetro, Gemma, Pieno, Velo) ([repository](https://github.com/Morzilla/neoline-icons)) | `~/.local/share/icons` | yes |
 | **Dialog NG** | The Open/Save window of every KDE application ([repository](https://github.com/Morzilla/dialog-ng)); builds one KIO library | `~/.local/dialog-ng` | yes |
 | **Recent Files** | What happened to your files, and with which application, shown by Dolphin NG and Dialog NG ([repository](https://github.com/Morzilla/ng-recent)) | `~/.local/ng-recent` | yes |
+| **KWin NG** | Two effects of KWin's: NG Launch, a starting program shows the shape of its window at once, and NG Title Tone, title bars continue the window ([repository](https://github.com/Morzilla/kwin-ng)). Wayland sessions only: elsewhere the tile is off | `~/.local/kwin-ng`, and one file in `~/.config/plasma-workspace/env` | yes |
 | **In real time** | A system service that sees what changes anywhere in the home folder, also with every program closed ([repository](https://github.com/Morzilla/ng-fsevents)). It needs Recent Files | outside the home folder, as root: asks for the password a second time | no |
 | **Blur** | [Better Blur DX](https://github.com/xarblu/kwin-effects-better-blur-dx), the KWin effect the screenshots rely on. A third-party project | system-wide | no (recommended) |
 | **Transcription** | Speech to text, offline, for Dolphin NG's "Transcribe": [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a 550 MB speech model. Third-party projects | `~/.local/src`, `~/.local/share/ng-transcribe` | no |
@@ -226,9 +290,9 @@ every detail can be changed later from the settings. The desktop is switched to 
 box under the icons. The last page shows the progress, with the full log behind "Show details"; if a part fails the
 others go on, and a button opens a report already filled in with your versions and the end of the log.
 
-To remove it, press **Uninstall** on the wizard's first page: every installed part is ticked, untick what you want to keep. In the terminal, `--uninstall` removes everything and `--uninstall --only launch,recent` only those parts (`dolphin`, `breeze`, `icons`, `dialog`, `recent`, `launch`, `fsevents`, `transcribe`).
-It deletes what the parts put in your home folder (programs, themes, icons, the file dialog, Recent Files, sources
-and logs) and switches the desktop back to Breeze; your settings files stay. The real-time service is removed as
+To remove it, press **Uninstall** on the wizard's first page: every installed part is ticked, untick what you want to keep. In the terminal, `--uninstall` removes everything and `--uninstall --only kwin,recent` only those parts (`dolphin`, `breeze`, `icons`, `dialog`, `recent`, `kwin`, `fsevents`, `transcribe`; `launch`, the name of the part `kwin` until December 2026, is still understood).
+It deletes what the parts put in your home folder (programs, themes, icons, the file dialog, Recent Files, KWin NG's
+effects, sources and logs) and switches the desktop back to Breeze; your settings files stay. The real-time service is removed as
 root, with its journal. The two KWin effects are system files: it prints the command that removes them.
 
 Tested from a fresh install, as a normal user with sudo, in November 2026, with the parts it picked by default then
@@ -236,7 +300,18 @@ Tested from a fresh install, as a normal user with sudo, in November 2026, with 
 build, install, and open the wizard. Recent Files and the real-time service were added later and tried on Kubuntu
 26.04 (install, start, uninstall). On Debian and Ubuntu it switches on the source repositories (deb-src) to read
 the build dependencies of Breeze and KIO, and says so. They need KDE Frameworks 6.23 or newer, so older releases
-(Debian stable, Ubuntu LTS) cannot build them yet.
+(Debian stable, Ubuntu LTS) cannot build them yet. On Fedora, when `dnf builddep` fails (on a remix, Ultramarine
+45, it installed nothing: it reads the distribution's source packages), the same dependencies are asked for by
+what CMake looks for, as `cmake(…)` names, which need the ordinary repositories only.
+
+**KWin NG** (the part was called `launch`, "Launch screen", and installed the first NG Launch: a program of the
+session with a script and an effect of KWin's in JavaScript) fetches [kwin-ng](https://github.com/Morzilla/kwin-ng),
+builds NG Launch and NG Title Tone against the KWin that is installed, puts them into `~/.local/kwin-ng` and switches
+both on. KWin finds them, from the next login, through a small script, `~/.config/plasma-workspace/env/kwin-ng.sh`,
+which leaves them out when KWin is no longer the version they were built for: after an update of Plasma, run the
+installer again with `--only kwin`. Installing it takes the first NG Launch away. Tried on Fedora 45 with KWin
+6.8.4: `--only kwin` builds, installs and enables both; the session had not been restarted with them when this was
+written.
 
 For every user of the computer instead of only yourself, there is a third script. It builds as you and copies into
 the system with sudo: the style and Dolphin NG under `/opt/ng`, icons, colour scheme and global themes under
@@ -296,6 +371,8 @@ background keeps it (Gwenview's view has solid bands). Applications that bundle 
   as root.
 - **Sources** go into `~/.local/src`, and **everything is installed into `~/.local`**, next to the stock Breeze and
   Dolphin, which stay as they are. Nothing of your distribution is overwritten.
+- **KWin NG** adds one file for the session, `~/.config/plasma-workspace/env/kwin-ng.sh` (where KWin finds the two
+  effects), and switches them on in `kwinrc`. Uninstall removes both.
 - **Applying a look** (only if you choose it) changes the widget style, window decoration, colours and icons of your
   session; `~/.local/src/breeze-ng/ng/breeze-ng off` goes back to Breeze.
 - **The two optional KWin effects** (off unless you tick them) are an exception: they are built from their own
