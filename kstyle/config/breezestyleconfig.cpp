@@ -1708,6 +1708,23 @@ StyleConfig::StyleConfig(QWidget *parent)
     });
     // BREEZE_NG_SETTINGS_PAGE=0..8 opens on that page (screenshots, links from elsewhere)
     m_nav->setCurrentRow(qBound(0, qEnvironmentVariableIntValue("BREEZE_NG_SETTINGS_PAGE"), m_pages->count() - 1));
+    if (qEnvironmentVariableIsSet("BREEZE_NG_SETTINGS_GEOMETRY")) { // debugging: where the pieces of the window are
+        QTimer::singleShot(2500, this, [this] {
+            auto *area = qobject_cast<QScrollArea *>(m_pages->currentWidget());
+            qWarning("breeze-ng settings: window %dx%d, this %dx%d (parent %s %dx%d), nav %dx%d, pages %dx%d, area %dx%d viewport %dx%d content %dx%d", window()->width(), window()->height(),
+                     width(), height(), parentWidget() ? parentWidget()->metaObject()->className() : "-", parentWidget() ? parentWidget()->width() : 0, parentWidget() ? parentWidget()->height() : 0,
+                     m_nav->width(), m_nav->height(), m_pages->width(), m_pages->height(), area ? area->width() : 0, area ? area->height() : 0, area ? area->viewport()->width() : 0,
+                     area ? area->viewport()->height() : 0, area && area->widget() ? area->widget()->width() : 0, area && area->widget() ? area->widget()->height() : 0);
+            if (area) {
+                qWarning("breeze-ng settings: page %s at %d,%d max %dx%d min %dx%d hint %dx%d, pages contents %dx%d, pages class %s", area->metaObject()->className(), area->x(), area->y(), area->maximumWidth(),
+                         area->maximumHeight(), area->minimumWidth(), area->minimumHeight(), area->sizeHint().width(), area->sizeHint().height(), m_pages->contentsRect().width(),
+                         m_pages->contentsRect().height(), m_pages->metaObject()->className());
+            }
+            for (QWidget *up = parentWidget(); up; up = up->parentWidget()) {
+                qWarning("breeze-ng settings:   up %s %dx%d at %d,%d", up->metaObject()->className(), up->width(), up->height(), up->x(), up->y());
+            }
+        });
+    }
     // BREEZE_NG_SETTINGS_SWITCH=N: a moment after opening, go to page N, as a click would (to watch the selection move)
     if (qEnvironmentVariableIsSet("BREEZE_NG_SETTINGS_SWITCH")) {
         QTimer::singleShot(2500, this, [this] {
