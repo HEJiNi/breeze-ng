@@ -2504,6 +2504,21 @@ private:
                 for (QObject *object = owner; object; object = object->parent()) {
                     if (auto item = qobject_cast<QQuickItem *>(object)) {
                         QQuickWindow *itemWindow = item->window();
+                        // An application's window that has no native surface yet is asked for one with alpha, and is
+                        // glass before its first frame. Left to the check below it was found without alpha at this
+                        // point and set up only by the second try, half a second later: Discover showed three frames
+                        // of a plain dark window under a title bar that had the lights already (measured 2026-12-14:
+                        // frames from 0.67 s, glass at 0.76 s)
+                        if (itemWindow && !itemWindow->handle() && !itemWindow->format().hasAlpha() && itemWindow->inherits("QQuickApplicationWindow")
+                            && QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+                            QSurfaceFormat format = itemWindow->requestedFormat();
+                            format.setAlphaBufferSize(8);
+                            itemWindow->setFormat(format);
+                        }
+                        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK") && itemWindow && !itemWindow->property("_breeze_ng_blur").toBool()) {
+                            qWarning("breeze-ng kirigami: window of %s: %s, surface %d, alpha %d", item->metaObject()->className(), itemWindow->metaObject()->className(),
+                                     int(itemWindow->handle() != nullptr), int(itemWindow->format().hasAlpha()));
+                        }
                         if (itemWindow && !itemWindow->inherits("QQuickWidgetOffscreenWindow") && itemWindow->format().hasAlpha()) {
                             glassOwner = itemWindow;
                         }

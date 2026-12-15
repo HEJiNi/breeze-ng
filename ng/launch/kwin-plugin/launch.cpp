@@ -67,10 +67,10 @@ namespace
 // ms before a pre-screen shows: a program that is there sooner shows nothing (NG_LAUNCH_DELAY sets another, for trials)
 const int Delay = qEnvironmentVariableIsSet("NG_LAUNCH_DELAY") ? qEnvironmentVariableIntValue("NG_LAUNCH_DELAY") : 150;
 const int Longest = 15000; // ms a pre-screen is up at most, however the start goes
-const int OpaqueWait = 420; // ms a wholly opaque window is given to turn into the look's glass (see paintScreen)
-const int Settled = 150; // ms a held window's look has to stay the same before it is shown
+const int OpaqueWait = 300; // ms a wholly opaque window is given to turn into the look's glass (see paintScreen)
+const int Settled = 80; // ms a held window's look has to stay the same before it is shown (a program known to be opaque: not waited for)
 const int HoldLongest = 1500; // ms a program's window is held back at most, waiting for it to show something
-const int Dissolve = 260; // ms the pre-screen takes to dissolve into the program's window
+const int Dissolve = 180; // ms the pre-screen takes to dissolve into the program's window
 const int AfterOver = 2500; // ms a pre-screen stays after a start that was told over without a window
 
 bool chatty()
@@ -604,6 +604,16 @@ private:
         }
         window->setOpacity(0.0);
         fade(window, 0.0, 1.0, 140);
+        if (QFileInfo(QStringLiteral("/tmp/ng-launch-film")).isDir() && !m_film.running) {
+            // (a debugging aid: with that folder there, the top of this place on the screen is kept frame by frame
+            // for four seconds, as it is really shown, and written there at the end)
+            m_film.running = true;
+            m_film.frames.clear();
+            const RectF frame = window->frameGeometry();
+            m_film.area = RectF(frame.x() - 10, frame.y() - 10, frame.width() + 20, 190);
+            m_film.since.start();
+            effects->addRepaintFull();
+        }
         tell(QStringLiteral("%1: pre-screen at %2%3%4")
                  .arg(start->program, rectText(window->frameGeometry()), known.isValid() ? QString() : QStringLiteral(" (no place known)"), start->maximized ? QStringLiteral(" (filling the screen)") : QString()));
     }
@@ -667,7 +677,7 @@ private:
             // pointer holds it, and the resize went on from the wrong place (2026-12-14). It waits unseen instead,
             // while the pre-screen goes on being resized; let go, the window is given that place and size and shown.
             start->waiting = window;
-            hold(w, {});
+            hold(w, QString(), {});
             tell(QStringLiteral("%1: its window is there while the pre-screen is being resized: it waits unseen").arg(start->program));
             connect(screen, &Window::interactiveMoveResizeFinished, this, [this, token] {
                 for (Start &known : m_starts) {
@@ -778,7 +788,7 @@ private:
         // window was shown too soon, still in its first opaque look: that is what the holding is for.)
         const QPointer<Window> screenWindow(screen);
         const QString program = start->program;
-        hold(w, [this, w, screenWindow, finish, program](bool content, qint64 waited, int cover) {
+        hold(w, program, [this, w, screenWindow, finish, program](bool content, qint64 waited, int cover) {
             tell(QStringLiteral("%1: its window %2 after %3 ms (it hides %4/16 of the desktop): the pre-screen dissolves into it")
                      .arg(program, content ? QStringLiteral("has settled") : QStringLiteral("still shows nothing"))
                      .arg(waited)
@@ -816,10 +826,13 @@ private:
     // Held: not painted, though it is there, active and in its place. onReady is called once, when what the window
     // has drawn is no longer an empty sheet, or after HoldLongest however it looks (a window that really is one flat
     // colour). Without onReady it is only parked (a resize of the pre-screen is going on) until hold() or release().
-    void hold(EffectWindow *w, const std::function<void(bool, qint64, int)> &onReady)
+    void hold(EffectWindow *w, const QString &program, const std::function<void(bool, qint64, int)> &onReady)
     {
         Held held;
         held.onReady = onReady;
+        held.program = program;
+        // (what the program's window was the last time: see paintScreen)
+        held.opaque = !program.isEmpty() && m_places.value(QStringLiteral("Opaque/") + program).toBool();
         held.since.start();
         const bool known = m_held.contains(w);
         m_held.insert(w, held);
@@ -970,7 +983,7 @@ private:
 public:
     bool isActive() const override
     {
-        return !m_held.isEmpty() || !m_looking.isEmpty();
+        return !m_held.isEmpty() || !m_looking.isEmpty() || m_film.running;
     }
 
     void prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data) override
@@ -998,6 +1011,26 @@ public:
         if (!effects->paintScreen(renderTarget, viewport, mask, deviceRegion, screen)) {
             return false;
         }
+        if (m_film.running) {
+            const Rect device = viewport.mapToDeviceCoordinatesAligned(m_film.area);
+            const QSize whole = renderTarget.size();
+            if (device.width() > 0 && device.height() > 0 && device.x() >= 0 && device.y() >= 0 && device.x() + device.width() <= whole.width()
+                && device.y() + device.height() <= whole.height() && m_film.frames.size() < 400) {
+                QImage frame(device.width(), device.height(), QImage::Format_RGBA8888);
+                glReadPixels(device.x(), device.y(), device.width(), device.height(), GL_RGBA, GL_UNSIGNED_BYTE, frame.bits()); // (the screen is kept top row first)
+                m_film.frames.append({m_film.since.elapsed(), frame});
+            }
+            if (m_film.since.elapsed() > 4000) {
+                m_film.running = false;
+                int number = 0;
+                for (const auto &frame : std::as_const(m_film.frames)) {
+                    frame.second.save(QStringLiteral("/tmp/ng-launch-film/%1-%2ms.png").arg(++number, 4, 10, QLatin1Char('0')).arg(frame.first));
+                }
+                m_film.frames.clear();
+            } else {
+                effects->addRepaintFull();
+            }
+        }
         // The held windows that have drawn since they were last looked at (not more than every 40 ms each). A window
         // is ready when it has something to show and its look has stayed the same for a moment: a window often shows
         // one thing first and another right after (Discover with Breeze NG: a dark opaque sheet for a fifth of a
@@ -1022,7 +1055,22 @@ public:
             // A window that hides the desktop wholly is given that long to turn into glass; one that stays opaque
             // is a program that does not follow the look, and is shown as it is.)
             static const bool glassLook = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common")).readEntry("Variant", QString()) == QLatin1String("Aurora");
-            const bool mayTurnToGlass = glassLook && seen.cover >= 14 && now < OpaqueWait; // (14 of 16: a round corner or two let a little through)
+            // (A program whose window stayed opaque is remembered, and the next time its window is shown at its first
+            // look with something in it: waited for as the others, Konsole came up most of a second after its start,
+            // where it used to be there at once, 2026-12-15. Seen as glass one day, it is forgotten again.)
+            const bool opaqueNow = seen.cover >= 14; // (14 of 16: a round corner or two let a little through)
+            const bool mayTurnToGlass = glassLook && opaqueNow && !it->opaque && now < OpaqueWait;
+            if (seen.content && !mayTurnToGlass && !it->program.isEmpty() && glassLook && opaqueNow != m_places.value(QStringLiteral("Opaque/") + it->program).toBool()) {
+                if (opaqueNow) {
+                    m_places.setValue(QStringLiteral("Opaque/") + it->program, true);
+                } else {
+                    m_places.remove(QStringLiteral("Opaque/") + it->program);
+                }
+            }
+            if (seen.content && it->opaque && opaqueNow) {
+                withContent.append(it.key());
+                continue;
+            }
             if (!seen.content || mayTurnToGlass) {
                 it->sameSince = -1;
                 if (mayTurnToGlass) {
@@ -1143,7 +1191,16 @@ private:
         qint64 sameSince = -1;
         QElapsedTimer since;
         std::function<void(bool, qint64, int)> onReady;
+        QString program;
+        bool opaque = false; // the program's window was opaque the last time: not waited for to turn into glass
     };
+    struct Film {
+        bool running = false;
+        RectF area;
+        QElapsedTimer since;
+        QList<QPair<qint64, QImage>> frames;
+    };
+    Film m_film; // (a debugging aid: see show())
     QHash<EffectWindow *, QElapsedTimer> m_looking; // (a debugging aid: see look())
     QHash<EffectWindow *, Held> m_held; // programs' windows held back until they have something to show
     QSettings m_places;
