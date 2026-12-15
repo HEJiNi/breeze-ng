@@ -1241,11 +1241,11 @@ const EffectInfo ngEffects[] = {
     {"ng_launch", "NG Launch", "NG Launch",
      "The pre-screen while a program starts: see “Program start”.",
      "La pre-finestra mentre un programma si apre: vedi «Avvio dei programmi».",
-     "https://github.com/Morzilla/breeze-ng", true, true},
+     "https://github.com/Morzilla/kwin-ng", true, true},
     {"ng_titletone", "NG Title Tone", "NG Title Tone",
      "The title bar continues the window: it takes the colour of the top of the program. See “Windows”.",
      "La barra del titolo continua la finestra: prende il colore della parte alta del programma. Vedi «Finestre».",
-     "https://github.com/Morzilla/breeze-ng", true, true},
+     "https://github.com/Morzilla/kwin-ng", true, true},
     {"kwin4_effect_shapecorners", "KDE Rounded Corners", "Angoli arrotondati di KDE",
      "Not needed with Breeze NG, which rounds the windows itself: with this effect on, the outline of the windows breaks at the corners. Better off. Another project's.",
      "Con Breeze NG non serve, le finestre le arrotonda già lui: con questo effetto attivo il bordo delle finestre si interrompe negli angoli. Meglio spento. Di un altro progetto.",
@@ -2045,7 +2045,7 @@ QWidget *StyleConfig::pageGlass()
         watch(m_auroraBody);
         // Aurora: the sidebar's own glass (Dolphin NG and the file dialog)
         m_auroraSidebar = sliderIn(s, ngText("Sidebar", "Barra laterale"),
-                                   ngText("Dolphin NG and the Open/Save window, apart from the window's glass. Aurora.", "Dolphin NG e finestra Apri/Salva, a parte dal vetro della finestra. Aurora."), 0, 100,
+                                   ngText("The sidebars of every application, apart from the window's glass. Aurora.", "Le barre laterali di ogni applicazione, a parte dal vetro della finestra. Aurora."), 0, 100,
                                    &m_auroraSidebarValue);
         m_auroraOnly << rowOf(m_auroraSidebar);
         m_menuOpacity = sliderIn(s, ngText("Menus and tooltips", "Menu e suggerimenti"), ngText("Drop-down lists too.", "Anche gli elenchi a tendina."), 30, 100, &m_menuOpacityValue);
