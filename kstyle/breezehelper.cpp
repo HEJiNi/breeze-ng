@@ -438,14 +438,38 @@ void Helper::renderAuroraSideCard(QPainter *painter, const QRectF &rect, const Q
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setPen(Qt::NoPen);
-    painter->setBrush(auroraVeilColor(palette, false));
     const qreal radius = frameRadius(PenWidth::Frame);
     // (SidebarFlush: on the sides that lie on the window's edges the card runs past them, its corners out of sight,
     // as Dolphin NG's panels with PANELS_EDGE=flush)
     painter->setClipRect(rect, Qt::IntersectClip);
-    painter->drawRoundedRect(rect.adjusted((flush & Qt::LeftEdge) ? -radius : inset, (flush & Qt::TopEdge) ? -radius : inset, (flush & Qt::RightEdge) ? radius : -inset,
-                                           (flush & Qt::BottomEdge) ? radius : -inset),
-                             radius, radius);
+    const QRectF card = rect.adjusted((flush & Qt::LeftEdge) ? -radius : inset, (flush & Qt::TopEdge) ? -radius : inset, (flush & Qt::RightEdge) ? radius : -inset,
+                                      (flush & Qt::BottomEdge) ? radius : -inset);
+    // The sidebars' own opacity (AuroraSidebarOpacity; -1: the scheme's preset, 50 on a dark one and 40 on a light
+    // one), as Dolphin NG's panel has it (DolphinDockWidget::paintEvent): the window's glass under the card is
+    // thinned to it, or thickened with the window's colour, before the veil. Only Dolphin NG followed the setting:
+    // beside it the sidebar of System Settings was the window's glass, another tone and another opacity (2026-12-15).
+    // (Where the card is not painted on the window's own sheet, a Qt Quick window's, thinning takes nothing away:
+    // there the card can only be thicker than the window.)
+    if (_aurora) {
+        const bool dark = isDark(palette);
+        const int set = StyleConfigData::auroraSidebarOpacity();
+        const qreal wanted = (set < 0 ? (dark ? 50 : 40) : qBound(0, set, 100)) / 100.0;
+        const qreal window = qBound(10, auroraBodyOpacity(dark) - ((_auroraLight && dark) ? 22 : 0), 100) / 100.0;
+        if (wanted < window - 0.005) {
+            painter->save();
+            painter->setCompositionMode(QPainter::CompositionMode_DestinationOut);
+            painter->setBrush(QColor::fromRgbF(0, 0, 0, 1.0 - wanted / window));
+            painter->drawRoundedRect(card, radius, radius);
+            painter->restore();
+        } else if (wanted > window + 0.005) {
+            QColor thicker = palette.color(QPalette::Window);
+            thicker.setAlphaF((wanted - window) / (1.0 - window + 1e-6));
+            painter->setBrush(thicker);
+            painter->drawRoundedRect(card, radius, radius);
+        }
+    }
+    painter->setBrush(auroraVeilColor(palette, false));
+    painter->drawRoundedRect(card, radius, radius);
     painter->restore();
 }
 
