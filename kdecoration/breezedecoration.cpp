@@ -172,6 +172,9 @@ QColor Decoration::titleBarColor() const
         return KColorUtils::mix(window()->color(ColorGroup::Inactive, ColorRole::TitleBar),
                                 window()->color(ColorGroup::Active, ColorRole::TitleBar),
                                 m_opacity);
+    } else if (!ngSteady() && m_ngLevel > 0.0 && m_ngLevel < 1.0) {
+        // (Breeze NG: on its way from one look to the other, see the constructor's note)
+        return KColorUtils::mix(window()->color(ColorGroup::Inactive, ColorRole::TitleBar), window()->color(ColorGroup::Active, ColorRole::TitleBar), m_ngLevel);
     } else {
         return window()->color((ngActive() || ngSteady()) ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::TitleBar);
     }
@@ -184,6 +187,8 @@ QColor Decoration::fontColor() const
         return KColorUtils::mix(window()->color(ColorGroup::Inactive, ColorRole::Foreground),
                                 window()->color(ColorGroup::Active, ColorRole::Foreground),
                                 m_opacity);
+    } else if (!ngSteady() && m_ngLevel > 0.0 && m_ngLevel < 1.0) {
+        return KColorUtils::mix(window()->color(ColorGroup::Inactive, ColorRole::Foreground), window()->color(ColorGroup::Active, ColorRole::Foreground), m_ngLevel);
     } else {
         return window()->color((ngActive() || ngSteady()) ? ColorGroup::Active : ColorGroup::Inactive, ColorRole::Foreground);
     }
@@ -259,14 +264,29 @@ bool Decoration::init()
     // Breeze NG: the title bar takes the look of an active or a background window a moment after the window became
     // one. KWin draws the title bar, and knows at once; the program draws the body, and has to be told first: its
     // lights dimmed or came up about a tenth of a second after the title bar's, every time, and the two were seen
-    // to change apart (2026-12-15). The title bar waits for the body. (The shadow does not: it is not seen against it.)
+    // to change apart (2026-12-15). The title bar waits for the body, and then goes from one look to the other over
+    // an eighth of a second: the body's own moment is not always the same, and changing at a stroke 90 ms later the
+    // title bar still showed a little apart from it. (The shadow does not wait: it is not seen against the body.)
     m_ngActive = window()->isActive();
+    m_ngLevel = m_ngActive ? 1.0 : 0.0;
+    m_ngActiveFade = new QVariantAnimation(this);
+    m_ngActiveFade->setDuration(130);
+    m_ngActiveFade->setEasingCurve(QEasingCurve::InOutSine);
+    connect(m_ngActiveFade, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        m_ngLevel = value.toReal();
+        m_ngActive = m_ngLevel > 0.5;
+        update();
+    });
     connect(window(), &KDecoration3::DecoratedWindow::activeChanged, this, [this] {
-        QTimer::singleShot(90, this, [this] {
-            if (m_ngActive != window()->isActive()) {
-                m_ngActive = window()->isActive();
-                update();
+        QTimer::singleShot(60, this, [this] {
+            const qreal wanted = window()->isActive() ? 1.0 : 0.0;
+            if (m_ngActiveFade->state() == QAbstractAnimation::Running ? m_ngActiveFade->endValue().toReal() == wanted : m_ngLevel == wanted) {
+                return;
             }
+            m_ngActiveFade->stop();
+            m_ngActiveFade->setStartValue(m_ngLevel);
+            m_ngActiveFade->setEndValue(wanted);
+            m_ngActiveFade->start();
         });
     });
     connect(this, &KDecoration3::Decoration::bordersChanged, this, &Decoration::updateTitleBar);
@@ -889,7 +909,7 @@ void Decoration::ngPaintAuroraLights(QPainter *painter, const QRectF &rect, cons
     if (m_ngAuroraSecond.isValid()) { // the user's own second light, as in the widget style
         second = QColor::fromHslF(m_ngAuroraSecond.hslHueF() < 0 ? hue : m_ngAuroraSecond.hslHueF(), (m_ngAuroraSecond.hslSaturationF() < 0.15 ? m_ngAuroraSecond.hslSaturationF() : qBound(0.60, m_ngAuroraSecond.hslSaturationF() * 1.4, 0.95)), (titleBarColor().lightnessF() < 0.5) ? 0.64 : 0.78);
     }
-    const qreal strength = (titleBarColor().lightnessF() < 0.5 ? 1.0 : 0.95) * ((ngActive() || ngSteady()) ? 1.0 : 0.6) * m_ngAuroraLights;
+    const qreal strength = (titleBarColor().lightnessF() < 0.5 ? 1.0 : 0.95) * (ngSteady() ? 1.0 : 0.6 + 0.4 * m_ngLevel) * m_ngAuroraLights;
     const qreal radius = qBound(260.0, body.width() * 0.55, 620.0);
     // (computed pixel by pixel and dithered over the sheet that is under, as the widget style's: filled as gradients
     // the lights showed rings of different hues. See ng/auroralights.h)
