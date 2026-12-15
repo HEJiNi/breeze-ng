@@ -332,7 +332,32 @@ bool Helper::windowActive(const QWidget *widget) const
         return true;
     }
     if (window->isActiveWindow()) {
+        if (!window->property("_breeze_ng_was_active").toBool()) {
+            const_cast<QWidget *>(window)->setProperty("_breeze_ng_was_active", true);
+        }
         return true;
+    }
+    // A window that has just opened counts as the active one until it is known not to be. It is told that it has the
+    // focus some time after its first pictures (a Qt Quick window: first frame at 0.52 s, active at 1.35 s, measured
+    // 2026-12-15), and until then its lights were the dimmed ones of a window in the background, under a title bar
+    // that had the full ones already. For two and a half seconds from its first paint; then it is painted again as
+    // what it is. (As AuroraBackdrop in the Kirigami plugin does for Qt Quick windows.)
+    if (!window->property("_breeze_ng_was_active").toBool() && window->isWindow()) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const qint64 first = window->property("_breeze_ng_first_paint").toLongLong();
+        if (first == 0) {
+            QWidget *shown = const_cast<QWidget *>(window);
+            shown->setProperty("_breeze_ng_first_paint", now);
+            QTimer::singleShot(2600, shown, [shown] {
+                if (!shown->isActiveWindow()) {
+                    shown->update();
+                }
+            });
+            return true;
+        }
+        if (now - first < 2500) {
+            return true;
+        }
     }
     // (the open popup's owner, through a chain of submenus)
     const QWidget *owner = QApplication::activePopupWidget();
