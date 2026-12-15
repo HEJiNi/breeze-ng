@@ -15,6 +15,7 @@
 #include <KDecoration3/Decoration>
 #include <KDecoration3/DecorationSettings>
 
+#include <QImage>
 #include <QPalette>
 #include <QVariant>
 #include <QVariantAnimation>
@@ -131,6 +132,27 @@ private:
     }
     QColor m_ngAuroraSecond;
     bool m_ngAuroraCornerLights = true; // the coloured lights in the corners (off: the sheet, the wash and the grain only)
+    // NG Title Tone (the KWin effect, in the kwin-ng repository): the colours of the top of the window's content, one row as
+    // wide as the window, set by the effect as the dynamic property "ngTopTone". With it the title bar continues the
+    // window: that row drawn down the bar, the caption and the buttons light or dark as they need. Null: the theme's bar.
+    QImage m_ngTopTone;
+    QColor m_ngToneMean; // one colour for what must agree with the whole bar: the caption's and the buttons' contrast
+    // a change of the tone is a fade, not a cut: from the theme's bar to the window's colours when they are first
+    // read (a moment after the window opened), from one row to the next when the window changes, back to the theme
+    QImage m_ngToneFrom; // what the bar showed before the change (null: the theme's bar)
+    qreal m_ngToneShown = 1.0; // 0..1, how far the change has come
+    QVariantAnimation *m_ngToneAnimation = nullptr;
+    QColor m_ngFontFrom;
+    bool ngToneFading() const;
+    QColor ngFontTarget() const;
+    bool m_ngTitleTone = true; // breezengrc [Common] TitleTone
+    bool ngToned() const
+    {
+        return m_ngTitleTone && m_ngTopTone.width() >= 2;
+    }
+    QColor ngToneColor() const;
+    QColor ngToneColorUnder(const QRectF &part) const;
+    QColor ngThemeBarColor() const;
     bool m_ngAuroraAccentRight = false; // the accent's light from the top right, the second light from the top left
     QString m_ngBlurMode = QStringLiteral("frame");
     bool ngAurora() const;
@@ -141,6 +163,7 @@ private:
 
     void createButtons();
     void paintTitleBar(QPainter *painter, const QRectF &repaintRegion);
+    bool event(QEvent *event) override;
     // Breeze NG Aurora: the wash, the lights and the grain of the window over an area of the decoration, centred as
     // the widget style centres them on the window's contents (body: the contents' rectangle; bottom: the third light)
     void ngPaintAuroraLights(QPainter *painter, const QRectF &area, const QRectF &body, bool bottom, const QColor &under = QColor()) const;
