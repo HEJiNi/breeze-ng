@@ -207,7 +207,8 @@ launch_old_out() {
             rm -f "$HOME/.config/ng-launch/busy-cursor-before"
         fi
     fi
-    for dir in /etc/xdg ${XDG_CONFIG_DIRS//:/ }; do
+    local dirs="${XDG_CONFIG_DIRS:-}" # (not set in every session: the script stops at a variable that is not there)
+    for dir in /etc/xdg ${dirs//:/ }; do
         if [ -f "$dir/autostart/ng-launch.desktop" ]; then
             mkdir -p "$HOME/.config/autostart"
             printf '[Desktop Entry]\nType=Application\nName=NG Launch\nHidden=true\n' > "$HOME/.config/autostart/ng-launch.desktop"
