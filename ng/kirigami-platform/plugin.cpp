@@ -619,6 +619,9 @@ public:
     {
         setZ(-100000);
         setAntialiasing(false);
+        // (a window that is the active one already when its backdrop is made, the first themed item coming late,
+        // is not "just opened, not yet told": it dims as soon as it loses the focus; a review's finding)
+        m_new = !window->isActive();
         QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
         auto fit = [this] {
             setSize(QSizeF(m_window->width(), m_window->height()));

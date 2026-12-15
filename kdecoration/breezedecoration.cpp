@@ -287,6 +287,9 @@ bool Decoration::init()
     m_ngActive = window()->isActive() || (!m_ngWasActive && m_ngBorn.elapsed() < 2450);
     m_ngLevel = m_ngActive ? 1.0 : 0.0;
     connect(window(), &KDecoration3::DecoratedWindow::activeChanged, this, [this] {
+        // (noted at once: a window that had the focus for less than the wait below was still taken for one that
+        // never had it, and kept the active look for its first seconds; a review's finding)
+        m_ngWasActive = m_ngWasActive || window()->isActive();
         QTimer::singleShot(40, this, [this] {
             ngFollowActive();
         });

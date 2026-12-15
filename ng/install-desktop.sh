@@ -1140,6 +1140,7 @@ if want kwin; then
     say "KWin NG"
     if ready "KWin NG" kwin-ng KWin KDecoration3 KF6Service KF6WindowSystem && part "KWin NG" kwin-ng build_kwin; then
         ok "KWin NG installed"
+        echo "NG-RELOGIN" # (the effects come with the next login: the graphical installer offers the logout)
         DONE+=("KWin NG      from the next login: a starting program shows the shape of its window at once (NG Launch),")
         DONE+=("             and Breeze NG's title bars continue the window (NG Title Tone)")
         DONE+=("             their options, and the bouncing icon instead, are in Breeze NG's settings")
