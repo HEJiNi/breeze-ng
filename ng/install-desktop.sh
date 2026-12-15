@@ -184,10 +184,46 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+# The first NG Launch (a session program, a script and an effect of KWin's in JavaScript) is no longer part of the NG
+# desktop: the pre-screen is drawn by KWin NG. It is taken away at every run of this installer, whatever is being
+# installed or updated: a copy in the home folder is removed, one that a Breeze NG package installed (it leaves with
+# the package's next update) is stopped and kept from starting for this user. Left running beside KWin NG it drew its
+# own pre-screen under the new one, two sheets of glass and the lower one not blurred (2026-12-15).
+launch_old_out() {
+    local share="${XDG_DATA_HOME:-$HOME/.local/share}" found=0 dir before
+    pgrep -u "$(id -u)" -x ng-launch >/dev/null 2>&1 && found=1
+    { [ -d "$HOME/.local/ng-launch" ] || [ -e "$share/kwin/scripts/nglaunch" ] || [ -e "$share/kwin/effects/nglauncheffect" ]; } && found=1
+    pkill -u "$(id -u)" -x ng-launch 2>/dev/null || true
+    rm -rf "$HOME/.local/ng-launch" "$share/applications/ng-launch.desktop" "$HOME/.config/autostart/ng-launch.desktop" "$share/kwin/scripts/nglaunch" "$share/kwin/effects/nglauncheffect" "$SRC/ng-launch-build"
+    if command -v kwriteconfig6 >/dev/null; then
+        kwriteconfig6 --file kwinrc --group Plugins --key nglaunchEnabled --delete 2>/dev/null || true
+        kwriteconfig6 --file kwinrc --group Plugins --key nglauncheffectEnabled --delete 2>/dev/null || true
+        # (it turned the busy cursor off in the settings in its first days: given back. The folder stays: KWin NG
+        # keeps there where each program's window was)
+        if [ -f "$HOME/.config/ng-launch/busy-cursor-before" ]; then
+            before=$(cat "$HOME/.config/ng-launch/busy-cursor-before" 2>/dev/null || true)
+            if [ -n "$before" ]; then kwriteconfig6 --file klaunchrc --group FeedbackStyle --key BusyCursor "$before" 2>/dev/null || true
+            else kwriteconfig6 --file klaunchrc --group FeedbackStyle --key BusyCursor --delete 2>/dev/null || true; fi
+            rm -f "$HOME/.config/ng-launch/busy-cursor-before"
+        fi
+    fi
+    for dir in /etc/xdg ${XDG_CONFIG_DIRS//:/ }; do
+        if [ -f "$dir/autostart/ng-launch.desktop" ]; then
+            mkdir -p "$HOME/.config/autostart"
+            printf '[Desktop Entry]\nType=Application\nName=NG Launch\nHidden=true\n' > "$HOME/.config/autostart/ng-launch.desktop"
+            systemctl --user stop 'app-ng\x2dlaunch@autostart.service' 2>/dev/null || true
+            found=1
+            break
+        fi
+    done
+    [ "$found" = 1 ] && ok "the first NG Launch, no longer part of the NG desktop, was taken away (the pre-screen is KWin NG's: part \"kwin\")"
+    return 0
+}
 # ---- from the packages (--setup): everything is installed already, in the system's folders; only the desktop is
 # switched to it. The look (widget style, window decoration, their variant), the icon theme, the preset of Dolphin NG.
 if [ "$SETUP" = 1 ]; then
     HERE_SETUP="$(cd "$(dirname "$0")" && pwd)"
+    launch_old_out
     say "Switching the desktop"
     if [ -n "$PRESET" ] && command -v kwriteconfig6 >/dev/null; then
         key() { if [ -n "$2" ]; then kwriteconfig6 --file dolphinrc --group DolphinNG --key "$1" "$2"; else kwriteconfig6 --file dolphinrc --group DolphinNG --key "$1" --delete; fi; }
@@ -839,6 +875,8 @@ fi
 if [ "$DEPS_ONLY" = 1 ]; then [ "$DEPS_MISSING" = 0 ] && exit 0; exit 3; fi
 command -v git >/dev/null || die "git is needed to download the sources."
 
+launch_old_out
+
 # ---- 2. sources
 fetch() { # name branch
     # the sources here are the installer's own copy: brought to the branch's last commit whatever happened to them (a
@@ -1072,25 +1110,6 @@ fi
 # update of Plasma: run the installer again). Their settings are in Breeze NG's settings ("Program start", "Windows",
 # "Desktop"). The first NG Launch, a session program with a script and an effect of KWin's in JavaScript, is taken
 # away when these are installed.
-launch_old_out() {
-    local share="${XDG_DATA_HOME:-$HOME/.local/share}"
-    pkill -u "$(id -u)" -x ng-launch 2>/dev/null || true
-    rm -rf "$HOME/.local/ng-launch" "$share/applications/ng-launch.desktop" "$HOME/.config/autostart/ng-launch.desktop" "$share/kwin/scripts/nglaunch" "$share/kwin/effects/nglauncheffect" "$SRC/ng-launch-build"
-    kwriteconfig6 --file kwinrc --group Plugins --key nglaunchEnabled --delete 2>/dev/null || true
-    kwriteconfig6 --file kwinrc --group Plugins --key nglauncheffectEnabled --delete 2>/dev/null || true
-    # (the one a Breeze NG package installed is started for every user from /etc/xdg/autostart: it drew its own
-    # pre-screen under the new one, two sheets of glass and the lower one not blurred, 2026-12-15. It is not ours to
-    # remove here: it is turned off for this user)
-    local dir
-    for dir in /etc/xdg ${XDG_CONFIG_DIRS//:/ }; do
-        if [ -f "$dir/autostart/ng-launch.desktop" ]; then
-            mkdir -p "$HOME/.config/autostart"
-            printf '[Desktop Entry]\nType=Application\nName=NG Launch\nHidden=true\n' > "$HOME/.config/autostart/ng-launch.desktop"
-            systemctl --user stop 'app-ng\x2dlaunch@autostart.service' 2>/dev/null || true
-            break
-        fi
-    done
-}
 build_kwin() {
     fetch kwin-ng main || return 1
     local source="$SRC/kwin-ng" prefix="$HOME/.local/kwin-ng" build="$SRC/kwin-ng-build" plugin plugins version
@@ -1105,7 +1124,6 @@ build_kwin() {
     [ -n "$plugin" ] || { echo "the effects were not installed"; rm -rf "$prefix.new"; return 1; }
     plugins="${plugin%/kwin/effects/plugins/ng_launch.so}"
     plugins="$prefix${plugins#"$prefix.new"}"
-    launch_old_out
     rm -rf "$prefix" && mv "$prefix.new" "$prefix" || return 1
     mkdir -p "$HOME/.config/plasma-workspace/env" || return 1
     {
