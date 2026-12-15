@@ -241,15 +241,22 @@ if AURORA:
 
 # buttons: raised ones (normal, pressed, with hover and focus drawn over them) and flat ones (toolbutton-*)
 if AURORA:
+    # (2026-12-15: the buttons of the widget style since its pills, Helper::renderNgButtonFrame: a pill of a veil a
+    # little denser than a field's, 13 % of white on a dark scheme, no edge; more of it under the pointer and when
+    # pressed. They were the keys of 2026-11-24 here still, a grey sheet with an edge and corners of 9 px, beside
+    # applications whose buttons are pills. A thin sheet of the background under the veil keeps a button apart
+    # from the frost on a light scheme, where white on white would not show.)
+    R_PILL = 15
+    PILL_KEY = [(BG, 0.15), (HLT, 0.13)]
     redraw('widgets/button', [
-        ('normal-', R_BUTTON, KEY, KEY_EDGE),
-        ('pressed-', R_BUTTON, [(BG, 0.70), (INK, 0.10)], KEY_EDGE),
-        ('hover-', R_BUTTON, (HLT, 0.12), None),
-        ('focus-', R_BUTTON, None, focus),
-        ('mask-normal-', R_BUTTON, None, None, True),
-        ('toolbutton-hover-', R_BUTTON, (INK, 0.06), None),
-        ('toolbutton-pressed-', R_BUTTON, KEY, KEY_EDGE),
-        ('toolbutton-focus-', R_BUTTON, None, focus),
+        ('normal-', R_PILL, PILL_KEY, None),
+        ('pressed-', R_PILL, [(BG, 0.15), (HLT, 0.21)], None),
+        ('hover-', R_PILL, (HLT, 0.05), None),
+        ('focus-', R_PILL, None, ('ColorScheme-ButtonHover', 1.0)),
+        ('mask-normal-', R_PILL, None, None, True),
+        ('toolbutton-hover-', R_PILL, (INK, 0.06), None),
+        ('toolbutton-pressed-', R_PILL, PILL_KEY, None),
+        ('toolbutton-focus-', R_PILL, None, ('ColorScheme-ButtonHover', 1.0)),
     ], drop=('shadow-',))
 else:
   redraw('widgets/button', [
