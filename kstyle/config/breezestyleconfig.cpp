@@ -325,8 +325,8 @@ const char *const accentIconThemes[] = {"NeoLine-Accent-Light", "NeoLine-Accent-
 QColor ngIconTone(const QColor &accent, bool dark)
 {
     const double saturation = accent.hslSaturationF();
-    const double strength = saturation < 0.15 ? saturation : dark ? qBound(0.55, saturation * 1.5, 0.90) : qBound(0.45, saturation * 1.2, 0.80);
-    return QColor::fromHslF(qMax(0.0f, accent.hslHueF()), strength, dark ? 0.78 : 0.35);
+    const double strength = saturation < 0.15 ? saturation : dark ? qBound(0.60, saturation * 1.6, 0.95) : qBound(0.45, saturation * 1.2, 0.80);
+    return QColor::fromHslF(qMax(0.0f, accent.hslHueF()), strength, dark ? 0.87 : 0.35);
 }
 
 QString ngIconThemeDir(const char *theme)
