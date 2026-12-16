@@ -560,9 +560,10 @@ if [ -n "$TTY" ]; then
             if pick icons; then
                 choose "Which icons?" "NeoLine White: white places, file types in colour" "NeoLine: everything in the colour of its kind" "NeoLine Yellow: yellow places, file types in colour" \
                     "Aurora Filo: one hairline, one detail in Aurora's colours" "Aurora Vetro: outlines with a veil of Aurora's colours" "Aurora Gemma: bodies filled in the colour of their kind" \
-                    "Aurora Pieno: one colour, filled, details cut out" "Aurora Velo: one colour, filled, details as a veil"
-                case "$CHOICE" in 2) ICONS=NeoLine ;; 3) ICONS=NeoLine-Yellow ;; 4) ICONS=Aurora-Filo ;; 5) ICONS=Aurora-Vetro ;; 6) ICONS=Aurora-Gemma ;; 7) ICONS=Aurora-Pieno ;; 8) ICONS=Aurora-Velo ;; *) ICONS=NeoLine-White ;; esac
-                if [ -z "$ICON_THEMES" ] && ! ask "Install the other seven icon themes too (to switch later in System Settings)?" y; then
+                    "Aurora Pieno: one colour, filled, details cut out" "Aurora Velo: one colour, filled, details as a veil" \
+                    "NeoLine Accent Light: outlines in the accent, for a light desktop" "NeoLine Accent Dark: outlines in the accent, for a dark desktop"
+                case "$CHOICE" in 2) ICONS=NeoLine ;; 3) ICONS=NeoLine-Yellow ;; 4) ICONS=Aurora-Filo ;; 5) ICONS=Aurora-Vetro ;; 6) ICONS=Aurora-Gemma ;; 7) ICONS=Aurora-Pieno ;; 8) ICONS=Aurora-Velo ;; 9) ICONS=NeoLine-Accent-Light ;; 10) ICONS=NeoLine-Accent-Dark ;; *) ICONS=NeoLine-White ;; esac
+                if [ -z "$ICON_THEMES" ] && ! ask "Install the other icon themes too (to switch later in System Settings)?" y; then
                     ICON_THEMES="$ICONS"
                 fi
                 case "$ICONS" in Aurora-Pieno|Aurora-Velo) ask "Give these one-colour icons a tinge of the accent colour?" n && ICON_ACCENT=1 ;; esac
@@ -1056,12 +1057,12 @@ if want icons; then
     say "NeoLine icons"
     AURORA_FLAGS=""
     [ "$ICON_ACCENT" = 1 ] && AURORA_FLAGS="--accent"
-    if part "NeoLine icons" neoline env SRC="$SRC" AURORA_FLAGS="$AURORA_FLAGS" bash -c "$(declare -f fetch ok warn); GR='' R=''; "'fetch neoline-icons master && python3 "$SRC/neoline-icons/make-icons.py" && python3 "$SRC/neoline-icons/make-aurora.py" $AURORA_FLAGS'; then
-        # only the themes asked for (--icon-themes; the one to use is always kept): the scripts write all eight, the
+    if part "NeoLine icons" neoline env SRC="$SRC" AURORA_FLAGS="$AURORA_FLAGS" bash -c "$(declare -f fetch ok warn); GR='' R=''; "'fetch neoline-icons master && python3 "$SRC/neoline-icons/make-icons.py" && python3 "$SRC/neoline-icons/make-aurora.py" $AURORA_FLAGS && python3 "$SRC/neoline-icons/make-accent.py" --out "$HOME/.local/share/icons"'; then
+        # only the themes asked for (--icon-themes; the one to use is always kept): the scripts write them all, the
         # others are taken away again, unless one of them is the theme in use
         if [ -n "$ICON_THEMES" ]; then
             inuse=$(kreadconfig6 --file kdeglobals --group Icons --key Theme 2>/dev/null || true)
-            for theme in NeoLine NeoLine-White NeoLine-Yellow Aurora-Filo Aurora-Vetro Aurora-Gemma Aurora-Pieno Aurora-Velo; do
+            for theme in NeoLine NeoLine-White NeoLine-Yellow NeoLine-Accent-Light NeoLine-Accent-Dark Aurora-Filo Aurora-Vetro Aurora-Gemma Aurora-Pieno Aurora-Velo; do
                 case ",$ICON_THEMES,$ICONS," in *",$theme,"*) continue ;; esac
                 [ "$theme" = "$inuse" ] && continue
                 rm -rf "$HOME/.local/share/icons/$theme"
@@ -1070,7 +1071,7 @@ if want icons; then
         else
             ok "NeoLine and the Aurora icons installed"
         fi
-        DONE+=("Icons        System Settings > Icons > NeoLine (three variants) or Aurora (Filo, Vetro, Gemma, Pieno, Velo)")
+        DONE+=("Icons        System Settings > Icons > NeoLine (five variants) or Aurora (Filo, Vetro, Gemma, Pieno, Velo)")
     fi
 fi
 

@@ -153,6 +153,8 @@ TEXT = {
     "iconset": ("Icons", "Icone"),
     "ic_white": ("White places, file types in colour", "Luoghi bianchi, tipi di file a colori"),
     "ic_colour": ("Everything in the colour of its kind", "Tutto nel colore della sua categoria"),
+    "ic_accent_light": ("One colour, the accent, deep: for light desktops", "Un colore, l'accento, profondo: per desktop chiari"),
+    "ic_accent_dark": ("One colour, the accent, light: for dark desktops", "Un colore, l'accento, chiaro: per desktop scuri"),
     "ic_yellow": ("Yellow places, file types in colour", "Luoghi gialli, tipi di file a colori"),
     "ic_filo": ("One hairline, one detail in Aurora's colours", "Un tratto sottile, un dettaglio nei colori di Aurora"),
     "ic_vetro": ("Outlines with a veil of Aurora's colours", "Contorni con un velo dei colori di Aurora"),
@@ -1004,6 +1006,7 @@ class Installer(QWidget):
         # one row that scrolls sideways (there are eight themes, and more may come): a card for each, clicked on and off
         rail = QWidget(); r2 = QHBoxLayout(rail); r2.setSpacing(12); r2.setContentsMargins(0, 0, 0, 6)
         for name, title, key in (("NeoLine-White", "NeoLine White", "ic_white"), ("NeoLine", "NeoLine", "ic_colour"), ("NeoLine-Yellow", "NeoLine Yellow", "ic_yellow"),
+                                 ("NeoLine-Accent-Light", "NeoLine Accent Light", "ic_accent_light"), ("NeoLine-Accent-Dark", "NeoLine Accent Dark", "ic_accent_dark"),
                                  ("Aurora-Filo", "Aurora Filo", "ic_filo"), ("Aurora-Vetro", "Aurora Vetro", "ic_vetro"), ("Aurora-Gemma", "Aurora Gemma", "ic_gemma"),
                                  ("Aurora-Pieno", "Aurora Pieno", "ic_pieno"), ("Aurora-Velo", "Aurora Velo", "ic_velo")):
             card = Card(); c = QVBoxLayout(card); c.setContentsMargins(14, 12, 14, 12); c.setSpacing(6)
