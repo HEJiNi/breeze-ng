@@ -7649,6 +7649,19 @@ bool Style::drawPushButtonLabelControl(const QStyleOption *option, QPainter *pai
             return done;
         }
     }
+    // (Aurora: the primary action that cannot be used yet, see Helper::renderNgButtonFrame: its label in the accent, the
+    // deep one on the light key, nearly white on the dark one)
+    if (_helper->isAurora() && !(option->state & State_Enabled) && !(option->state & State_On)) {
+        const QColor later = _helper->isDark(option->palette) ? QColor(255, 255, 255, 190) : _helper->auroraInk(option->palette);
+        if (const auto original = qstyleoption_cast<const QStyleOptionButton *>(option); original && (original->features & QStyleOptionButton::DefaultButton)
+            && !(original->features & QStyleOptionButton::Flat) && option->palette.color(QPalette::Disabled, QPalette::ButtonText) != later) {
+            QStyleOptionButton copy(*original);
+            for (QPalette::ColorRole role : {QPalette::ButtonText, QPalette::WindowText, QPalette::Text}) {
+                copy.palette.setColor(role, later);
+            }
+            return drawPushButtonLabelControl(&copy, painter, widget);
+        }
+    }
     // cast option and check
     const auto buttonOption(qstyleoption_cast<const QStyleOptionButton *>(option));
     if (!buttonOption) {
@@ -7666,6 +7679,9 @@ bool Style::drawPushButtonLabelControl(const QStyleOption *option, QPainter *pai
     const bool mouseOver(enabled && (option->state & State_MouseOver));
     const bool hasFocus(enabled && !mouseOver && (option->state & State_HasFocus));
     const bool flat(buttonOption->features & QStyleOptionButton::Flat);
+
+    // (Aurora's primary action that cannot be used yet: the colours chosen for it above, not faded once more)
+    const bool later(!enabled && !flat && !(state & State_On) && _helper->isAurora() && (buttonOption->features & QStyleOptionButton::DefaultButton));
 
     // content
     const bool hasText(!buttonOption->text.isEmpty());
@@ -7755,7 +7771,7 @@ bool Style::drawPushButtonLabelControl(const QStyleOption *option, QPainter *pai
         // icon state and mode
         const QIcon::State iconState(sunken ? QIcon::On : QIcon::Off);
         QIcon::Mode iconMode;
-        if (!enabled) {
+        if (!enabled && !later) {
             iconMode = QIcon::Disabled;
         } else {
             iconMode = QIcon::Normal;
@@ -7763,16 +7779,16 @@ bool Style::drawPushButtonLabelControl(const QStyleOption *option, QPainter *pai
 
         const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : qApp->devicePixelRatio();
         auto pixmap = _helper->coloredIcon(buttonOption->icon, buttonOption->palette, iconSize, dpr, iconMode, iconState);
-        if (_helper->isAurora() && enabled && (state & State_Active) && !(state & State_On) && !flat && (buttonOption->features & QStyleOptionButton::DefaultButton)) {
+        if (_helper->isAurora() && (!enabled || (state & State_Active)) && !(state & State_On) && !flat && (buttonOption->features & QStyleOptionButton::DefaultButton)) {
             // (on the full accent of the primary action an icon in the accent was not seen at all)
-            pixmap = BreezeNg::inkedIcon(pixmap, palette.color(textRole));
+            pixmap = BreezeNg::inkedIcon(pixmap, palette.color(enabled ? QPalette::Active : QPalette::Disabled, textRole));
         }
         drawItemPixmap(painter, iconRect, Qt::AlignCenter, pixmap);
     }
 
     // render text
     if (hasText && textRect.isValid()) {
-        drawItemText(painter, textRect, textFlags, palette, enabled, buttonOption->text, textRole);
+        drawItemText(painter, textRect, textFlags, palette, enabled || later, buttonOption->text, textRole);
     }
 
     return true;

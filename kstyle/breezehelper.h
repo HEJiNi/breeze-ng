@@ -185,6 +185,7 @@ public:
     QBrush accentTitleBrush(const QPalette &palette) const;
     //* Breeze NG Aurora: the accent of what is on (a slider's track, a progress bar, the primary action): the application's
     //* accent, at lightness 0.52 on a light scheme and 0.60 on a dark one
+    QColor auroraInk(const QPalette &palette) const;
     QColor auroraFill(const QPalette &palette) const;
     //* Breeze NG Aurora: a card on the glass (a group box, a sidebar's card): the panels' veil (the setting "Sidebar,
     //* cards, lists"), a little denser, and its light hairline

@@ -524,6 +524,13 @@ QColor Helper::auroraSelection(const QPalette &palette, qreal more) const
     return QColor::fromRgbF((w + accent.redF() * a) / alpha, (w + accent.greenF() * a) / alpha, (w + accent.blueF() * a) / alpha, alpha);
 }
 
+QColor Helper::auroraInk(const QPalette &palette) const
+{
+    // the accent deep enough to write with on a light sheet (as auroraSelectionText, whatever the selections are set to)
+    const QColor accent = auroraAccent(palette, 1.0);
+    return QColor::fromHslF(accent.hslHueF(), accent.hslSaturationF(), 0.36);
+}
+
 QColor Helper::auroraFill(const QPalette &palette) const
 {
     const QColor accent = auroraAccent(QApplication::palette(), 1.0);
@@ -1933,7 +1940,13 @@ void Helper::renderNgButtonFrame(QPainter *painter,
     // a light along its top and a soft shadow below (see the end of this function); the primary action is the full
     // accent with a white label (Style::drawPushButtonLabelControl)
     const bool key = _aurora && !flat && !checked && !hasNeutralHighlight;
-    if (_aurora && defaultButton && !checked) {
+    if (_aurora && defaultButton && !checked && !enabled) {
+        // the primary action that cannot be used yet (a file dialog's Open with nothing chosen): a key with a tinge of
+        // the accent, its label in the accent (Style::drawPushButtonLabelControl). The full accent at half its strength
+        // had a grey label on a middling blue: it was hardly read (2026-12-16)
+        const QColor accent = auroraAccent(palette, 1.0);
+        bg = dark ? alphaColor(QColor::fromHslF(accent.hslHueF(), accent.hslSaturationF(), 0.60), 0.45) : KColorUtils::mix(QColor(255, 255, 255), accent, 0.24);
+    } else if (_aurora && defaultButton && !checked) {
         QColor accent = auroraAccent(palette, 1.0);
         if (dark) {
             // (the dark scheme's accent is a light one, made for lights and text: under a white label, the deeper one)
@@ -1978,7 +1991,7 @@ void Helper::renderNgButtonFrame(QPainter *painter,
     if (key && !defaultButton) {
         edge = dark ? QColor(0, 0, 0, 0) : alphaColor(inkColor, 0.12); // (dark: none, the veil is the pill; light: a hairline round the frost)
     }
-    if (key && !enabled) {
+    if (key && !enabled && !defaultButton) {
         // a key that cannot be pressed: faded as a whole, as in the mockup (only its label was)
         bg = alphaColor(bg, 0.42);
         edge = alphaColor(edge, 0.42);
