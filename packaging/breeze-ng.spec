@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      a8d695629f1e2cae350ca9a8e25999ac6c607271
+%global commit      63043057597ce5d265e60cc01235ec9f6ee2c0bd
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612161813
+%global snapdate    202612161920
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -186,6 +186,9 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Wed Dec 16 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612161920git6304305-1
+- Settings: the chosen segment's label is read on the accent
+
 * Wed Dec 16 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612161813gita8d6956-1
 - Plasma: room round the launcher's chosen tab; the key behind the launcher's icon is wider than the icon
 
