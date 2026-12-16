@@ -86,12 +86,19 @@ public:
     inline bool hideTitleBar() const;
     //@}
 
+    //* Breeze NG: the colour the window's icon takes, invalid for the icon's own (see ngReadIconInk)
+    QColor ngIconInk() const
+    {
+        return m_ngIconInk;
+    }
+
 public Q_SLOTS:
     bool init() override;
 
 private Q_SLOTS:
     void ngColoursChanged(int type, int arg);
     void ngReadHighlight();
+    void ngReadIconInk();
     void reconfigure();
     void recalculateBorders();
     void updateButtonsGeometry();
@@ -116,6 +123,7 @@ private:
     bool m_ngAuroraLight = false;
     qreal m_ngAuroraLights = 1.0;
     int m_ngAuroraGrain = 30;
+    QColor m_ngIconInk;
     bool m_ngAuroraDim = true;
     //* Breeze NG Aurora with "dim windows in the background" off: the frame looks the same in front and behind.
     //* Also a window that asks for it with the dynamic property "ngShowActive": NG Launch's pre-screen, which never has

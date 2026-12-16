@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include "../ng/iconink.h"
 #include "breezestyle.h"
 
 #include "breezeanimations.h"
@@ -7761,7 +7762,11 @@ bool Style::drawPushButtonLabelControl(const QStyleOption *option, QPainter *pai
         }
 
         const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : qApp->devicePixelRatio();
-        const auto pixmap = _helper->coloredIcon(buttonOption->icon, buttonOption->palette, iconSize, dpr, iconMode, iconState);
+        auto pixmap = _helper->coloredIcon(buttonOption->icon, buttonOption->palette, iconSize, dpr, iconMode, iconState);
+        if (_helper->isAurora() && enabled && (state & State_Active) && !(state & State_On) && !flat && (buttonOption->features & QStyleOptionButton::DefaultButton)) {
+            // (on the full accent of the primary action an icon in the accent was not seen at all)
+            pixmap = BreezeNg::inkedIcon(pixmap, palette.color(textRole));
+        }
         drawItemPixmap(painter, iconRect, Qt::AlignCenter, pixmap);
     }
 

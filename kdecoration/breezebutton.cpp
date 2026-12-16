@@ -4,6 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
  */
+#include "../ng/iconink.h"
 #include "breezebutton.h"
 
 #include <KColorUtils>
@@ -115,7 +116,13 @@ void Button::paint(QPainter *painter, const QRectF &repaintRegion)
             QPalette palette = c->palette();
             palette.setColor(QPalette::WindowText, deco->fontColor());
             KIconLoader::global()->setCustomPalette(palette);
-            c->icon().paint(painter, iconRect.toRect());
+            if (const QColor ink = deco->ngIconInk(); ink.isValid()) {
+                const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+                const QRect place = iconRect.toRect();
+                painter->drawPixmap(place, BreezeNg::inkedIcon(c->icon().pixmap(place.size(), dpr), ink));
+            } else {
+                c->icon().paint(painter, iconRect.toRect());
+            }
             if (activePalette == QPalette()) {
                 KIconLoader::global()->resetPalette();
             } else {

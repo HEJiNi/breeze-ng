@@ -27,6 +27,7 @@
 #include <KSharedConfig>
 
 #include <KColorScheme>
+#include <QStandardPaths>
 #include <QDBusConnection>
 #include <QCoreApplication>
 #include <QProcess>
@@ -649,6 +650,25 @@ bool Decoration::ngAurora() const
 // changes, and that palette was seen one change behind: after blue, green and then violet, the title bars were lit
 // in green, whatever notice KWin was sent. The file is parsed anew here every time (a plain KConfig of its own: no
 // shared copy, none of KConfig's kept global files), on every change of colours and of settings.
+// The colour of the icon in the title bar when the icons are NeoLine Accent, whose colour is in their files. KWin goes on
+// drawing the pictures it has read: after a change from a light look to a dark one the icon stayed in the deep colour of
+// the light theme, hardly seen on the dark bar (2026-12-16).
+void Decoration::ngReadIconInk()
+{
+    const QString theme = KConfig(QStringLiteral("kdeglobals"), KConfig::CascadeConfig).group(QStringLiteral("Icons")).readEntry("Theme", QString());
+    QColor ink;
+    if (theme.startsWith(QLatin1String("NeoLine-Accent"))) {
+        const QString index = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("icons/") + theme + QStringLiteral("/index.theme"));
+        if (!index.isEmpty()) {
+            ink = QColor(KConfig(index, KConfig::SimpleConfig).group(QStringLiteral("Icon Theme")).readEntry("X-NG-Accent", QString()));
+        }
+    }
+    if (ink != m_ngIconInk) {
+        m_ngIconInk = ink;
+        update();
+    }
+}
+
 void Decoration::ngReadHighlight()
 {
     const KConfig globals(QStringLiteral("kdeglobals"), KConfig::SimpleConfig);
@@ -668,6 +688,10 @@ QColor Decoration::ngHighlight() const
 
 void Decoration::ngColoursChanged(int type, int)
 {
+    if (type == 0 || type == 4) { // (4: the icons)
+        QTimer::singleShot(300, this, &Decoration::ngReadIconInk);
+        QTimer::singleShot(1500, this, &Decoration::ngReadIconInk);
+    }
     if (type != 0) {
         return;
     }
@@ -704,6 +728,7 @@ void Decoration::ngColoursChanged(int type, int)
 
 void Decoration::reconfigure()
 {
+    ngReadIconInk();
     // (the accent as the colour file has it now; what follows repaints)
     m_ngHighlight = KConfig(QStringLiteral("kdeglobals"), KConfig::SimpleConfig).group(QStringLiteral("Colors:Selection")).readEntry("BackgroundNormal", QColor());
     m_internalSettings = SettingsProvider::self()->internalSettings(this);

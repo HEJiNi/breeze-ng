@@ -1779,7 +1779,10 @@ void unfillCovers(QQuickWindow *window)
                 const QColor colour = node->property("color").value<QColor>();
                 const bool neutral = colour.hslSaturationF() < 0.12 && qAbs(colour.lightnessF() - ground.lightnessF()) < 0.12;
                 if (colour.alpha() == 255 && (close(colour, base) || close(colour, ground) || neutral)) {
-                    node->setProperty("color", QColor(Qt::transparent));
+                    // (by QQmlProperty, which takes the application's binding off too: with setProperty the colour
+                    // came back the first time the binding was worked out again, and Elisa's view was a solid
+                    // white block whenever its window lost the focus, 2026-12-16)
+                    QQmlProperty::write(node, QStringLiteral("color"), QColor(Qt::transparent));
                 }
             }
             if (depth < 3) {
