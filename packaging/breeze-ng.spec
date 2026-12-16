@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      ec47451bb621e3476917a794c9ed6f0644e28b9c
+%global commit      2b25155ff78f5f36314a65222e95e0273e170411
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612151740
+%global snapdate    202612161319
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -186,6 +186,10 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Wed Dec 16 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612161319git2b25155-1
+- Aurora: the current tab of a document bar is a pill; Elisa's view stays glass in the background
+- The NeoLine Accent icons follow the accent picked in the settings, also in the title bar and on the primary button
+
 * Tue Dec 15 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612151740gitec47451-1
 - The pre-screen of a starting program is KWin NG's (package kwin-ng): the first NG Launch is no longer in this package
 - Settings window rebuilt in nine pages, with a page for the program start
