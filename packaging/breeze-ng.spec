@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      f4db2fd9e6425162e8eff866f49b8e1efc7bd6dd
+%global commit      a8d695629f1e2cae350ca9a8e25999ac6c607271
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612161440
+%global snapdate    202612161813
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -186,6 +186,9 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Wed Dec 16 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612161813gita8d6956-1
+- Plasma: room round the launcher's chosen tab; the key behind the launcher's icon is wider than the icon
+
 * Wed Dec 16 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612161440gitf4db2fd-1
 - Aurora: the label of the primary button is read also when the button cannot be used yet
 
