@@ -166,7 +166,8 @@ def shadows(root, r, m=10):
 def redraw(rel, frames, drop=(), shadow=0):
     """Replace the nine pieces of the given frames in one file of the default style.
     frames: list of (prefix, radius, fill, edge[, mask[, pad, margin]]); drop: prefixes whose pieces are removed
-    altogether. A frame with a pad (a transparent band round it) gets its content margins as hints (margin)."""
+    altogether. A frame with a pad (a transparent band round it) gets its content margins as hints (margin: one
+    number, or the one above and below and the one beside)."""
     root = E.fromstring(gzip.open(f'{SRC}/{rel}.svgz').read())
     ids = {f[0] + n for f in frames for n in NAMES} | {p + n for p in drop for n in NAMES}
     ids |= {f[0] + h for f in frames if len(f) > 5 and f[5] for h in HINTS}
@@ -182,9 +183,9 @@ def redraw(rel, frames, drop=(), shadow=0):
         for g in pieces(prefix, r, ox, 2000, fill, edge, mask, pad):
             root.append(g)
         if pad:
-            margin = f[6]
             for i, h in enumerate(HINTS):
                 horizontal = i < 2   # top and bottom: a bar as tall as the margin
+                margin = f[6] if not isinstance(f[6], tuple) else f[6][0] if horizontal else f[6][1]  # (above and below, beside)
                 E.SubElement(root, f'{{{NS}}}rect', {'id': prefix + h, 'x': str(ox + 40 * i), 'y': '1900', 'width': str(20 if horizontal else margin),
                                                      'height': str(margin if horizontal else 20), 'fill': '#000000', 'fill-opacity': '0.001'})
         ox += 2 * (r + (max(pad) if isinstance(pad, tuple) else pad)) + W + 10
@@ -310,8 +311,10 @@ if AURORA:
     # across it: behind the whole tray, with the popup of the hidden icons open, it reached the widget beside the
     # tray, the updates' icon in his panel, and overlapped it.)
     CHOSEN = ('ColorScheme-ButtonHover', 0.58)
-    redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, CHOSEN, None, False, (8, 3) if side in ('north', 'south') else (3, 8), R_ITEM)
-                              for side in ('north', 'south', 'east', 'west')])
+    # (the label's room beside is counted from the tab's edge, not from the drawn key's: 8 px of it are the band round the
+    # key. With 7 in all the launcher's "Applications" touched both ends of its key, 2026-12-16)
+    redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, CHOSEN, None, False, (8, 3) if side in ('north', 'south') else (3, 8),
+                               (R_ITEM, 8 + 9) if side in ('north', 'south') else R_ITEM) for side in ('north', 'south', 'east', 'west')])
 else:
     redraw('widgets/tabbar', [(f'{side}-active-tab-', R_ITEM, (INK, 0.12), rim) for side in ('north', 'south', 'east', 'west')])
 

@@ -2610,6 +2610,10 @@ private:
                 }
             });
         }
+        if (popup && !window->property("_breeze_ng_footer").toBool()) {
+            window->setProperty("_breeze_ng_footer", true);
+            footerTab(window);
+        }
         if (!popup) {
             setHook(window, 8);
             if (window->inherits("PanelView")) {
@@ -2747,6 +2751,45 @@ private:
         inject(new PlasmaCard(target, &m_look, m_notifier, reach));
     }
 
+    // The launcher's chosen tab (Applications, Places): its highlight is laid over the whole height of the footer, the
+    // footer's padding included, and its key ended two pixels from the popup's edge with eight above it. A little lower
+    // in height, round the label, which stays where it is. Looked for each time the popup shows: the highlight is made
+    // with the list, and the negative margins tell it from the other tabs' (2026-12-16)
+    static void footerTab(QQuickWindow *window)
+    {
+        QPointer<QQuickWindow> guard(window);
+        auto trim = [guard] {
+            if (!guard || !guard->isVisible()) {
+                return;
+            }
+            std::function<void(QQuickItem *, int)> visit = [&](QQuickItem *node, int depth) {
+                if (node->property("imagePath").toString().endsWith(QLatin1String("widgets/tabbar")) && !node->property("_breeze_ng_trimmed").toBool()) {
+                    QQmlProperty above(node, QStringLiteral("anchors.topMargin")), below(node, QStringLiteral("anchors.bottomMargin"));
+                    if (above.read().toReal() < 0 && below.read().toReal() < 0) {
+                        node->setProperty("_breeze_ng_trimmed", true);
+                        above.write(above.read().toReal() + 4);
+                        below.write(below.read().toReal() + 4);
+                    }
+                }
+                if (depth < 30) {
+                    const auto children = node->childItems();
+                    for (QQuickItem *child : children) {
+                        visit(child, depth + 1);
+                    }
+                }
+            };
+            visit(guard->contentItem(), 0);
+        };
+        QObject::connect(window, &QWindow::visibleChanged, window, [window, trim](bool visible) {
+            if (visible) {
+                trim();
+                QTimer::singleShot(0, window, trim);
+                QTimer::singleShot(250, window, trim);
+            }
+        });
+        QTimer::singleShot(0, window, trim);
+    }
+
     // The highlight of an open applet in a panel (the system tray's icon, the launcher's button) is the Plasma
     // style's active tab, which the panel lays a little larger than the applet's cell: in the system tray it reached
     // into the icons beside. In a panel it is drawn smaller, round its centre (the same tab is the launcher's and the
@@ -2766,6 +2809,14 @@ private:
                     node->setProperty("_breeze_ng_shrunk", true);
                     node->setTransformOrigin(QQuickItem::Center);
                     node->setScale(0.78);
+                    // (an applet of one icon, the launcher: the band beside the key, made for the system tray's narrow
+                    // cells, left a key narrower than the icon on it. Wider by that band; the tray's own highlight is
+                    // placed by x and width, not by anchors, and is not touched)
+                    QQmlProperty left(node, QStringLiteral("anchors.leftMargin")), right(node, QStringLiteral("anchors.rightMargin"));
+                    if (left.isValid() && right.isValid() && node->width() < 1.5 * node->height()) {
+                        left.write(left.read().toReal() - 8);
+                        right.write(right.read().toReal() - 8);
+                    }
                 }
                 if (depth < 30) {
                     const auto children = node->childItems();
