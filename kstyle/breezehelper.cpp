@@ -3025,15 +3025,9 @@ void Helper::renderTabBarTab(QPainter *painter,
     QColor bgBrush;
 
 
-    // Aurora, the controls of 2026-11-24: the current tab of a document bar is the top of the page it opens on, a
-    // tongue in the page's field colour running into it; the others are only their labels (below)
-    if (_aurora && pillBar && !pillsOnly && selected && (north || south)) {
-        QRectF tongue = frameRect.adjusted(1, north ? 3 : -4, -1, north ? 4 : -3);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(inputBackground(palette));
-        painter->drawPath(roundedPath(tongue, north ? CornersTop : CornersBottom, 9));
-        return;
-    }
+    // (Aurora: the current tab of a document bar was a tongue in the colour of a field, running into the page under it.
+    // Right for an editor's white page only: on a page of glass it was a white patch that ended in a hard edge. A pill
+    // in the accent, like everything else that is selected, 2026-12-16)
     if ((pillBar || pillsOnly) && (!selected || _aurora || pillsOnly)) {
         // Breeze NG: a tab at rest is a faint pill, a little brighter under the pointer
         // (Aurora: the current one too, brighter: no tongue in the opaque colour of the page, the page is glass)

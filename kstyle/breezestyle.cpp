@@ -9540,9 +9540,7 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
             return drawTabBarTabLabelControl(&copy, painter, widget);
         }
     }
-    // (nor the current tab of a document bar: the top of its page, its label the page's text)
-    const bool documentTab = _helper->isAurora() && segmentTab && segmentTab->documentMode && !(widget && widget->property("_breeze_ng_pill_tabs").toBool());
-    if (!segment && !documentTab && _helper->isAurora() && (_helper->auroraFullSelection() || !_helper->isDark(option->palette)) && (option->state & State_Selected) && option->palette.color(QPalette::ButtonText) != _helper->auroraSelectionText(option->palette)) {
+    if (!segment && _helper->isAurora() && (_helper->auroraFullSelection() || !_helper->isDark(option->palette)) && (option->state & State_Selected) && option->palette.color(QPalette::ButtonText) != _helper->auroraSelectionText(option->palette)) {
         if (const auto original = qstyleoption_cast<const QStyleOptionTab *>(option)) {
             QStyleOptionTab copy(*original);
             const QColor onSelection = _helper->auroraSelectionText(option->palette);
@@ -9925,7 +9923,7 @@ bool Style::drawTabBarTabShapeControl(const QStyleOption *option, QPainter *pain
     stateProperties["isQtQuickControl"] = isQtQuickControl;
     stateProperties["hasAlteredBackground"] = hasAlteredBackground(widget);
     // Breeze NG: tabs of a document bar (Dolphin, Kate, Konsole: no frame, the page sits right under the tabs)
-    // are pills; the current one is a tongue in the colour of the page it opens on
+    // are pills; outside Aurora the current one is a tongue in the colour of the page it opens on
     stateProperties["pillBar"] = tabOption->documentMode && !isStatic && !isQtQuickControl;
     // a bar that asks for pills only (Dolphin NG's tabs in the title bar: there is no page right under them for a
     // tongue to run into), the current tab a whole pill too
