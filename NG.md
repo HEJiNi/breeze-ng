@@ -117,6 +117,7 @@ Plasma style together. Each colour scheme has the same name as the themes that u
 
 - [Dolphin NG](https://github.com/Morzilla/dolphin-ng) – the file manager with cards and drawn rows, groups and filters one click away, quick actions and work in progress shown on the files ([KDE Store](https://store.kde.org/p/2381561/))
 - [NeoLine](https://github.com/Morzilla/neoline-icons) – the outline icon theme in the screenshots ([KDE Store](https://store.kde.org/p/2381562/))
+- NeoLine Accent Light and Accent Dark – the same outlines in one colour, the accent: deeper for light looks, lighter for dark ones, the system tray included; they take the new colour when an accent is applied in Breeze NG's settings
 - [Aurora icons](https://github.com/Morzilla/neoline-icons#aurora-icons-new) – five new icon themes drawn for the Aurora look (Filo, Vetro, Gemma, Pieno, Velo), in the NeoLine repository and in the installer; not in the packages yet
 - [Dialog NG](https://github.com/Morzilla/dialog-ng) – the Open/Save window of every KDE app in Dolphin NG's look: drawn rows, a quick preview on hover, filters with their counts, the glass sidebar
 - [KWin NG](https://github.com/Morzilla/kwin-ng) – two effects of KWin's (Wayland): *NG Launch*, the pre-screen of a starting program in place of the icon that bounces by the pointer, and *NG Title Tone*, which lets Breeze NG's title bar continue the window; see [below](#kwin-ng-the-pre-screen-and-the-title-tone)

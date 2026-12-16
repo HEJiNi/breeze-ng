@@ -23,6 +23,7 @@
 #include <KService>
 #endif
 
+#include <cstdio>
 #include <QAbstractButton>
 #include <QApplication>
 #include <QButtonGroup>
@@ -259,6 +260,8 @@ QString ngTingedIcon(QString svg, bool on, const QColor &accent)
     return svg;
 }
 
+void ngIconsChanged();
+
 // writes the tinge into the themes' files, or takes it out; false if a file could not be written
 bool ngTingeIcons(QWidget *parent, bool on)
 {
@@ -307,8 +310,62 @@ bool ngTingeIcons(QWidget *parent, bool on)
         whole = out.open(QIODevice::WriteOnly) && out.write(after.toUtf8()) >= 0 && out.commit() && whole;
     }
     wait.setValue(files.size());
+    ngIconsChanged();
+    return whole;
+}
+
+// The outline icons in the accent, NeoLine Accent Light and NeoLine Accent Dark (make-accent.py of neoline-icons): the
+// accent's hue, deeper than the accent in the theme for light looks, lighter in the one for dark looks. The colour is
+// written in their files, the one of now in index.theme (X-NG-Accent): a new accent is that text put in the place of
+// the old one. (An icon theme can ask for the scheme's highlight, but that is the colour under selected text: on the
+// dark scheme a blue too dark for lines.)
+const char *const accentIconThemes[] = {"NeoLine-Accent-Light", "NeoLine-Accent-Dark"};
+
+// (the numbers of tones() in make-accent.py)
+QColor ngIconTone(const QColor &accent, bool dark)
+{
+    const double saturation = accent.hslSaturationF();
+    const double strength = saturation < 0.15 ? saturation : dark ? qBound(0.55, saturation * 1.5, 0.90) : qBound(0.45, saturation * 1.2, 0.80);
+    return QColor::fromHslF(qMax(0.0f, accent.hslHueF()), strength, dark ? 0.78 : 0.35);
+}
+
+QString ngIconThemeDir(const char *theme)
+{
+    return QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("icons/") + QLatin1String(theme), QStandardPaths::LocateDirectory);
+}
+
+// The accent these icons go by: the one that was picked; with Breeze NG's own colours, its blue. (Not ngIconAccent's
+// selection colour then: it is another blue in the light scheme than in the dark one, and the icons would have had to be
+// written again at every change of look)
+QColor ngOutlineAccent()
+{
+    // (a global theme writes the scheme's name in kdedefaults, a folder of its own: read with the rest of the cascade)
+    const QString scheme = KConfig(QStringLiteral("kdeglobals"), KConfig::CascadeConfig).group(QStringLiteral("General")).readEntry("ColorScheme", QString());
+    return ngSetAccent().isEmpty() && scheme.startsWith(QLatin1String("BreezeNG")) ? QColor(0x42, 0x80, 0xc0) : ngIconAccent();
+}
+
+// true when one of the two themes is here in another accent than this one
+bool ngAccentIconsStale(const QColor &accent)
+{
+    for (const char *theme : accentIconThemes) {
+        const QString dir = ngIconThemeDir(theme);
+        if (dir.isEmpty()) {
+            continue;
+        }
+        const QString now = KConfig(dir + QStringLiteral("/index.theme"), KConfig::SimpleConfig).group(QStringLiteral("Icon Theme")).readEntry("X-NG-Accent", QString());
+        const QColor is(now), wanted = ngIconTone(accent, QLatin1String(theme).endsWith(QLatin1String("Dark")));
+        // (a step or two apart is the script's rounding against this one's)
+        if (!now.isEmpty() && is.isValid() && qMax(qAbs(is.red() - wanted.red()), qMax(qAbs(is.green() - wanted.green()), qAbs(is.blue() - wanted.blue()))) > 2) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// the applications that are open load their icons again
+void ngIconsChanged()
+{
 #if HAVE_QTDBUS
-    // the applications that are open load their icons again
     QDBusMessage icons = QDBusMessage::createSignal(QStringLiteral("/KIconLoader"), QStringLiteral("org.kde.KIconLoader"), QStringLiteral("iconChanged"));
     icons << 0;
     QDBusConnection::sessionBus().send(icons);
@@ -316,6 +373,84 @@ bool ngTingeIcons(QWidget *parent, bool on)
     message << 4 << 0; // (4: the icons changed)
     QDBusConnection::sessionBus().send(message);
 #endif
+}
+
+// writes the two themes in this accent; false if a file could not be written
+bool ngAccentIcons(QWidget *parent, const QColor &accent)
+{
+    const QString own = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/icons/");
+    struct Work {
+        QString from, to;
+        QByteArray before, after;
+    };
+    QList<Work> files;
+    for (const char *theme : accentIconThemes) {
+        const QString dir = ngIconThemeDir(theme);
+        if (dir.isEmpty()) {
+            continue;
+        }
+        const QByteArray before = KConfig(dir + QStringLiteral("/index.theme"), KConfig::SimpleConfig).group(QStringLiteral("Icon Theme")).readEntry("X-NG-Accent", QString()).toLatin1();
+        const QByteArray after = ngIconTone(accent, QLatin1String(theme).endsWith(QLatin1String("Dark"))).name().toLatin1();
+        if (before.size() != 7 || before == after) {
+            continue;
+        }
+        // (a theme of the system's: the user's own copy of it is the one written, and the one used from then on)
+        const QString target = own + QLatin1String(theme);
+        QDirIterator all(dir, QDir::Files, QDirIterator::Subdirectories);
+        QString index;
+        while (all.hasNext()) {
+            const QString file = all.next();
+            if (file == dir + QStringLiteral("/index.theme")) {
+                index = file;
+                continue;
+            }
+            files.append({file, target + file.mid(dir.size()), before, after});
+        }
+        // (last: it tells which colour the others have, and a writing cut short is done again from the old one)
+        files.append({index, target + QStringLiteral("/index.theme"), before, after});
+    }
+    if (files.isEmpty()) {
+        return true;
+    }
+    QProgressDialog wait(ngText("Colouring the icons again: a moment…", "Sto ricolorando le icone: un momento…"), QString(), 0, files.size(), parent);
+    wait.setWindowTitle(ngText("Icons", "Icone"));
+    wait.setWindowModality(Qt::WindowModal);
+    wait.setMinimumDuration(0);
+    wait.setValue(0);
+    bool whole = true;
+    for (int i = 0; i < files.size(); ++i) {
+        if (i % 100 == 0) {
+            wait.setValue(i);
+        }
+        const Work &work = files.at(i);
+        QFile in(work.from);
+        if (!in.open(QIODevice::ReadOnly)) {
+            whole = false;
+            continue;
+        }
+        QByteArray text = in.readAll();
+        in.close();
+        if (!text.contains(work.before) && work.from == work.to) {
+            continue;
+        }
+        if (!whole && work.to.endsWith(QLatin1String("/index.theme"))) {
+            continue; // (a file is missing: the theme goes on saying the old colour, and the next time does it again)
+        }
+        text.replace(work.before, work.after);
+        // (beside and renamed, as QSaveFile does, but without its wait for the disk: that is a minute for these
+        // thousands of files, and nothing is lost with them that cannot be written again)
+        QDir().mkpath(QFileInfo(work.to).path());
+        const QString beside = work.to + QStringLiteral(".new");
+        QFile out(beside);
+        const bool written = out.open(QIODevice::WriteOnly) && out.write(text) == text.size() && out.flush();
+        out.close();
+        if (!written || std::rename(QFile::encodeName(beside).constData(), QFile::encodeName(work.to).constData()) != 0) {
+            QFile::remove(beside);
+            whole = false;
+        }
+    }
+    wait.setValue(files.size());
+    ngIconsChanged();
     return whole;
 }
 
@@ -3184,6 +3319,10 @@ void StyleConfig::save()
         }
         m_savedIconAccent = ngIconsTinged();
         m_iconAccent->setChecked(m_savedIconAccent);
+    }
+    // (the outline icons in the accent: under any new accent, also one picked elsewhere since the last time)
+    if (ngAccentIconsStale(ngOutlineAccent()) && !ngAccentIcons(this, ngOutlineAccent())) {
+        QMessageBox::warning(this, ngText("Icons", "Icone"), ngText("Some icons could not be written. Apply again to retry.", "Alcune icone non si sono potute scrivere. Applica di nuovo per riprovare."));
     }
     updateChanged();
 }

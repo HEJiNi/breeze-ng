@@ -1057,7 +1057,7 @@ if want icons; then
     say "NeoLine icons"
     AURORA_FLAGS=""
     [ "$ICON_ACCENT" = 1 ] && AURORA_FLAGS="--accent"
-    if part "NeoLine icons" neoline env SRC="$SRC" AURORA_FLAGS="$AURORA_FLAGS" bash -c "$(declare -f fetch ok warn); GR='' R=''; "'fetch neoline-icons master && python3 "$SRC/neoline-icons/make-icons.py" && python3 "$SRC/neoline-icons/make-aurora.py" $AURORA_FLAGS && python3 "$SRC/neoline-icons/make-accent.py" --out "$HOME/.local/share/icons"'; then
+    if part "NeoLine icons" neoline env SRC="$SRC" AURORA_FLAGS="$AURORA_FLAGS" bash -c "$(declare -f fetch ok warn); GR='' R=''; "'fetch neoline-icons master && python3 "$SRC/neoline-icons/make-icons.py" && python3 "$SRC/neoline-icons/make-aurora.py" $AURORA_FLAGS && python3 "$SRC/neoline-icons/make-accent.py" --accent desktop --out "$HOME/.local/share/icons"'; then
         # only the themes asked for (--icon-themes; the one to use is always kept): the scripts write them all, the
         # others are taken away again, unless one of them is the theme in use
         if [ -n "$ICON_THEMES" ]; then
