@@ -93,6 +93,7 @@ struct Look {
     bool fullSelection = false; // selections in the full accent with white text
     bool accentTint = true; // the text tinged by the accent, as the widget style's palette (Breeze NG's AccentTint)
     int plasmaPanel = 45; // the density of the mask of Plasma's panel (AuroraPlasmaPanel)
+    int sliderStyle = 0; // [Style] SliderStyle: 0 full, 1 small sliders and switches, 2 slim sliders
     int ring = 1; // how rings are drawn (AuroraRing: 0 plain, 1 gradient, 2 glow, 3 ticks)
     int accentText = 0; // titles in the accent (Breeze NG's AccentText: 1 accent, 2 gradient titles, 3 secondary titles too)
     QColor onSelection; // text on a selection, where it is not the scheme's own
@@ -415,6 +416,7 @@ Look readLook()
     look.accentText = qBound(0, common.readEntry("AccentText", 0), 3);
     look.plasmaPanel = qBound(0, common.readEntry("AuroraPlasmaPanel", 45), 100);
     look.ring = qBound(0, common.readEntry("AuroraRing", 1), 3);
+    look.sliderStyle = qBound(0, KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Style")).readEntry("SliderStyle", 0), 2);
     const QString secondAccent = common.readEntry("AuroraSecondAccent", QString());
     look.second = secondAccent.isEmpty() ? QColor() : QColor(secondAccent);
     look.accentRight = common.readEntry("AuroraAccentRight", false);
@@ -2253,6 +2255,79 @@ private:
     bool m_told = false;
 };
 
+// told when Breeze NG's settings change (the titles' option): the themes already handed out lay their colours again
+class LookNotifier : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+Q_SIGNALS:
+    void changed();
+};
+
+// The sizes of the settings (SliderStyle) for Plasma's own sliders and switches: the Plasma style has a picture for each
+// beside the full one, "widgets/slider-small" for "widgets/slider", and here every part of the control is given it.
+// Returns the picture's object (to read its hints from), or nothing where the style has no such picture: the parts
+// then keep the full one. (Asked each time, whatever was set before: a control still being made sets its own after.)
+QObject *dressControl(QQuickItem *item, const QString &picture, const QString &suffix, const char *hint)
+{
+    QObject *found = nullptr;
+    auto give = [&picture](QObject *object, const QString &path) {
+        const QString now = object->property("imagePath").toString();
+        if (now.startsWith(picture) && now != path) {
+            object->setProperty("imagePath", path);
+        }
+        return now.startsWith(picture);
+    };
+    std::function<void(QQuickItem *, const QString &)> walk = [&](QQuickItem *part, const QString &path) {
+        give(part, path);
+        if (auto svg = part->property("svg").value<QObject *>(); svg && give(svg, path)) {
+            found = svg;
+        }
+        const auto children = part->childItems();
+        for (QQuickItem *child : children) {
+            walk(child, path);
+        }
+    };
+    walk(item, picture + suffix);
+    if (found && !suffix.isEmpty()) {
+        bool there = false;
+        QMetaObject::invokeMethod(found, "hasElement", Q_RETURN_ARG(bool, there), Q_ARG(QString, QString::fromLatin1(hint)));
+        if (!there) {
+            walk(item, picture);
+            return nullptr;
+        }
+    }
+    return found;
+}
+
+// a switch of Plasma's own, in the size of the settings (its indicator follows the picture's hints by itself)
+class SwitchSize : public QObject
+{
+    Q_OBJECT
+public:
+    SwitchSize(QObject *control, const Look *look, LookNotifier *notifier)
+        : QObject(control)
+        , m_look(look)
+    {
+        connect(notifier, &LookNotifier::changed, this, &SwitchSize::lay);
+        connect(control, SIGNAL(indicatorChanged()), this, SLOT(lay()));
+        QTimer::singleShot(0, this, &SwitchSize::lay);
+        QTimer::singleShot(300, this, &SwitchSize::lay);
+    }
+
+public Q_SLOTS:
+    void lay()
+    {
+        if (auto indicator = parent()->property("indicator").value<QQuickItem *>()) {
+            dressControl(indicator, QStringLiteral("widgets/switch"), m_look->sliderStyle == 1 ? QStringLiteral("-small") : QString(), "hint-bar-size");
+        }
+    }
+
+private:
+    const Look *m_look;
+};
+
 // A slider of Plasma's own (org.kde.plasma.components): its filled part reaches the knob's far side.
 //
 // The widget style's slider is a pill that the accent fills from its start up to and round the knob, a white disc
@@ -2266,10 +2341,12 @@ class SliderFill : public QObject
 {
     Q_OBJECT
 public:
-    explicit SliderFill(QObject *slider)
+    SliderFill(QObject *slider, const Look *look, LookNotifier *notifier)
         : QObject(slider)
         , m_slider(slider)
+        , m_look(look)
     {
+        connect(notifier, &LookNotifier::changed, this, &SliderFill::lay);
         connect(slider, SIGNAL(positionChanged()), this, SLOT(lay()));
         connect(slider, SIGNAL(widthChanged()), this, SLOT(lay()));
         connect(slider, SIGNAL(backgroundChanged()), this, SLOT(lay()));
@@ -2284,10 +2361,10 @@ public Q_SLOTS:
     {
         auto background = m_slider->property("background").value<QQuickItem *>();
         auto handle = m_slider->property("handle").value<QQuickItem *>();
-        if (!background || !handle || background->property("imagePath").toString() != QLatin1String("widgets/slider") || !m_slider->property("horizontal").toBool()
-            || m_slider->property("mirrored").toBool()) {
+        if (!background || !handle || !background->property("imagePath").toString().startsWith(QLatin1String("widgets/slider"))) {
             return;
         }
+        const bool horizontal = m_slider->property("horizontal").toBool();
         QQuickItem *fill = nullptr;
         const auto parts = background->childItems();
         for (QQuickItem *part : parts) {
@@ -2297,6 +2374,30 @@ public Q_SLOTS:
             }
         }
         if (!fill) {
+            return;
+        }
+        // the size of the settings: the parts' picture, and the knob's room from its hint (read once by Plasma's rule)
+        const QString picture = QStringLiteral("widgets/slider");
+        const QString size = m_look->sliderStyle == 1 ? QStringLiteral("-small")
+            : m_look->sliderStyle == 2                ? (horizontal ? QStringLiteral("-slim") : QStringLiteral("-slim-vertical"))
+                                                      : QString();
+        QObject *svg = dressControl(handle, picture, size, "hint-handle-size");
+        const bool slim = svg && m_look->sliderStyle == 2;
+        dressControl(background, picture, svg ? size : QString(), "hint-handle-size");
+        if (!svg) { // (a Plasma style without this size: the full one's picture, and its room too)
+            svg = dressControl(handle, picture, QString(), "hint-handle-size");
+        }
+        // (across, always the room of the full one, the groove in its middle: a small slider lower than a line of text
+        // stood against the label over it, and off the one beside it)
+        QSizeF room;
+        if (svg && QMetaObject::invokeMethod(svg, "elementSize", Q_RETURN_ARG(QSizeF, room), Q_ARG(QString, QStringLiteral("hint-handle-size"))) && !room.isEmpty()) {
+            room = horizontal ? QSizeF(room.width(), qMax(24.0, room.height())) : QSizeF(qMax(24.0, room.width()), room.height());
+        }
+        if (!room.isEmpty() && QSizeF(handle->implicitWidth(), handle->implicitHeight()) != room) {
+            QQmlProperty(handle, QStringLiteral("implicitWidth")).write(room.width());
+            QQmlProperty(handle, QStringLiteral("implicitHeight")).write(room.height());
+        }
+        if (!horizontal || m_slider->property("mirrored").toBool()) {
             return;
         }
         if (m_handle != handle) {
@@ -2311,23 +2412,15 @@ public Q_SLOTS:
         const qreal way = handle->x() - background->x();
         const qreal knob = qMax<qreal>(1.0, handle->width());
         // (written as QML would: Plasma's own rule for the width goes, or it would lay it again at the next change)
-        QQmlProperty(fill, QStringLiteral("width")).write(qMax(knob, way + knob));
+        // (slim: to the knob's middle, and the empty band at the picture's end)
+        QQmlProperty(fill, QStringLiteral("width")).write(slim ? way + knob / 2.0 + 4.0 : qMax(knob, way + knob));
         QQmlProperty(fill, QStringLiteral("opacity")).write(qBound(0.0, way / (knob / 2.0), 1.0));
     }
 
 private:
     QObject *m_slider;
+    const Look *m_look;
     QPointer<QQuickItem> m_handle;
-};
-
-// told when Breeze NG's settings change (the titles' option): the themes already handed out lay their colours again
-class LookNotifier : public QObject
-{
-    Q_OBJECT
-public:
-    using QObject::QObject;
-Q_SIGNALS:
-    void changed();
 };
 
 class BreezeNgKirigamiFactory : public PlatformPluginFactory
@@ -2454,7 +2547,10 @@ public:
 #ifdef BREEZE_NG_PLASMA_STYLE
         // (a slider of Plasma's own asks for a theme, for its pictures' colours: that is where it is met)
         if (theme && m_look.aurora && parent && parent->inherits("QQuickSlider") && !parent->findChild<SliderFill *>(QString(), Qt::FindDirectChildrenOnly)) {
-            new SliderFill(parent);
+            new SliderFill(parent, &m_look, m_notifier);
+        }
+        if (theme && m_look.aurora && parent && parent->inherits("QQuickSwitch") && !parent->findChild<SwitchSize *>(QString(), Qt::FindDirectChildrenOnly)) {
+            new SwitchSize(parent, &m_look, m_notifier);
         }
         // in Plasma (the shell's panels and popups) only the titles, as the windows have them: the glass and the
         // rest of the colours are the Plasma style's own

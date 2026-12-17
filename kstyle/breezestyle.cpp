@@ -1842,16 +1842,19 @@ int Style::pixelMetric(PixelMetric metric, const QStyleOption *option, const QWi
 
     // sliders
     case PM_SliderThickness:
+        // (a small slider keeps the room of a full one across: lower than a line of text, the forms of Kirigami could
+        // not centre the label beside it, which stood 2 px under it)
+        return _helper->isAurora() ? Metrics::Slider_AuroraThickness : Metrics::Slider_ControlThickness;
     case PM_SliderControlThickness:
     case PM_SliderLength:
-        return _helper->isAurora() ? Metrics::Slider_AuroraThickness : Metrics::Slider_ControlThickness;
+        return sliderThickness();
 
     // checkboxes and radio buttons
     case PM_IndicatorWidth:
     case PM_IndicatorHeight:
     case PM_ExclusiveIndicatorWidth:
     case PM_ExclusiveIndicatorHeight:
-        return Metrics::CheckBox_Size;
+        return checkBoxSize();
 
     case PM_CheckBoxLabelSpacing:
     case PM_RadioButtonLabelSpacing:
@@ -4017,7 +4020,12 @@ void Style::loadConfiguration()
     // read again above, but the windows kept what they had painted until something repainted them by chance. A
     // moment later, so that every window has had the change too.
     // The titles (AccentText) are laid in when a label is polished: the labels already open take the option again
-    QTimer::singleShot(0, this, [this] {
+    // (the size of check boxes, when it changed: the buttons keep the size they worked out until their style changes, and
+    // one laid out with a smaller box cut its label)
+    const int box = checkBoxSize();
+    const bool resized = _checkBoxSize > 0 && _checkBoxSize != box;
+    _checkBoxSize = box;
+    QTimer::singleShot(0, this, [this, resized] {
         const auto widgets = QApplication::topLevelWidgets();
         for (QWidget *widget : widgets) {
             const auto labels = widget->findChildren<QLabel *>();
@@ -4029,6 +4037,16 @@ void Style::loadConfiguration()
                 const auto children = widget->findChildren<QWidget *>();
                 for (QWidget *child : children) {
                     child->update();
+                }
+            }
+            if (resized) {
+                const auto buttons = widget->findChildren<QAbstractButton *>();
+                for (QAbstractButton *button : buttons) {
+                    if (qobject_cast<QCheckBox *>(button) || qobject_cast<QRadioButton *>(button)) {
+                        QEvent changed(QEvent::StyleChange);
+                        QApplication::sendEvent(button, &changed);
+                        button->updateGeometry();
+                    }
                 }
             }
         }
@@ -4044,7 +4062,7 @@ QRect Style::pushButtonContentsRect(const QStyleOption *option, const QWidget *)
 //___________________________________________________________________________________________________________________
 QRect Style::checkBoxContentsRect(const QStyleOption *option, const QWidget *) const
 {
-    return visualRect(option, option->rect.adjusted(Metrics::CheckBox_Size + Metrics::CheckBox_ItemSpacing, 0, 0, 0));
+    return visualRect(option, option->rect.adjusted(checkBoxSize() + Metrics::CheckBox_ItemSpacing, 0, 0, 0));
 }
 
 //___________________________________________________________________________________________________________________
@@ -4658,7 +4676,7 @@ QRect Style::groupBoxSubControlRect(const QStyleOptionComplex *option, SubContro
             titleHeight = groupBoxOption->fontMetrics.height();
         }
         if (checkable) {
-            titleHeight = qMax(titleHeight, int(Metrics::CheckBox_Size));
+            titleHeight = qMax(titleHeight, checkBoxSize());
         }
 
         // add margin
@@ -4701,8 +4719,8 @@ QRect Style::groupBoxSubControlRect(const QStyleOptionComplex *option, SubContro
         }
 
         if (checkable) {
-            titleHeight = qMax(titleHeight, int(Metrics::CheckBox_Size));
-            titleWidth += Metrics::CheckBox_Size;
+            titleHeight = qMax(titleHeight, checkBoxSize());
+            titleWidth += checkBoxSize();
             if (!emptyText) {
                 titleWidth += Metrics::CheckBox_ItemSpacing;
             }
@@ -4718,10 +4736,10 @@ QRect Style::groupBoxSubControlRect(const QStyleOptionComplex *option, SubContro
 
         if (subControl == SC_GroupBoxCheckBox) {
             // vertical centering
-            titleRect = centerRect(titleRect, titleWidth, Metrics::CheckBox_Size);
+            titleRect = centerRect(titleRect, titleWidth, checkBoxSize());
 
             // horizontal positioning
-            const QRect subRect(titleRect.topLeft(), QSize(Metrics::CheckBox_Size, titleRect.height()));
+            const QRect subRect(titleRect.topLeft(), QSize(checkBoxSize(), titleRect.height()));
             return visualRect(option->direction, titleRect, subRect);
 
         } else {
@@ -4732,7 +4750,7 @@ QRect Style::groupBoxSubControlRect(const QStyleOptionComplex *option, SubContro
             // horizontal positioning
             auto subRect(titleRect);
             if (checkable) {
-                subRect.adjust(Metrics::CheckBox_Size + Metrics::CheckBox_ItemSpacing, 0, 0, 0);
+                subRect.adjust(checkBoxSize() + Metrics::CheckBox_ItemSpacing, 0, 0, 0);
             }
             return visualRect(option->direction, titleRect, subRect);
         }
@@ -5112,7 +5130,10 @@ QRect Style::sliderSubControlRect(const QStyleOptionComplex *option, SubControl 
     const bool aurora = _helper->isAurora();
     auto rect(sliderRectWithoutTickMarks(sliderOption, aurora));
     // (Aurora: the pill is as thick as the knob's place, its round ends are where the knob stops)
-    const int thickness = aurora ? Metrics::Slider_AuroraThickness : Metrics::Slider_ControlThickness;
+    const int thickness = sliderThickness();
+    if (smallControls() && isSwitch(sliderOption)) { // (a switch made before the option was changed has the room of a full one)
+        rect = centerRect(rect, qMin<int>(rect.width(), Metrics::Switch_SmallWidth), rect.height());
+    }
 
     switch (subControl) {
     case SC_SliderHandle: {
@@ -5162,10 +5183,11 @@ QSize Style::checkBoxSizeFromContents(const QStyleOption *option, const QSize &c
     size = expandSize(size, 0, Metrics::CheckBox_FocusMarginWidth);
 
     // make sure there is enough height for indicator
+    // (a small box keeps the height of a full one: the label beside it in a form is centred on it, as on a slider)
     size.setHeight(qMax(size.height(), int(Metrics::CheckBox_Size)));
 
     // Add space for the indicator
-    size.rwidth() += Metrics::CheckBox_Size;
+    size.rwidth() += checkBoxSize();
 
     auto buttonOption = qstyleoption_cast<const QStyleOptionButton *>(option);
     if (!buttonOption) {
@@ -5260,6 +5282,42 @@ QSize Style::spinBoxSizeFromContents(const QStyleOption *option, const QSize &co
     }
 
     return size;
+}
+
+// the small controls of the settings (SliderStyle): sliders, switches and check boxes in the same form, smaller
+bool Style::smallControls() const
+{
+    return _helper->isAurora() && StyleConfigData::sliderStyle() == 1;
+}
+
+int Style::checkBoxSize() const
+{
+    return smallControls() ? Metrics::CheckBox_SmallSize : Metrics::CheckBox_Size;
+}
+
+int Style::sliderThickness() const
+{
+    return !_helper->isAurora() ? Metrics::Slider_ControlThickness : smallControls() ? Metrics::Slider_SmallThickness : Metrics::Slider_AuroraThickness;
+}
+
+// a slider whose one step is its whole length: a switch (ng/qqc2-style, NgSwitchIndicator.qml)
+bool Style::isSwitch(const QStyleOptionSlider *option)
+{
+    return option->minimum == 0 && option->maximum == 1000 && option->singleStep >= 1000;
+}
+
+// The place a check box or radio button is drawn in. A small one is the full one's drawing, scaled: its mark, dot, ring
+// and round corners keep their proportions. (The painter is changed: to be called between save and restore.)
+QRectF Style::boxPlace(QPainter *painter, const QRect &rect) const
+{
+    if (!smallControls()) {
+        return rect;
+    }
+    const QPointF centre = QRectF(rect).center();
+    const qreal full = Metrics::CheckBox_Size;
+    painter->translate(centre);
+    painter->scale(14.0 / 18.0, 14.0 / 18.0);
+    return QRectF(-full / 2, -full / 2, full, full);
 }
 
 int Style::sliderTickMarksLength(bool aurora)
@@ -5504,7 +5562,7 @@ QSize Style::menuItemSizeFromContents(const QStyleOption *option, const QSize &c
 
         // add checkbox indicator width
         if (menuItemOption->menuHasCheckableItems) {
-            leftColumnWidth += Metrics::CheckBox_Size + Metrics::MenuItem_ItemSpacing;
+            leftColumnWidth += checkBoxSize() + Metrics::MenuItem_ItemSpacing;
         }
 
         // add spacing for accelerator
@@ -5525,7 +5583,7 @@ QSize Style::menuItemSizeFromContents(const QStyleOption *option, const QSize &c
 
         // make sure height is large enough for icon and arrow
         size.setHeight(qMax(size.height(), int(Metrics::MenuButton_IndicatorWidth)));
-        size.setHeight(qMax(size.height(), int(Metrics::CheckBox_Size)));
+        size.setHeight(qMax(size.height(), checkBoxSize()));
         size.setHeight(qMax(size.height(), iconWidth));
         size.setHeight(size.height() + 1); // Make sure to add one pixel here to follow QQC2 style more closely
         return expandSize(size, Metrics::MenuItem_MarginWidth, Metrics::MenuItem_MarginHeight);
@@ -5558,7 +5616,7 @@ QSize Style::menuItemSizeFromContents(const QStyleOption *option, const QSize &c
             }
 
             if (menuItemOption->menuHasCheckableItems) {
-                h = qMax(h, Metrics::CheckBox_Size);
+                h = qMax(h, checkBoxSize());
             }
 
             h = qMax(h, Metrics::MenuButton_IndicatorWidth);
@@ -7214,9 +7272,10 @@ bool Style::drawIndicatorCheckBoxPrimitive(const QStyleOption *option, QPainter 
     if (!enabled) {
         painter->setOpacity(painter->opacity() * 0.45);
     }
-    _helper->renderCheckBoxBackground(painter, rect, palette, checkBoxState, hasHighlightNeutral(widget, option, mouseOver), sunken, animation);
+    const QRectF box = boxPlace(painter, rect);
+    _helper->renderCheckBoxBackground(painter, box, palette, checkBoxState, hasHighlightNeutral(widget, option, mouseOver), sunken, animation);
     _helper
-        ->renderCheckBox(painter, rect, palette, mouseOver, checkBoxState, target, hasHighlightNeutral(widget, option, mouseOver), sunken, animation, opacity);
+        ->renderCheckBox(painter, box, palette, mouseOver, checkBoxState, target, hasHighlightNeutral(widget, option, mouseOver), sunken, animation, opacity);
     painter->restore();
     return true;
 }
@@ -7256,9 +7315,10 @@ bool Style::drawIndicatorRadioButtonPrimitive(const QStyleOption *option, QPaint
     if (!enabled) {
         painter->setOpacity(painter->opacity() * 0.45); // (as a check box that cannot be used)
     }
-    _helper->renderRadioButtonBackground(painter, rect, palette, radioButtonState, hasHighlightNeutral(styleObject, option, mouseOver), sunken, animation);
+    const QRectF box = boxPlace(painter, rect);
+    _helper->renderRadioButtonBackground(painter, box, palette, radioButtonState, hasHighlightNeutral(styleObject, option, mouseOver), sunken, animation);
     _helper->renderRadioButton(painter,
-                               rect,
+                               box,
                                palette,
                                mouseOver,
                                radioButtonState,
@@ -8524,9 +8584,9 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
     QRect checkBoxRect;
     if (menuItemOption->menuHasCheckableItems) {
         checkBoxRect = QRect(contentsRect.left() - Metrics::MenuItem_TextLeftMargin,
-                             contentsRect.top() + (contentsRect.height() - Metrics::CheckBox_Size) / 2,
-                             Metrics::CheckBox_Size,
-                             Metrics::CheckBox_Size);
+                             contentsRect.top() + (contentsRect.height() - checkBoxSize()) / 2,
+                             checkBoxSize(),
+                             checkBoxSize());
         contentsRect.setLeft(checkBoxRect.right() + (Metrics::MenuItem_TextLeftMargin));
     }
 
@@ -8537,15 +8597,21 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
         // checkbox state
 
         CheckBoxState state(menuItemOption->checked ? CheckOn : CheckOff);
-        _helper->renderCheckBoxBackground(painter, checkBoxRect, palette, state, false, sunken);
-        _helper->renderCheckBox(painter, checkBoxRect, palette, selected, state, state, false, sunken);
+        painter->save();
+        const QRectF box = boxPlace(painter, checkBoxRect);
+        _helper->renderCheckBoxBackground(painter, box, palette, state, false, sunken);
+        _helper->renderCheckBox(painter, box, palette, selected, state, state, false, sunken);
+        painter->restore();
 
     } else if (menuItemOption->checkType == QStyleOptionMenuItem::Exclusive) {
         checkBoxRect = visualRect(option, checkBoxRect);
 
         const bool active(menuItemOption->checked);
-        _helper->renderRadioButtonBackground(painter, checkBoxRect, palette, active ? RadioOn : RadioOff, false, sunken);
-        _helper->renderRadioButton(painter, checkBoxRect, palette, selected, active ? RadioOn : RadioOff, false, sunken);
+        painter->save();
+        const QRectF box = boxPlace(painter, checkBoxRect);
+        _helper->renderRadioButtonBackground(painter, box, palette, active ? RadioOn : RadioOff, false, sunken);
+        _helper->renderRadioButton(painter, box, palette, selected, active ? RadioOn : RadioOff, false, sunken);
+        painter->restore();
     }
 
     // icon
@@ -10735,7 +10801,17 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
         const bool dark = Helper::isDark(palette);
         const QColor ink = Helper::ink(palette);
         const qreal thickness = horizontal ? grooveRect.height() : grooveRect.width();
-        const qreal radius = thickness / 2.0;
+        // The slim slider: a line from knob to knob in the middle of the pill's room, the knob over it. Not for a switch,
+        // which stays a pill
+        const bool slim = StyleConfigData::sliderStyle() == 2 && !isSwitch(sliderOption);
+        const qreal knobSide = slim ? Metrics::Slider_SlimKnob : smallControls() ? Metrics::Slider_SmallKnob : thickness - 6.0;
+        QRectF line(grooveRect);
+        if (slim) {
+            const qreal across = (thickness - Metrics::Slider_SlimGroove) / 2.0;
+            const qreal along = (thickness - Metrics::Slider_SlimKnob) / 2.0;
+            line.adjust(horizontal ? along : across, horizontal ? across : along, horizontal ? -along : -across, horizontal ? -across : -along);
+        }
+        const qreal radius = qMin(line.width(), line.height()) / 2.0;
         const bool neutral = hasHighlightNeutral(widget, option, mouseOver, hasFocus);
         // where the knob is at the start: the filled part runs from there to the knob
         QStyleOptionSlider atStart(*sliderOption);
@@ -10752,8 +10828,11 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
         }
         if (sliderOption->subControls & SC_SliderGroove) {
             // the pill: the veil of a field (Helper::renderAuroraPillField), a frost with a fine edge on a light scheme
-            QRectF pill(grooveRect);
-            if (dark) {
+            QRectF pill(line);
+            if (slim) { // (a thin line of frost could not be told from a light window: a veil of ink in both schemes)
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(_helper->alphaColor(ink, dark ? 0.18 : 0.16));
+            } else if (dark) {
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(QColor(255, 255, 255, 28));
             } else {
@@ -10771,11 +10850,25 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 fill.setAlphaF(fill.alphaF() * shown);
                 QRectF part = start.united(knobPlace);
                 if (horizontal) {
-                    part.setTop(grooveRect.top());
-                    part.setBottom(grooveRect.top() + grooveRect.height());
+                    part.setTop(line.top());
+                    part.setBottom(line.bottom());
                 } else {
-                    part.setLeft(grooveRect.left());
-                    part.setRight(grooveRect.left() + grooveRect.width());
+                    part.setLeft(line.left());
+                    part.setRight(line.right());
+                }
+                if (slim) {
+                    // (to the knob's middle: past it the colour showed on its far side)
+                    const QPointF knobAt = knobPlace.center();
+                    if (horizontal && knobAt.x() >= start.center().x()) {
+                        part.setRight(knobAt.x());
+                    } else if (horizontal) {
+                        part.setLeft(knobAt.x());
+                    } else if (knobAt.y() >= start.center().y()) {
+                        part.setBottom(knobAt.y());
+                    } else {
+                        part.setTop(knobAt.y());
+                    }
+                    part &= line;
                 }
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(fill);
@@ -10805,8 +10898,7 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
         // the knob: white in both schemes, 6 px smaller than the pill, lifted by a soft shadow
         if (sliderOption->subControls & SC_SliderHandle) {
             const bool sunken(state & (State_On | State_Sunken));
-            const qreal side = thickness - 6.0;
-            QRectF knob(0, 0, side, side);
+            QRectF knob(0, 0, knobSide, knobSide);
             knob.moveCenter(knobPlace.center());
             painter->setPen(Qt::NoPen);
             painter->setBrush(QColor(0, 0, 0, dark ? 70 : 40));

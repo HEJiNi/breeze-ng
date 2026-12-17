@@ -6,6 +6,7 @@
  */
 
 #include "breezestyleconfig.h"
+#include "../../ng/ngcatalogue.h"
 
 #include "../breeze.h"
 #include "../config-breeze.h"
@@ -94,11 +95,33 @@ namespace Breeze
 {
 namespace
 {
-// the page is written in English and Italian (the language of the session picks)
+// The texts are written here in English and in Italian; the other languages are catalogues, po/<language>/breeze-ng.po
+// (see ng/translations/README.md), looked up by the English text (NgCatalogue). Not KDE's i18n: that one wants its "%1"
+// filled in by the same call, and these texts are used as they are, or filled in by QString::arg().
+const NgCatalogue &ngCatalogue()
+{
+    static const NgCatalogue catalogue("breeze-ng", BREEZE_NG_LOCALEDIR);
+    return catalogue;
+}
+
+// The texts must be written out in the call, or inside NG_TEXT where a table holds them: ng/translations/update.sh
+// reads the source.
+#define NG_TEXT(english) english
 QString ngText(const char *english, const char *italian)
 {
-    static const bool italianSession = QLocale::system().language() == QLocale::Italian || qEnvironmentVariable("LANGUAGE").startsWith(QLatin1String("it"));
-    return QString::fromUtf8(italianSession ? italian : english);
+    return ngCatalogue().text(english, italian);
+}
+
+// the same, with a word on what it is about: for an English text that other languages say in two ways
+QString ngTextc(const char *context, const char *english, const char *italian)
+{
+    return ngCatalogue().text(context, english, italian);
+}
+
+// a text that goes with a number, in the form that number asks for (a language may have more than two)
+QString ngTextn(qint64 count, const char *one, const char *many, const char *oneItalian, const char *manyItalian)
+{
+    return ngCatalogue().text(count, one, many, oneItalian, manyItalian);
 }
 
 // how long an animation lasts, from fast to slow: the speed slider picks one
@@ -729,6 +752,42 @@ NgPicture ngFocusPicture(bool glow)
     };
 }
 
+//* a slider with a switch and a check box under it (SliderStyle: 0 full, 1 small, 2 slim sliders), as the style draws them
+NgPicture ngControlsPicture(int style)
+{
+    return [style](QPainter &p, const QRectF &area, const QPalette &palette) {
+        const bool slim = style == 2, small = style == 1;
+        const QColor veil = ngInk(palette, 0.18), accent = ngAccent(palette);
+        auto pill = [&](const QRectF &track, qreal at, qreal knob, qreal past) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(veil);
+            p.drawRoundedRect(track, track.height() / 2, track.height() / 2);
+            p.setBrush(accent);
+            p.drawRoundedRect(QRectF(track.left(), track.top(), at - track.left() + past, track.height()), track.height() / 2, track.height() / 2);
+            p.setBrush(Qt::white);
+            p.drawEllipse(QPointF(at, track.center().y()), knob / 2, knob / 2);
+        };
+        const qreal width = area.width() * 0.70, left = area.center().x() - width / 2;
+        const qreal sliderHeight = slim ? 6 : small ? 16 : 24, above = area.center().y() - 17, below = area.center().y() + 17;
+        pill(QRectF(left, above - sliderHeight / 2, width, sliderHeight), left + width * 0.6, slim ? 16 : small ? 12 : 18, slim ? 0 : sliderHeight / 2);
+        const qreal height = small ? 16 : 24, length = small ? 30 : 44;
+        pill(QRectF(left, below - height / 2, length, height), left + length - height / 2, small ? 12 : 18, height / 2);
+        const qreal side = small ? 14 : 18;
+        const QRectF box(left + 60, below - side / 2, side, side);
+        p.setBrush(accent);
+        p.drawRoundedRect(box, side / 3, side / 3);
+        p.setPen(QPen(Qt::white, side / 9, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+        p.setBrush(Qt::NoBrush);
+        p.drawPolyline(QPolygonF{{box.left() + side * 0.28, box.center().y()}, {box.left() + side * 0.44, box.bottom() - side * 0.33}, {box.left() + side * 0.75, box.top() + side * 0.33}});
+        p.setPen(Qt::NoPen);
+        p.setBrush(accent);
+        const QRectF round(box.right() + 10, box.top(), side, side);
+        p.drawEllipse(round);
+        p.setBrush(Qt::white);
+        p.drawEllipse(round.center(), side * 0.2, side * 0.2);
+    };
+}
+
 //* a button and the menu it opened: one shape, or two
 NgPicture ngMenuPicture(bool joined)
 {
@@ -1355,6 +1414,11 @@ protected:
         if (!isEnabled()) {
             p.setOpacity(0.45);
         }
+        if (StyleConfigData::sliderStyle() == 1) { // (small controls: the same switch, at the same end of its row)
+            p.translate(44, 13);
+            p.scale(30.0 / 44.0, 30.0 / 44.0);
+            p.translate(-44, -13);
+        }
         const QRectF track(2, 2, 42, 22);
         if (hasFocus()) {
             p.setPen(QPen(ngInk(palette(), 0.40), 1));
@@ -1590,20 +1654,20 @@ struct EffectInfo {
     bool wanted; // the look is better with it (KDE Rounded Corners: without)
 };
 const EffectInfo ngEffects[] = {
-    {"better_blur_dx", "Better Blur DX", "Better Blur DX",
-     "Blurs the desktop behind Glass windows and menus, and behind the sidebar of Dolphin NG. Another project's.",
+    {"better_blur_dx", NG_TEXT("Better Blur DX"), "Better Blur DX",
+     NG_TEXT("Blurs the desktop behind Glass windows and menus, and behind the sidebar of Dolphin NG. Another project's."),
      "La sfocatura del desktop dietro finestre e menu in Glass, e dietro la barra laterale di Dolphin NG. Di un altro progetto.",
      "https://github.com/xarblu/kwin-effects-better-blur-dx", false, true},
-    {"ng_launch", "NG Launch", "NG Launch",
-     "The pre-screen while a program starts: see “Program start”.",
+    {"ng_launch", NG_TEXT("NG Launch"), "NG Launch",
+     NG_TEXT("The pre-screen while a program starts: see “Program start”."),
      "La pre-finestra mentre un programma si apre: vedi «Avvio dei programmi».",
      "https://github.com/Morzilla/kwin-ng", true, true},
-    {"ng_titletone", "NG Title Tone", "NG Title Tone",
-     "The title bar continues the window: it takes the colour of the top of the program. See “Windows”.",
+    {"ng_titletone", NG_TEXT("NG Title Tone"), "NG Title Tone",
+     NG_TEXT("The title bar continues the window: it takes the colour of the top of the program. See “Windows”."),
      "La barra del titolo continua la finestra: prende il colore della parte alta del programma. Vedi «Finestre».",
      "https://github.com/Morzilla/kwin-ng", true, true},
-    {"kwin4_effect_shapecorners", "KDE Rounded Corners", "Angoli arrotondati di KDE",
-     "Not needed with Breeze NG, which rounds the windows itself: with this effect on, the outline of the windows breaks at the corners. Better off. Another project's.",
+    {"kwin4_effect_shapecorners", NG_TEXT("KDE Rounded Corners"), "Angoli arrotondati di KDE",
+     NG_TEXT("Not needed with Breeze NG, which rounds the windows itself: with this effect on, the outline of the windows breaks at the corners. Better off. Another project's."),
      "Con Breeze NG non serve, le finestre le arrotonda già lui: con questo effetto attivo il bordo delle finestre si interrompe negli angoli. Meglio spento. Di un altro progetto.",
      "https://github.com/matinlotfali/KDE-Rounded-Corners", false, false},
 };
@@ -2189,7 +2253,7 @@ StyleConfig::StyleConfig(QWidget *parent)
     add(QStringLiteral("view-sidetree"), ngText("Sidebars and views", "Barre laterali e viste"), pageViews());
     add(QStringLiteral("window"), ngText("Windows", "Finestre"), pageWindows());
     add(QStringLiteral("system-run"), ngText("Program start", "Avvio dei programmi"), pageLaunch());
-    m_desktopIndex = add(QStringLiteral("user-desktop"), QStringLiteral("Desktop"), pageDesktop());
+    m_desktopIndex = add(QStringLiteral("user-desktop"), ngText("Desktop", "Desktop"), pageDesktop());
     add(QStringLiteral("help-about"), ngText("About", "Informazioni"), pageAbout());
     m_built = true;
     NgWheelPasses::on(this);
@@ -2697,6 +2761,17 @@ QWidget *StyleConfig::pageControls()
         m_viewFocus = toggle(s, ngText("Focus indicator in lists", "Indicatore del fuoco negli elenchi"));
     }
     {
+        QVBoxLayout *s = section(body, ngText("Sliders, switches and check boxes", "Cursori, interruttori e caselle"), ngText("In windows and in Plasma's popups.", "Nelle finestre e nei riquadri di Plasma."));
+        auto *tiles = new NgTiles(3, 84, s->parentWidget());
+        tiles->addTile(ngControlsPicture(0), ngText("Full", "Pieni"), ngText("The slider is a pill, as the switches", "Il cursore è una pillola, come gli interruttori"));
+        tiles->addTile(ngControlsPicture(1), ngText("Small", "Piccoli"), ngText("The same, all of them smaller", "Uguali, ma tutti più piccoli"));
+        tiles->addTile(ngControlsPicture(2), ngText("Slim sliders", "Cursori sottili"), ngText("A thin line with a knob", "Una linea sottile con il pomello"));
+        s->addWidget(tiles);
+        m_sliderStyle = tiles;
+        watch(m_sliderStyle);
+        m_auroraOnly << s->parentWidget();
+    }
+    {
         QVBoxLayout *s = section(body, ngText("Menus", "Menu"));
         auto *tiles = new NgTiles(2, 80, s->parentWidget());
         tiles->addTile(ngMenuPicture(true), ngText("Joined to the button", "Uniti al pulsante"), ngText("A menu and the button that opened it are one shape", "Il menu e il suo pulsante sono una forma sola"));
@@ -2783,7 +2858,7 @@ QWidget *StyleConfig::pageWindows()
         m_titleAlignment = segment(s, ngText("Title alignment", "Allineamento del titolo"), QString(),
                                    {ngText("Left", "Sinistra"), ngText("Centre", "Centro"), ngText("Centre (full width)", "Centro (tutta la larghezza)"), ngText("Right", "Destra")});
         m_buttonSize = segment(s, ngText("Button size", "Dimensione dei pulsanti"), QString(),
-                               {ngText("Tiny", "Minuscoli"), ngText("Small", "Piccoli"), ngText("Medium", "Medi"), ngText("Large", "Grandi"), ngText("Very large", "Molto grandi")});
+                               {ngText("Tiny", "Minuscoli"), ngTextc("size of the buttons", "Small", "Piccoli"), ngTextc("size of the buttons", "Medium", "Medi"), ngTextc("size of the buttons", "Large", "Grandi"), ngTextc("size of the buttons", "Very large", "Molto grandi")});
         m_outlineClose = toggle(s, ngText("A circle around the close button", "Cerchio attorno al pulsante di chiusura"));
         m_backgroundGradient = toggle(s, ngText("Background gradient in the title bar", "Sfumatura di sfondo nella barra"));
     }
@@ -2792,7 +2867,7 @@ QWidget *StyleConfig::pageWindows()
                                  ngText("One shadow for windows, menus and tooltips: the decoration and the style read the same setting.",
                                         "Una sola ombra per finestre, menu e suggerimenti: la decorazione e lo stile leggono la stessa impostazione."));
         m_shadowSize = segment(s, ngText("Shadow of windows, menus and tooltips", "Ombra di finestre, menu e suggerimenti"), QString(),
-                               {ngText("None", "Nessuna"), ngText("Small", "Piccola"), ngText("Medium", "Media"), ngText("Large", "Grande"), ngText("Very large", "Molto grande")});
+                               {ngText("None", "Nessuna"), ngTextc("size of the shadow", "Small", "Piccola"), ngTextc("size of the shadow", "Medium", "Media"), ngTextc("size of the shadow", "Large", "Grande"), ngTextc("size of the shadow", "Very large", "Molto grande")});
         m_shadowStrength = sliderIn(s, ngText("Shadow strength", "Intensità delle ombre"), QString(), 25, 255, &m_shadowStrengthValue);
         m_outline = toggle(s, ngText("Outline of the window", "Contorno della finestra"));
         m_roundedCorners = toggle(s, ngText("Round bottom corners on windows without borders", "Angoli bassi arrotondati nelle finestre senza bordi"));
@@ -2901,7 +2976,7 @@ QWidget *StyleConfig::pageLaunch()
         m_launchDelay->setSingleStep(10);
         m_launchDelay->setPageStep(50);
         m_launchDissolve = segment(s, ngText("Dissolving into the real window", "Dissolvenza nella finestra vera"), QString(),
-                                   {ngText("At once", "Immediata"), ngText("Quick", "Rapida"), ngText("Soft", "Morbida")});
+                                   {ngTextc("how the pre-screen gives way", "At once", "Immediata"), ngText("Quick", "Rapida"), ngText("Soft", "Morbida")});
         m_launchRemember = toggle(s, ngText("Remember where each program's window was, and how large", "Ricorda posizione e misura di ogni programma"));
         m_launchWait = toggle(s, ngText("Wait until the window has drawn its content", "Aspetta che la finestra abbia disegnato il contenuto"),
                               ngText("Avoids the flash of an empty window; costs a few tenths of a second.", "Evita il lampo di una finestra vuota; costa qualche decimo di secondo."));
@@ -2968,7 +3043,7 @@ QWidget *StyleConfig::pageLaunch()
 QWidget *StyleConfig::pageDesktop()
 {
     QVBoxLayout *body = nullptr;
-    QWidget *w = page(QStringLiteral("Desktop"),
+    QWidget *w = page(ngText("Desktop", "Desktop"),
                       ngText("What Breeze NG touches outside the windows: Plasma's panel and the effects of the compositor.",
                              "Quello che Breeze NG tocca fuori dalle finestre: il pannello di Plasma e gli effetti del compositore."),
                       &body);
@@ -3078,8 +3153,9 @@ void StyleConfig::refreshPlaces()
         return;
     }
     const int programs = ngRememberedPlaces();
-    m_placesCount->setText(programs == 1 ? ngText("The place of 1 program is remembered.", "È ricordata la posizione di 1 programma.")
-                                         : ngText("The places of %1 programs are remembered.", "Sono ricordate le posizioni di %1 programmi.").arg(programs));
+    m_placesCount->setText(ngTextn(programs, "The place of %1 program is remembered.", "The places of %1 programs are remembered.",
+                                  "È ricordata la posizione di %1 programma.", "Sono ricordate le posizioni di %1 programmi.")
+                              .arg(programs));
     m_placesForget->setEnabled(programs > 0);
 }
 
@@ -3228,6 +3304,7 @@ void StyleConfig::save()
     StyleConfigData::setScrollBarAddLineButtons(m_scrollBottom->currentIndex());
     StyleConfigData::setTabBarDrawCenteredTabs(m_centeredTabs->isChecked());
     StyleConfigData::setSliderDrawTickMarks(m_tickMarks->isChecked());
+    StyleConfigData::setSliderStyle(m_sliderStyle->currentIndex());
     StyleConfigData::setFocusGlow(m_focusGlow->currentIndex() == 0);
     StyleConfigData::setMenuJoin(m_menuJoin->currentIndex() == 0);
     StyleConfigData::setViewDrawFocusIndicator(m_viewFocus->isChecked());
@@ -3548,6 +3625,7 @@ void StyleConfig::updateChanged()
         || m_transitions->isChecked() != StyleConfigData::stackedWidgetTransitionsEnabled() || m_mnemonics->currentIndex() != StyleConfigData::mnemonicsMode()
         || m_scrollTop->currentIndex() != StyleConfigData::scrollBarSubLineButtons() || m_scrollBottom->currentIndex() != StyleConfigData::scrollBarAddLineButtons()
         || m_centeredTabs->isChecked() != StyleConfigData::tabBarDrawCenteredTabs() || m_tickMarks->isChecked() != StyleConfigData::sliderDrawTickMarks()
+        || m_sliderStyle->currentIndex() != StyleConfigData::sliderStyle()
         || (m_focusGlow->currentIndex() == 0) != StyleConfigData::focusGlow() || (m_menuJoin->currentIndex() == 0) != StyleConfigData::menuJoin()
         || m_viewFocus->isChecked() != StyleConfigData::viewDrawFocusIndicator() || m_toolbarSeparators->isChecked() != StyleConfigData::toolBarDrawItemSeparator()
         || m_drag->currentIndex() != StyleConfigData::windowDragMode() || m_shadowSize->currentIndex() != StyleConfigData::shadowSize()
@@ -3628,6 +3706,7 @@ void StyleConfig::load()
     m_scrollBottom->setCurrentIndex(qBound(0, StyleConfigData::scrollBarAddLineButtons(), 2));
     m_centeredTabs->setChecked(StyleConfigData::tabBarDrawCenteredTabs());
     m_tickMarks->setChecked(StyleConfigData::sliderDrawTickMarks());
+    m_sliderStyle->setCurrentIndex(StyleConfigData::sliderStyle());
     m_focusGlow->setCurrentIndex(StyleConfigData::focusGlow() ? 0 : 1);
     m_menuJoin->setCurrentIndex(StyleConfigData::menuJoin() ? 0 : 1);
     m_viewFocus->setChecked(StyleConfigData::viewDrawFocusIndicator());

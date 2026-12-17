@@ -195,6 +195,7 @@ private:
     NgChoice *m_scrollBottom = nullptr;
     QCheckBox *m_centeredTabs = nullptr;
     QCheckBox *m_tickMarks = nullptr;
+    NgChoice *m_sliderStyle = nullptr; // [Style] SliderStyle: 0 full, 1 small, 2 slim sliders
     QCheckBox *m_toolbarSeparators = nullptr;
 
     // sidebars and views
