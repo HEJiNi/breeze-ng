@@ -247,6 +247,10 @@
     <entry name="SliderDrawTickMarks" type="Bool">
       <default>true</default>
     </entry>
+    <!-- Aurora: a thin line with a knob in place of the full pill -->
+    <entry name="SliderSlim" type="Bool">
+      <default>false</default>
+    </entry>
 
     <!-- tree views -->
     <entry name="ViewDrawTreeBranchLines" type="Bool">

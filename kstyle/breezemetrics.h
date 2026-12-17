@@ -131,6 +131,10 @@ struct Metrics {
     // Breeze NG Aurora (2026-12-04, mock-up B "Pillola piena"): a slider is a pill of this height with a white knob in
     // its round end, the same thing as a switch (a slider of two positions): the knob 6 px smaller than the pill
     static constexpr int Slider_AuroraThickness = 24;
+    // the slim slider (the option SliderSlim): a line and a knob in the middle of the same room, so that nothing moves
+    // and the place to click stays as large. Plasma's are the same: ng/plasma-style/make-plasma-style.py
+    static constexpr int Slider_SlimGroove = 6;
+    static constexpr int Slider_SlimKnob = 16;
 
     // tabbar
     static constexpr int TabBar_TabMarginHeight = 4;

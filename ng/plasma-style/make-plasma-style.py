@@ -434,6 +434,11 @@ if AURORA:
     box(root, 'hint-tile-center', 60, 50, 4, 4)
     knobs(root, ('horizontal-slider-handle', 'horizontal-slider-hover', None, 'horizontal-slider-focus', 'horizontal-slider-shadow'), 10, 90)
     knobs(root, ('vertical-slider-handle', 'vertical-slider-hover', None, 'vertical-slider-focus', 'vertical-slider-shadow'), 10, 130)
+    # the slim slider (the option SliderSlim of the widget style, Metrics::Slider_SlimGroove): a line 6 px thick, from
+    # knob to knob (the band of 4 px at its ends). Plasma does not ask for these: ng/kirigami-platform does (SliderFill)
+    for name, at, paint in (('groove', 160, (INK, 0.18)), ('groove-highlight', 230, (ACC, 1.0))):
+        for g in pieces(f'slim-{name}-', 3, at, 10, paint, None, pad=(4, 0)) + pieces(f'slim-vertical-{name}-', 3, at, 60, paint, None, pad=(0, 4)):
+            root.append(g)
     write('widgets/slider', root)
 
     root = blank('widgets/bar_meter_horizontal')

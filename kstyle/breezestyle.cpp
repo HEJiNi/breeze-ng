@@ -10735,7 +10735,17 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
         const bool dark = Helper::isDark(palette);
         const QColor ink = Helper::ink(palette);
         const qreal thickness = horizontal ? grooveRect.height() : grooveRect.width();
-        const qreal radius = thickness / 2.0;
+        // The slim slider: a line from knob to knob in the middle of the pill's room, the knob over it. Not for a slider
+        // whose one step is its whole length: that is a switch (ng/qqc2-style), which stays a pill
+        const bool slim = StyleConfigData::sliderSlim() && !(sliderOption->minimum == 0 && sliderOption->maximum == 1000 && sliderOption->singleStep >= 1000);
+        const qreal knobSide = slim ? qreal(Metrics::Slider_SlimKnob) : thickness - 6.0;
+        QRectF line(grooveRect);
+        if (slim) {
+            const qreal across = (thickness - Metrics::Slider_SlimGroove) / 2.0;
+            const qreal along = (thickness - Metrics::Slider_SlimKnob) / 2.0;
+            line.adjust(horizontal ? along : across, horizontal ? across : along, horizontal ? -along : -across, horizontal ? -across : -along);
+        }
+        const qreal radius = qMin(line.width(), line.height()) / 2.0;
         const bool neutral = hasHighlightNeutral(widget, option, mouseOver, hasFocus);
         // where the knob is at the start: the filled part runs from there to the knob
         QStyleOptionSlider atStart(*sliderOption);
@@ -10752,8 +10762,11 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
         }
         if (sliderOption->subControls & SC_SliderGroove) {
             // the pill: the veil of a field (Helper::renderAuroraPillField), a frost with a fine edge on a light scheme
-            QRectF pill(grooveRect);
-            if (dark) {
+            QRectF pill(line);
+            if (slim) { // (a thin line of frost could not be told from a light window: a veil of ink in both schemes)
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(_helper->alphaColor(ink, dark ? 0.18 : 0.16));
+            } else if (dark) {
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(QColor(255, 255, 255, 28));
             } else {
@@ -10771,11 +10784,25 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 fill.setAlphaF(fill.alphaF() * shown);
                 QRectF part = start.united(knobPlace);
                 if (horizontal) {
-                    part.setTop(grooveRect.top());
-                    part.setBottom(grooveRect.top() + grooveRect.height());
+                    part.setTop(line.top());
+                    part.setBottom(line.bottom());
                 } else {
-                    part.setLeft(grooveRect.left());
-                    part.setRight(grooveRect.left() + grooveRect.width());
+                    part.setLeft(line.left());
+                    part.setRight(line.right());
+                }
+                if (slim) {
+                    // (to the knob's middle: past it the colour showed on its far side)
+                    const QPointF knobAt = knobPlace.center();
+                    if (horizontal && knobAt.x() >= start.center().x()) {
+                        part.setRight(knobAt.x());
+                    } else if (horizontal) {
+                        part.setLeft(knobAt.x());
+                    } else if (knobAt.y() >= start.center().y()) {
+                        part.setBottom(knobAt.y());
+                    } else {
+                        part.setTop(knobAt.y());
+                    }
+                    part &= line;
                 }
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(fill);
@@ -10805,8 +10832,7 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
         // the knob: white in both schemes, 6 px smaller than the pill, lifted by a soft shadow
         if (sliderOption->subControls & SC_SliderHandle) {
             const bool sunken(state & (State_On | State_Sunken));
-            const qreal side = thickness - 6.0;
-            QRectF knob(0, 0, side, side);
+            QRectF knob(0, 0, knobSide, knobSide);
             knob.moveCenter(knobPlace.center());
             painter->setPen(Qt::NoPen);
             painter->setBrush(QColor(0, 0, 0, dark ? 70 : 40));

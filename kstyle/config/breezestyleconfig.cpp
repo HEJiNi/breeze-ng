@@ -729,6 +729,25 @@ NgPicture ngFocusPicture(bool glow)
     };
 }
 
+//* a slider: the full pill, or a line with a knob (as Style::drawSliderComplexControl draws them)
+NgPicture ngSliderPicture(bool slim)
+{
+    return [slim](QPainter &p, const QRectF &area, const QPalette &palette) {
+        const qreal width = area.width() * 0.64, height = slim ? 6 : 24, knob = slim ? 16 : 18;
+        const QRectF line(area.center().x() - width / 2, area.center().y() - height / 2, width, height);
+        const qreal at = line.left() + width * 0.6;
+        p.setPen(Qt::NoPen);
+        p.setBrush(ngInk(palette, 0.18));
+        p.drawRoundedRect(line, height / 2, height / 2);
+        p.setBrush(ngAccent(palette));
+        p.drawRoundedRect(QRectF(line.left(), line.top(), at - line.left() + (slim ? 0 : height / 2), height), height / 2, height / 2);
+        p.setBrush(QColor(0, 0, 0, 50));
+        p.drawEllipse(QPointF(at, area.center().y() + 1), knob / 2 + 0.5, knob / 2 + 0.5);
+        p.setBrush(Qt::white);
+        p.drawEllipse(QPointF(at, area.center().y()), knob / 2, knob / 2);
+    };
+}
+
 //* a button and the menu it opened: one shape, or two
 NgPicture ngMenuPicture(bool joined)
 {
@@ -2697,6 +2716,16 @@ QWidget *StyleConfig::pageControls()
         m_viewFocus = toggle(s, ngText("Focus indicator in lists", "Indicatore del fuoco negli elenchi"));
     }
     {
+        QVBoxLayout *s = section(body, ngText("Sliders", "Cursori"), ngText("In windows and in Plasma's popups.", "Nelle finestre e nei riquadri di Plasma."));
+        auto *tiles = new NgTiles(2, 56, s->parentWidget());
+        tiles->addTile(ngSliderPicture(false), ngText("Full", "Pieni"), ngText("A pill, as the switches", "Una pillola, come gli interruttori"));
+        tiles->addTile(ngSliderPicture(true), ngText("Slim", "Sottili"), ngText("A thin line with a knob", "Una linea sottile con il pomello"));
+        s->addWidget(tiles);
+        m_sliderSlim = tiles;
+        watch(m_sliderSlim);
+        m_auroraOnly << s->parentWidget();
+    }
+    {
         QVBoxLayout *s = section(body, ngText("Menus", "Menu"));
         auto *tiles = new NgTiles(2, 80, s->parentWidget());
         tiles->addTile(ngMenuPicture(true), ngText("Joined to the button", "Uniti al pulsante"), ngText("A menu and the button that opened it are one shape", "Il menu e il suo pulsante sono una forma sola"));
@@ -3228,6 +3257,7 @@ void StyleConfig::save()
     StyleConfigData::setScrollBarAddLineButtons(m_scrollBottom->currentIndex());
     StyleConfigData::setTabBarDrawCenteredTabs(m_centeredTabs->isChecked());
     StyleConfigData::setSliderDrawTickMarks(m_tickMarks->isChecked());
+    StyleConfigData::setSliderSlim(m_sliderSlim->currentIndex() == 1);
     StyleConfigData::setFocusGlow(m_focusGlow->currentIndex() == 0);
     StyleConfigData::setMenuJoin(m_menuJoin->currentIndex() == 0);
     StyleConfigData::setViewDrawFocusIndicator(m_viewFocus->isChecked());
@@ -3548,6 +3578,7 @@ void StyleConfig::updateChanged()
         || m_transitions->isChecked() != StyleConfigData::stackedWidgetTransitionsEnabled() || m_mnemonics->currentIndex() != StyleConfigData::mnemonicsMode()
         || m_scrollTop->currentIndex() != StyleConfigData::scrollBarSubLineButtons() || m_scrollBottom->currentIndex() != StyleConfigData::scrollBarAddLineButtons()
         || m_centeredTabs->isChecked() != StyleConfigData::tabBarDrawCenteredTabs() || m_tickMarks->isChecked() != StyleConfigData::sliderDrawTickMarks()
+        || (m_sliderSlim->currentIndex() == 1) != StyleConfigData::sliderSlim()
         || (m_focusGlow->currentIndex() == 0) != StyleConfigData::focusGlow() || (m_menuJoin->currentIndex() == 0) != StyleConfigData::menuJoin()
         || m_viewFocus->isChecked() != StyleConfigData::viewDrawFocusIndicator() || m_toolbarSeparators->isChecked() != StyleConfigData::toolBarDrawItemSeparator()
         || m_drag->currentIndex() != StyleConfigData::windowDragMode() || m_shadowSize->currentIndex() != StyleConfigData::shadowSize()
@@ -3628,6 +3659,7 @@ void StyleConfig::load()
     m_scrollBottom->setCurrentIndex(qBound(0, StyleConfigData::scrollBarAddLineButtons(), 2));
     m_centeredTabs->setChecked(StyleConfigData::tabBarDrawCenteredTabs());
     m_tickMarks->setChecked(StyleConfigData::sliderDrawTickMarks());
+    m_sliderSlim->setCurrentIndex(StyleConfigData::sliderSlim() ? 1 : 0);
     m_focusGlow->setCurrentIndex(StyleConfigData::focusGlow() ? 0 : 1);
     m_menuJoin->setCurrentIndex(StyleConfigData::menuJoin() ? 0 : 1);
     m_viewFocus->setChecked(StyleConfigData::viewDrawFocusIndicator());
