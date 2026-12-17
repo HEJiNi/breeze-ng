@@ -37,8 +37,11 @@ def po_texts(path):
     texts, entry, field = {}, {}, None
     unescape = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
 
+    def marks(one):  # what the program fills in, and the tags with their links: a translation has the same ones
+        return sorted(re.findall(r"%[sd]|<[^>]*>", one))
+
     def keep():
-        if entry.get("msgid") and entry.get("msgstr") and not entry.get("fuzzy"):
+        if entry.get("msgid") and entry.get("msgstr") and not entry.get("fuzzy") and marks(entry["msgid"]) == marks(entry["msgstr"]):
             texts[entry.get("msgctxt", ""), entry["msgid"]] = entry["msgstr"]
 
     with open(path, encoding="utf-8") as lines:
