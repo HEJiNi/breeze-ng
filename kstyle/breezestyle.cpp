@@ -1842,6 +1842,9 @@ int Style::pixelMetric(PixelMetric metric, const QStyleOption *option, const QWi
 
     // sliders
     case PM_SliderThickness:
+        // (a small slider keeps the room of a full one across: lower than a line of text, the forms of Kirigami could
+        // not centre the label beside it, which stood 2 px under it)
+        return _helper->isAurora() ? Metrics::Slider_AuroraThickness : Metrics::Slider_ControlThickness;
     case PM_SliderControlThickness:
     case PM_SliderLength:
         return sliderThickness();
@@ -5165,7 +5168,8 @@ QSize Style::checkBoxSizeFromContents(const QStyleOption *option, const QSize &c
     size = expandSize(size, 0, Metrics::CheckBox_FocusMarginWidth);
 
     // make sure there is enough height for indicator
-    size.setHeight(qMax(size.height(), checkBoxSize()));
+    // (a small box keeps the height of a full one: the label beside it in a form is centred on it, as on a slider)
+    size.setHeight(qMax(size.height(), int(Metrics::CheckBox_Size)));
 
     // Add space for the indicator
     size.rwidth() += checkBoxSize();

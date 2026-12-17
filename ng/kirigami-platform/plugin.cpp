@@ -2384,9 +2384,13 @@ public Q_SLOTS:
         QObject *const svg = dressControl(handle, picture, size, "hint-handle-size");
         const bool slim = svg && m_look->sliderStyle == 2;
         dressControl(background, picture, svg ? size : QString(), "hint-handle-size");
+        // (across, always the room of the full one, the groove in its middle: a small slider lower than a line of text
+        // stood against the label over it, and off the one beside it)
         QSizeF room;
-        if (svg && QMetaObject::invokeMethod(svg, "elementSize", Q_RETURN_ARG(QSizeF, room), Q_ARG(QString, QStringLiteral("hint-handle-size"))) && !room.isEmpty()
-            && QSizeF(handle->implicitWidth(), handle->implicitHeight()) != room) {
+        if (svg && QMetaObject::invokeMethod(svg, "elementSize", Q_RETURN_ARG(QSizeF, room), Q_ARG(QString, QStringLiteral("hint-handle-size"))) && !room.isEmpty()) {
+            room = horizontal ? QSizeF(room.width(), qMax(24.0, room.height())) : QSizeF(qMax(24.0, room.width()), room.height());
+        }
+        if (!room.isEmpty() && QSizeF(handle->implicitWidth(), handle->implicitHeight()) != room) {
             QQmlProperty(handle, QStringLiteral("implicitWidth")).write(room.width());
             QQmlProperty(handle, QStringLiteral("implicitHeight")).write(room.height());
         }

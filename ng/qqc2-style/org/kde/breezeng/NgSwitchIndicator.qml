@@ -23,7 +23,7 @@ Item {
     property bool small: false
     Component.onCompleted: small = pill.pixelMetric("exclusiveindicatorwidth") < 20
     implicitWidth: small ? 30 : 44
-    implicitHeight: small ? 16 : 24
+    implicitHeight: 24 // (a small one too: the room a label beside it is centred on)
 
     // where the knob is: the switch's position as it is while dragged, moved smoothly when clicked
     property real place: control ? control.position : 0
