@@ -11,3 +11,4 @@ CMakeLists.txt.user*
 /build-ng/
 /deps/
 /build-ng-kirigami.log
+__pycache__/

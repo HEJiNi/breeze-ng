@@ -61,6 +61,7 @@ override_dh_auto_install:
 	install -Dm644 ng/setup/desktop-ng-notify.desktop debian/desktop-ng/etc/xdg/autostart/desktop-ng-notify.desktop
 	install -Dm644 -t debian/desktop-ng/usr/share/desktop-ng ng/install-gui.py ng/install-desktop.sh ng/breeze-ng ng/logo.png
 	install -Dm644 -t debian/desktop-ng/usr/share/desktop-ng/screenshots ng/screenshots/icons-*.png
+	install -Dm644 -t debian/desktop-ng/usr/share/desktop-ng/translations/installer ng/translations/installer/*.po
 
 # its private library is not for other packages: no shlibs, no symbols checks, no ldconfig triggers
 override_dh_makeshlibs:
