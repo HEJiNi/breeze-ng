@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      3be548925703a38e643354c0bb3cf4a9d9ca83d7
+%global commit      d80b163adacd10ab73637d08e958731b65a43e38
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612171325
+%global snapdate    202612171428
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -187,6 +187,9 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Thu Dec 17 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612171428gitd80b163-1
+- Installer and Desktop NG Setup: translations, and Russian
+
 * Thu Dec 17 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612171325git3be5489-1
 - Sliders: two more styles, Small (with switches and check boxes) and Slim
 - The settings can be translated: po/<language>/breeze-ng.po; a first Russian translation
