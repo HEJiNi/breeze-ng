@@ -75,6 +75,8 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <libintl.h> // the catalogues of the texts, see ngText
+
 #include <cmath>
 #include <functional>
 
@@ -94,11 +96,54 @@ namespace Breeze
 {
 namespace
 {
-// the page is written in English and Italian (the language of the session picks)
+// The texts are written here in English and in Italian; the other languages are catalogues of gettext,
+// po/<language>/breeze-ng.po (see ng/translations/README.md), looked up by the English text. They are asked for with
+// gettext itself, not with KDE's i18n: that one wants its "%1" filled in by the same call, and these texts are used as
+// they are, or filled in by QString::arg().
+bool ngItalian()
+{
+    static const bool italian = QLocale::system().language() == QLocale::Italian || qEnvironmentVariable("LANGUAGE").startsWith(QLatin1String("it"));
+    return italian;
+}
+
+const char *ngDomain()
+{
+    static const char *const domain = [] {
+        // (NG_LOCALEDIR: a catalogue tried before it is installed)
+        const QByteArray asked = qgetenv("NG_LOCALEDIR");
+        bindtextdomain("breeze-ng", asked.isEmpty() ? BREEZE_NG_LOCALEDIR : asked.constData());
+        bind_textdomain_codeset("breeze-ng", "UTF-8");
+        return "breeze-ng";
+    }();
+    return domain;
+}
+
+// The texts must be written out in the call, or inside NG_TEXT where a table holds them: ng/translations/update.sh
+// reads the source.
+#define NG_TEXT(english) english
 QString ngText(const char *english, const char *italian)
 {
-    static const bool italianSession = QLocale::system().language() == QLocale::Italian || qEnvironmentVariable("LANGUAGE").startsWith(QLatin1String("it"));
-    return QString::fromUtf8(italianSession ? italian : english);
+    return QString::fromUtf8(ngItalian() ? italian : dgettext(ngDomain(), english));
+}
+
+// the same, with a word on what it is about: for an English text that other languages say in two ways
+QString ngTextc(const char *context, const char *english, const char *italian)
+{
+    if (ngItalian()) {
+        return QString::fromUtf8(italian);
+    }
+    const QByteArray key = QByteArray(context) + '\004' + english; // (how gettext keeps a text with a context)
+    const char *const found = dgettext(ngDomain(), key.constData());
+    return QString::fromUtf8(found == key.constData() ? english : found);
+}
+
+// a text that goes with a number, in the form that number asks for (a language may have more than two)
+QString ngTextn(qint64 count, const char *one, const char *many, const char *oneItalian, const char *manyItalian)
+{
+    if (ngItalian()) {
+        return QString::fromUtf8(count == 1 ? oneItalian : manyItalian);
+    }
+    return QString::fromUtf8(dngettext(ngDomain(), one, many, static_cast<unsigned long>(qAbs(count))));
 }
 
 // how long an animation lasts, from fast to slow: the speed slider picks one
@@ -1609,20 +1654,20 @@ struct EffectInfo {
     bool wanted; // the look is better with it (KDE Rounded Corners: without)
 };
 const EffectInfo ngEffects[] = {
-    {"better_blur_dx", "Better Blur DX", "Better Blur DX",
-     "Blurs the desktop behind Glass windows and menus, and behind the sidebar of Dolphin NG. Another project's.",
+    {"better_blur_dx", NG_TEXT("Better Blur DX"), "Better Blur DX",
+     NG_TEXT("Blurs the desktop behind Glass windows and menus, and behind the sidebar of Dolphin NG. Another project's."),
      "La sfocatura del desktop dietro finestre e menu in Glass, e dietro la barra laterale di Dolphin NG. Di un altro progetto.",
      "https://github.com/xarblu/kwin-effects-better-blur-dx", false, true},
-    {"ng_launch", "NG Launch", "NG Launch",
-     "The pre-screen while a program starts: see “Program start”.",
+    {"ng_launch", NG_TEXT("NG Launch"), "NG Launch",
+     NG_TEXT("The pre-screen while a program starts: see “Program start”."),
      "La pre-finestra mentre un programma si apre: vedi «Avvio dei programmi».",
      "https://github.com/Morzilla/kwin-ng", true, true},
-    {"ng_titletone", "NG Title Tone", "NG Title Tone",
-     "The title bar continues the window: it takes the colour of the top of the program. See “Windows”.",
+    {"ng_titletone", NG_TEXT("NG Title Tone"), "NG Title Tone",
+     NG_TEXT("The title bar continues the window: it takes the colour of the top of the program. See “Windows”."),
      "La barra del titolo continua la finestra: prende il colore della parte alta del programma. Vedi «Finestre».",
      "https://github.com/Morzilla/kwin-ng", true, true},
-    {"kwin4_effect_shapecorners", "KDE Rounded Corners", "Angoli arrotondati di KDE",
-     "Not needed with Breeze NG, which rounds the windows itself: with this effect on, the outline of the windows breaks at the corners. Better off. Another project's.",
+    {"kwin4_effect_shapecorners", NG_TEXT("KDE Rounded Corners"), "Angoli arrotondati di KDE",
+     NG_TEXT("Not needed with Breeze NG, which rounds the windows itself: with this effect on, the outline of the windows breaks at the corners. Better off. Another project's."),
      "Con Breeze NG non serve, le finestre le arrotonda già lui: con questo effetto attivo il bordo delle finestre si interrompe negli angoli. Meglio spento. Di un altro progetto.",
      "https://github.com/matinlotfali/KDE-Rounded-Corners", false, false},
 };
@@ -2812,7 +2857,7 @@ QWidget *StyleConfig::pageWindows()
         m_titleAlignment = segment(s, ngText("Title alignment", "Allineamento del titolo"), QString(),
                                    {ngText("Left", "Sinistra"), ngText("Centre", "Centro"), ngText("Centre (full width)", "Centro (tutta la larghezza)"), ngText("Right", "Destra")});
         m_buttonSize = segment(s, ngText("Button size", "Dimensione dei pulsanti"), QString(),
-                               {ngText("Tiny", "Minuscoli"), ngText("Small", "Piccoli"), ngText("Medium", "Medi"), ngText("Large", "Grandi"), ngText("Very large", "Molto grandi")});
+                               {ngText("Tiny", "Minuscoli"), ngTextc("size of the buttons", "Small", "Piccoli"), ngTextc("size of the buttons", "Medium", "Medi"), ngTextc("size of the buttons", "Large", "Grandi"), ngTextc("size of the buttons", "Very large", "Molto grandi")});
         m_outlineClose = toggle(s, ngText("A circle around the close button", "Cerchio attorno al pulsante di chiusura"));
         m_backgroundGradient = toggle(s, ngText("Background gradient in the title bar", "Sfumatura di sfondo nella barra"));
     }
@@ -2821,7 +2866,7 @@ QWidget *StyleConfig::pageWindows()
                                  ngText("One shadow for windows, menus and tooltips: the decoration and the style read the same setting.",
                                         "Una sola ombra per finestre, menu e suggerimenti: la decorazione e lo stile leggono la stessa impostazione."));
         m_shadowSize = segment(s, ngText("Shadow of windows, menus and tooltips", "Ombra di finestre, menu e suggerimenti"), QString(),
-                               {ngText("None", "Nessuna"), ngText("Small", "Piccola"), ngText("Medium", "Media"), ngText("Large", "Grande"), ngText("Very large", "Molto grande")});
+                               {ngText("None", "Nessuna"), ngTextc("size of the shadow", "Small", "Piccola"), ngTextc("size of the shadow", "Medium", "Media"), ngTextc("size of the shadow", "Large", "Grande"), ngTextc("size of the shadow", "Very large", "Molto grande")});
         m_shadowStrength = sliderIn(s, ngText("Shadow strength", "Intensità delle ombre"), QString(), 25, 255, &m_shadowStrengthValue);
         m_outline = toggle(s, ngText("Outline of the window", "Contorno della finestra"));
         m_roundedCorners = toggle(s, ngText("Round bottom corners on windows without borders", "Angoli bassi arrotondati nelle finestre senza bordi"));
@@ -2930,7 +2975,7 @@ QWidget *StyleConfig::pageLaunch()
         m_launchDelay->setSingleStep(10);
         m_launchDelay->setPageStep(50);
         m_launchDissolve = segment(s, ngText("Dissolving into the real window", "Dissolvenza nella finestra vera"), QString(),
-                                   {ngText("At once", "Immediata"), ngText("Quick", "Rapida"), ngText("Soft", "Morbida")});
+                                   {ngTextc("how the pre-screen gives way", "At once", "Immediata"), ngText("Quick", "Rapida"), ngText("Soft", "Morbida")});
         m_launchRemember = toggle(s, ngText("Remember where each program's window was, and how large", "Ricorda posizione e misura di ogni programma"));
         m_launchWait = toggle(s, ngText("Wait until the window has drawn its content", "Aspetta che la finestra abbia disegnato il contenuto"),
                               ngText("Avoids the flash of an empty window; costs a few tenths of a second.", "Evita il lampo di una finestra vuota; costa qualche decimo di secondo."));
@@ -3107,8 +3152,9 @@ void StyleConfig::refreshPlaces()
         return;
     }
     const int programs = ngRememberedPlaces();
-    m_placesCount->setText(programs == 1 ? ngText("The place of 1 program is remembered.", "È ricordata la posizione di 1 programma.")
-                                         : ngText("The places of %1 programs are remembered.", "Sono ricordate le posizioni di %1 programmi.").arg(programs));
+    m_placesCount->setText(ngTextn(programs, "The place of %1 program is remembered.", "The places of %1 programs are remembered.",
+                                  "È ricordata la posizione di %1 programma.", "Sono ricordate le posizioni di %1 programmi.")
+                              .arg(programs));
     m_placesForget->setEnabled(programs > 0);
 }
 

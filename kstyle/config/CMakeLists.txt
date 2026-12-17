@@ -16,6 +16,8 @@ kcoreaddons_add_plugin(breezengstyleconfig SOURCES
     ${kstyle_breeze_config_PART_SRCS}
     INSTALL_NAMESPACE "kstyle_config"
 )
+# Breeze NG: where the catalogues of the texts are (po/<language>/breeze-ng.po), see ngText
+target_compile_definitions(breezengstyleconfig PRIVATE BREEZE_NG_LOCALEDIR="${KDE_INSTALL_FULL_LOCALEDIR}")
 
 target_link_libraries(breezengstyleconfig
     PUBLIC
