@@ -9,6 +9,7 @@ mkdir -p "$(dirname "$seen")" && : > "$seen"
 command -v notify-send >/dev/null || exit 0
 case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
     it*) title="Desktop NG è installato"; text="Scegli l'aspetto del desktop (Soft, Glass o Aurora) e le icone."; button="Configura" ;;
+    ru*) title="Desktop NG установлен"; text="Выберите оформление рабочего стола (Soft, Glass или Aurora) и значки."; button="Настроить" ;;
     *) title="Desktop NG is installed"; text="Choose the look of the desktop (Soft, Glass or Aurora) and the icons."; button="Set up" ;;
 esac
 # (waits for the click: the notification stays until it is answered or closed)

@@ -2,8 +2,10 @@
 Type=Application
 Name=Desktop NG Setup
 Name[it]=Configura Desktop NG
+Name[ru]=Настройка Desktop NG
 Comment=Choose the look of the NG desktop: Soft, Glass or Aurora, and the icons
 Comment[it]=Scegli l'aspetto del desktop NG: Soft, Glass o Aurora, e le icone
+Comment[ru]=Выбор оформления рабочего стола NG: Soft, Glass или Aurora, и значков
 Exec=desktop-ng-setup
 Icon=preferences-desktop-theme-global
 Categories=Settings;Qt;KDE;

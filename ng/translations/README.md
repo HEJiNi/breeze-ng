@@ -6,6 +6,9 @@ English and Italian are written in the code. Every other language is one file:
 
 It holds the texts that Breeze NG adds. The few texts that come from KDE's Breeze are translated by KDE.
 
+The graphical installer has a file of its own, `ng/translations/installer/<language>.po`. `msgctxt` there is only the name of
+the text in the program. Keep the HTML tags, `%s` and `%d`.
+
 ## With a program
 
 Open the file with [Lokalize](https://apps.kde.org/lokalize/) or [Poedit](https://poedit.net/), translate what you
@@ -36,6 +39,8 @@ With Breeze NG from the packages (Fedora, Ubuntu) the last line is
     NG_LOCALEDIR=~/ng-locale /opt/ng/breeze-ng/bin/breezeng-settings
 
 The language of the desktop must be the one you are trying.
+
+The installer reads its file as it is: `LANGUAGE=ru bash ng/install-gui.sh` (nothing is installed until you say so).
 
 ## After changing texts in the code
 

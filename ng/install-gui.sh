@@ -32,6 +32,17 @@ else
             esac
         fi
     done
+    # the installer's texts in the desktop's languages, where there is a translation (English and Italian are in it)
+    mkdir -p "$DIR/translations/installer"; rm -f "$DIR"/translations/installer/*.po
+    for l in $(printf '%s' "${LANGUAGE:-}:${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" | tr ':' ' '); do
+        l=${l%%[.@]*}
+        case "$l" in en*|it*|C|POSIX) break ;; *[!A-Za-z_]*|"") continue ;; esac
+        for n in "$l" "${l%%_*}"; do
+            f="$DIR/translations/installer/$n.po"
+            curl -fsSL "$RAW/translations/installer/$n.po" -o "$f.part" 2>/dev/null && [ -s "$f.part" ] && mv -f "$f.part" "$f" && break 2
+            rm -f "$f.part"
+        done
+    done
     # (whole, as far as the shell and Python can tell: a file that ends in the middle does not parse)
     bash -n "$DIR/install-desktop.sh" 2>/dev/null || { echo "The installer that was downloaded is damaged (install-desktop.sh): try again." >&2; exit 1; }
 fi

@@ -1,0 +1,667 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: ng-installer\n"
+"Report-Msgid-Bugs-To: https://github.com/Morzilla/breeze-ng/issues\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: ng/install-gui.py
+msgctxt "title"
+msgid "NG desktop installer"
+msgstr "Установка рабочего стола NG"
+
+#: ng/install-gui.py
+msgctxt "welcome"
+msgid "Welcome"
+msgstr "Добро пожаловать"
+
+#: ng/install-gui.py
+msgctxt "welcome_text"
+msgid "A different desktop for KDE Plasma 6: a file manager built around your work, a style and icons to go with it."
+msgstr "Другой рабочий стол для KDE Plasma 6: диспетчер файлов, построенный вокруг вашей работы, а также стиль и значки к нему."
+
+#: ng/install-gui.py
+msgctxt "gallery"
+msgid "Dolphin NG, Aurora Glass light: your files as cards"
+msgstr "Dolphin NG, светлый Aurora Glass: ваши файлы в виде карточек"
+
+#: ng/install-gui.py
+msgctxt "gallery"
+msgid "Dolphin NG, Aurora Glass dark"
+msgstr "Dolphin NG, тёмный Aurora Glass"
+
+#: ng/install-gui.py
+msgctxt "gallery"
+msgid "Recent Files: what happened to your files, and with which application"
+msgstr "Последние файлы: что произошло с вашими файлами и с помощью какого приложения"
+
+#: ng/install-gui.py
+msgctxt "gallery"
+msgid "Recent Files, dark: things done in one go open on their files"
+msgstr "Последние файлы, тёмный вариант: групповые операции раскрываются и показывают свои файлы"
+
+#: ng/install-gui.py
+msgctxt "welcome_points"
+msgid "In your home folder"
+msgstr "В вашей домашней папке"
+
+#: ng/install-gui.py
+msgctxt "welcome_points"
+msgid "Nothing of your distribution is replaced: its Dolphin and its Breeze stay as they are."
+msgstr "Ничто из вашего дистрибутива не заменяется: его Dolphin и Breeze остаются как есть."
+
+#: ng/install-gui.py
+msgctxt "welcome_points"
+msgid "You choose the parts"
+msgstr "Вы выбираете компоненты"
+
+#: ng/install-gui.py
+msgctxt "welcome_points"
+msgid "File manager, style, icons, Open/Save window, Recent Files: each one on its own."
+msgstr "Диспетчер файлов, стиль, значки, окно открытия и сохранения, последние файлы: каждый по отдельности."
+
+#: ng/install-gui.py
+msgctxt "welcome_points"
+msgid "One click to go back"
+msgstr "Возврат одним щелчком"
+
+#: ng/install-gui.py
+msgctxt "welcome_points"
+msgid "Uninstall removes everything and puts Breeze back."
+msgstr "Удаление убирает всё и возвращает Breeze."
+
+#: ng/install-gui.py
+msgctxt "notice"
+msgid "Dolphin NG and Breeze NG are GPL forks of KDE software, not affiliated with KDE. NeoLine and this installer are MIT. No warranty of any kind. Building needs development packages: installing them asks for your password once."
+msgstr "Dolphin NG и Breeze NG — ответвления программ KDE под лицензией GPL, не связанные с KDE. NeoLine и эта программа установки распространяются под лицензией MIT. Без каких-либо гарантий. Для сборки нужны пакеты для разработки: при их установке один раз запрашивается пароль."
+
+#: ng/install-gui.py
+msgctxt "setup_apply"
+msgid "Apply"
+msgstr "Применить"
+
+#: ng/install-gui.py
+msgctxt "icons_hint_setup"
+msgid "Every theme is installed: click the one to use."
+msgstr "Все темы установлены: щёлкните ту, которую хотите использовать."
+
+#: ng/install-gui.py
+msgctxt "setup_done"
+msgid "The desktop is switched"
+msgstr "Рабочий стол переключён"
+
+#: ng/install-gui.py
+msgctxt "setup_done_text"
+msgid "Applications already open take the new look when started again. The window title bars and the Qt Quick applications take it from the next login."
+msgstr "Уже открытые приложения примут новое оформление после перезапуска. Заголовки окон и приложения Qt Quick — после следующего входа в систему."
+
+#: ng/install-gui.py
+msgctxt "parts"
+msgid "What to install"
+msgstr "Что установить"
+
+#: ng/install-gui.py
+msgctxt "dolphin"
+msgid "Dolphin NG"
+msgstr "Dolphin NG"
+
+#: ng/install-gui.py
+msgctxt "dolphin_d"
+msgid "The file manager: cards, quick actions, previews"
+msgstr "Диспетчер файлов: карточки, быстрые действия, миниатюры"
+
+#: ng/install-gui.py
+msgctxt "breeze"
+msgid "Breeze NG"
+msgstr "Breeze NG"
+
+#: ng/install-gui.py
+msgctxt "breeze_d"
+msgid "The style of the controls and of the windows"
+msgstr "Стиль элементов управления и окон"
+
+#: ng/install-gui.py
+msgctxt "icons"
+msgid "NeoLine icons"
+msgstr "Значки NeoLine"
+
+#: ng/install-gui.py
+msgctxt "icons_d"
+msgid "Icon themes: NeoLine in three variants, and the five Aurora themes"
+msgstr "Темы значков: NeoLine в трёх вариантах и пять тем Aurora"
+
+#: ng/install-gui.py
+msgctxt "dialog"
+msgid "Dialog NG"
+msgstr "Dialog NG"
+
+#: ng/install-gui.py
+msgctxt "dialog_d"
+msgid "The Open/Save window of every application"
+msgstr "Окно открытия и сохранения всех приложений"
+
+#: ng/install-gui.py
+msgctxt "recent"
+msgid "Recent Files"
+msgstr "Последние файлы"
+
+#: ng/install-gui.py
+msgctxt "recent_d"
+msgid "What happened to your files, and with which application"
+msgstr "Что произошло с вашими файлами и с помощью какого приложения"
+
+#: ng/install-gui.py
+msgctxt "kwin"
+msgid "KWin NG"
+msgstr "KWin NG"
+
+#: ng/install-gui.py
+msgctxt "kwin_d"
+msgid "Two effects of KWin's: a starting program shows the shape of its window at once, and title bars continue the window"
+msgstr "Два эффекта KWin: запускаемая программа сразу показывает очертания своего окна, а заголовки продолжают окно"
+
+#: ng/install-gui.py
+msgctxt "kwin_no"
+msgid "Wayland sessions only: not available in this one"
+msgstr "Только для сеансов Wayland: в этом сеансе недоступно"
+
+#: ng/install-gui.py
+msgctxt "fsevents"
+msgid "In real time"
+msgstr "В реальном времени"
+
+#: ng/install-gui.py
+msgctxt "fsevents_d"
+msgid "Sees what changes anywhere in the home, also with every program closed"
+msgstr "Видит изменения во всей домашней папке, даже когда все программы закрыты"
+
+#: ng/install-gui.py
+msgctxt "fsevents_no_kernel"
+msgid "Not available here: this kernel does not offer what it needs (fanotify, Linux 5.13 or later)"
+msgstr "Здесь недоступно: в этом ядре нет того, что нужно (fanotify, Linux 5.13 или новее)"
+
+#: ng/install-gui.py
+msgctxt "fsevents_no_fs"
+msgid "Not available here: the home folder is on %s, which cannot be watched as a whole"
+msgstr "Здесь недоступно: домашняя папка находится на %s, такую файловую систему нельзя отслеживать целиком"
+
+#: ng/install-gui.py
+msgctxt "tag_unavailable"
+msgid "not available"
+msgstr "недоступно"
+
+#: ng/install-gui.py
+msgctxt "fsevents_needs"
+msgid "Needs Recent Files"
+msgstr "Требуются «Последние файлы»"
+
+#: ng/install-gui.py
+msgctxt "fsevents_title"
+msgid "In real time: what you are switching on"
+msgstr "В реальном времени: что вы включаете"
+
+#: ng/install-gui.py
+msgctxt "fsevents_facts"
+msgid "It adds lines such as <b>\"Modified with GIMP\"</b> and <b>\"Downloaded with Firefox\"</b> to Recent Files, anywhere in the home folder."
+msgstr "Добавляет в «Последние файлы» строки вида <b>«Изменён в GIMP»</b> и <b>«Загружен в Firefox»</b> для любого места в домашней папке."
+
+#: ng/install-gui.py
+msgctxt "fsevents_facts"
+msgid "It sees the <b>names</b> of the files that change. <b>Never what is in them.</b> Its journal lasts 14 days and each user gets only their own."
+msgstr "Видит <b>имена</b> изменяющихся файлов. <b>Содержимое — никогда.</b> Журнал хранится 14 дней, и каждый пользователь получает только свой."
+
+#: ng/install-gui.py
+msgctxt "fsevents_facts"
+msgid "It is a service that runs all the time, as administrator, and is installed outside the home folder: <b>your password is asked a second time</b>."
+msgstr "Это служба, которая работает постоянно с правами администратора и устанавливается вне домашней папки: <b>пароль запрашивается ещё раз</b>."
+
+#: ng/install-gui.py
+msgctxt "fsevents_facts"
+msgid "It is new, tried on a few machines. Without it Recent Files works all the same, from the dates of the files."
+msgstr "Она новая и проверена на небольшом числе компьютеров. Без неё «Последние файлы» тоже работают, по датам файлов."
+
+#: ng/install-gui.py
+msgctxt "tag_home"
+msgid "in your home"
+msgstr "для вас"
+
+#: ng/install-gui.py
+msgctxt "tag_system"
+msgid "system-wide"
+msgstr "для всех"
+
+#: ng/install-gui.py
+msgctxt "tag_new"
+msgid "new"
+msgstr "новое"
+
+#: ng/install-gui.py
+msgctxt "tag_recommended"
+msgid "recommended"
+msgstr "рекомендуется"
+
+#: ng/install-gui.py
+msgctxt "tag_optional"
+msgid "optional"
+msgstr "по желанию"
+
+#: ng/install-gui.py
+msgctxt "tag_third"
+msgid "third party"
+msgstr "стороннее"
+
+#: ng/install-gui.py
+msgctxt "tag_size"
+msgid "550 MB"
+msgstr "550 МБ"
+
+#: ng/install-gui.py
+msgctxt "third_effects"
+msgid "<b>Third-party project:</b> <a style=\"color:#8ab8ee\" href=\"https://github.com/xarblu/kwin-effects-better-blur-dx\">Better Blur DX</a>. For problems with it, ask its authors."
+msgstr "<b>Сторонний проект:</b> <a style=\"color:#8ab8ee\" href=\"https://github.com/xarblu/kwin-effects-better-blur-dx\">Better Blur DX</a>. При проблемах с ним обращайтесь к его авторам."
+
+#: ng/install-gui.py
+msgctxt "third_transcribe"
+msgid "<b>Third-party projects:</b> <a style=\"color:#8ab8ee\" href=\"https://github.com/ggml-org/whisper.cpp\">whisper.cpp</a> and <a style=\"color:#8ab8ee\" href=\"https://github.com/openai/whisper\">OpenAI's Whisper model</a>. For problems with them, ask their authors."
+msgstr "<b>Сторонние проекты:</b> <a style=\"color:#8ab8ee\" href=\"https://github.com/ggml-org/whisper.cpp\">whisper.cpp</a> и <a style=\"color:#8ab8ee\" href=\"https://github.com/openai/whisper\">модель Whisper от OpenAI</a>. При проблемах с ними обращайтесь к их авторам."
+
+#: ng/install-gui.py
+msgctxt "sum_home"
+msgid "%d in your home"
+msgstr "в домашней папке: %d"
+
+#: ng/install-gui.py
+msgctxt "sum_system"
+msgid "%d system-wide"
+msgstr "в системе: %d"
+
+#: ng/install-gui.py
+msgctxt "sum_pw0"
+msgid "no password asked"
+msgstr "пароль не запрашивается"
+
+#: ng/install-gui.py
+msgctxt "sum_pw1"
+msgid "password asked once"
+msgstr "пароль запрашивается один раз"
+
+#: ng/install-gui.py
+msgctxt "sum_pwn"
+msgid "password asked %d times"
+msgstr "запросов пароля: %d"
+
+#: ng/install-gui.py
+msgctxt "step_names"
+msgid "Welcome"
+msgstr "Начало"
+
+#: ng/install-gui.py
+msgctxt "step_names"
+msgid "What to install"
+msgstr "Что установить"
+
+#: ng/install-gui.py
+msgctxt "step_names"
+msgid "Look"
+msgstr "Оформление"
+
+#: ng/install-gui.py
+msgctxt "step_names"
+msgid "Installation"
+msgstr "Установка"
+
+#: ng/install-gui.py
+msgctxt "effects"
+msgid "Blur"
+msgstr "Размытие"
+
+#: ng/install-gui.py
+msgctxt "effects_d"
+msgid "Blur behind the see-through windows"
+msgstr "Размытие за прозрачными окнами"
+
+#: ng/install-gui.py
+msgctxt "effects_n"
+msgid "Better Blur DX, for the look of the screenshots. It is an external project, not part of this one: it comes from a package where there is one, else it is built from its own repository, and is installed system-wide (your password is asked). For problems with it, refer to github.com/xarblu/kwin-effects-better-blur-dx."
+msgstr "Better Blur DX — для такого вида, как на снимках экрана. Это сторонний проект, он не является частью данного: устанавливается из пакета, если он есть, иначе собирается из собственного репозитория, и ставится на уровне системы (запрашивается пароль). При проблемах с ним обращайтесь на github.com/xarblu/kwin-effects-better-blur-dx."
+
+#: ng/install-gui.py
+msgctxt "transcribe"
+msgid "Transcription"
+msgstr "Расшифровка речи"
+
+#: ng/install-gui.py
+msgctxt "transcribe_d"
+msgid "Speech to text, offline, for Dolphin NG's \"Transcribe\""
+msgstr "Речь в текст без подключения к сети, для действия «Расшифровать речь» в Dolphin NG"
+
+#: ng/install-gui.py
+msgctxt "transcribe_n"
+msgid "For the \"Transcribe\" action of Dolphin NG, on audio and video files. It builds whisper.cpp (MIT) and downloads OpenAI's Whisper large-v3-turbo model (MIT) from Hugging Face: about 550 MB, 1 GB of disk. It runs only on this computer, nothing is uploaded; it uses the processor, about as long as the recording. Transcripts can be wrong and can contain words nobody said: check them, and do not rely on them where a mistake matters (legal, medical, financial). Recording or transcribing other people may need their consent. Not affiliated with OpenAI or whisper.cpp."
+msgstr "Для действия «Расшифровать речь» в Dolphin NG, для аудио- и видеофайлов. Собирает whisper.cpp (MIT) и загружает с Hugging Face модель Whisper large-v3-turbo от OpenAI (MIT): около 550 МБ, 1 ГБ на диске. Работает только на этом компьютере, ничего никуда не отправляется; использует процессор, примерно столько же времени, сколько длится запись. Расшифровка может быть ошибочной и содержать слова, которых никто не говорил: проверяйте её и не полагайтесь на неё там, где ошибка имеет значение (право, медицина, финансы). Для записи или расшифровки речи других людей может требоваться их согласие. Не связано с OpenAI и whisper.cpp."
+
+#: ng/install-gui.py
+msgctxt "n_ok"
+msgid "Install it"
+msgstr "Установить"
+
+#: ng/install-gui.py
+msgctxt "n_cancel"
+msgid "Cancel"
+msgstr "Отмена"
+
+#: ng/install-gui.py
+msgctxt "look"
+msgid "Choose a look"
+msgstr "Выберите оформление"
+
+#: ng/install-gui.py
+msgctxt "look_text"
+msgid "A starting point: every detail can be changed later in the settings."
+msgstr "Это отправная точка: любую деталь потом можно изменить в параметрах."
+
+#: ng/install-gui.py
+msgctxt "classic"
+msgid "Classic"
+msgstr "Классическое"
+
+#: ng/install-gui.py
+msgctxt "classic_d"
+msgid "Close to stock Dolphin: plain panel, columns, icons"
+msgstr "Близко к обычному Dolphin: простая панель, столбцы, значки"
+
+#: ng/install-gui.py
+msgctxt "soft"
+msgid "Soft"
+msgstr "Soft"
+
+#: ng/install-gui.py
+msgctxt "soft_d"
+msgid "The NG list and cards, opaque surfaces told apart by tone"
+msgstr "Список и карточки NG, непрозрачные поверхности, различающиеся тоном"
+
+#: ng/install-gui.py
+msgctxt "glass"
+msgid "Glass"
+msgstr "Glass"
+
+#: ng/install-gui.py
+msgctxt "glass_d"
+msgid "Everything: glass panel, translucent windows, blur"
+msgstr "Всё сразу: стеклянная панель, полупрозрачные окна, размытие"
+
+#: ng/install-gui.py
+msgctxt "aurora"
+msgid "Aurora Glass"
+msgstr "Aurora Glass"
+
+#: ng/install-gui.py
+msgctxt "aurora_d"
+msgid "Glass lit by the accent colour: soft lights, veils, pill tabs"
+msgstr "Стекло, подсвеченное цветом акцента: мягкий свет, лёгкие подложки, вкладки-капсулы"
+
+#: ng/install-gui.py
+msgctxt "iconset"
+msgid "Icons"
+msgstr "Значки"
+
+#: ng/install-gui.py
+msgctxt "ic_white"
+msgid "White places, file types in colour"
+msgstr "Белые папки, типы файлов в цвете"
+
+#: ng/install-gui.py
+msgctxt "ic_colour"
+msgid "Everything in the colour of its kind"
+msgstr "Всё в цвете своего вида"
+
+#: ng/install-gui.py
+msgctxt "ic_accent_light"
+msgid "One colour, the accent, deep: for light desktops"
+msgstr "Один цвет, цвет акцента, насыщенный: для светлых рабочих столов"
+
+#: ng/install-gui.py
+msgctxt "ic_accent_dark"
+msgid "One colour, the accent, light: for dark desktops"
+msgstr "Один цвет, цвет акцента, светлый: для тёмных рабочих столов"
+
+#: ng/install-gui.py
+msgctxt "ic_yellow"
+msgid "Yellow places, file types in colour"
+msgstr "Жёлтые папки, типы файлов в цвете"
+
+#: ng/install-gui.py
+msgctxt "ic_filo"
+msgid "One hairline, one detail in Aurora's colours"
+msgstr "Тонкая линия и одна деталь в цветах Aurora"
+
+#: ng/install-gui.py
+msgctxt "ic_vetro"
+msgid "Outlines with a veil of Aurora's colours"
+msgstr "Контуры с лёгкой заливкой в цветах Aurora"
+
+#: ng/install-gui.py
+msgctxt "ic_gemma"
+msgid "Bodies filled in the colour of their kind"
+msgstr "Фигуры, залитые цветом своего вида"
+
+#: ng/install-gui.py
+msgctxt "ic_pieno"
+msgid "One colour, filled: details cut out"
+msgstr "Один цвет, заливка: детали вырезаны"
+
+#: ng/install-gui.py
+msgctxt "ic_velo"
+msgid "One colour, filled: details as a veil"
+msgstr "Один цвет, заливка: детали полупрозрачны"
+
+#: ng/install-gui.py
+msgctxt "icons_hint"
+msgid "Tick the themes to install, one or more. Click a card to see a larger sample of its theme."
+msgstr "Отметьте темы для установки, одну или несколько. Щёлкните карточку, чтобы увидеть более крупный образец темы."
+
+#: ng/install-gui.py
+msgctxt "icons_install"
+msgid "Install"
+msgstr "Установить"
+
+#: ng/install-gui.py
+msgctxt "icons_default"
+msgid "Icon theme to use:"
+msgstr "Используемая тема значков:"
+
+#: ng/install-gui.py
+msgctxt "icons_accent"
+msgid "Give Aurora Pieno and Aurora Velo a tinge of the accent colour"
+msgstr "Придать Aurora Pieno и Aurora Velo оттенок цвета акцента"
+
+#: ng/install-gui.py
+msgctxt "apply"
+msgid "Switch my desktop to it when done (style, decoration, colours, icons)"
+msgstr "По завершении переключить на него рабочий стол (стиль, оформление окон, цвета, значки)"
+
+#: ng/install-gui.py
+msgctxt "deps"
+msgid "Install the build dependencies"
+msgstr "Установить зависимости для сборки"
+
+#: ng/install-gui.py
+msgctxt "update_system"
+msgid "If they need newer packages of the system, update the whole system first"
+msgstr "Если им нужны более новые пакеты системы, сначала обновить всю систему"
+
+#: ng/install-gui.py
+msgctxt "update_system_tip"
+msgid "Off: nothing of your system is upgraded, and the parts that cannot be built without it say so at the end."
+msgstr "Выключено: в вашей системе ничего не обновляется, а компоненты, которые без этого не собрать, будут перечислены в конце."
+
+#: ng/install-gui.py
+msgctxt "jobs"
+msgid "Parallel compile jobs:"
+msgstr "Параллельных процессов сборки:"
+
+#: ng/install-gui.py
+msgctxt "back"
+msgid "Back"
+msgstr "Назад"
+
+#: ng/install-gui.py
+msgctxt "next"
+msgid "Next"
+msgstr "Далее"
+
+#: ng/install-gui.py
+msgctxt "install"
+msgid "Install"
+msgstr "Установить"
+
+#: ng/install-gui.py
+msgctxt "close"
+msgid "Close"
+msgstr "Закрыть"
+
+#: ng/install-gui.py
+msgctxt "quit"
+msgid "Quit"
+msgstr "Выйти"
+
+#: ng/install-gui.py
+msgctxt "cancel"
+msgid "Cancel"
+msgstr "Отмена"
+
+#: ng/install-gui.py
+msgctxt "working"
+msgid "Installing…"
+msgstr "Установка…"
+
+#: ng/install-gui.py
+msgctxt "step_deps"
+msgid "Build dependencies"
+msgstr "Зависимости для сборки"
+
+#: ng/install-gui.py
+msgctxt "details"
+msgid "Show details"
+msgstr "Показать подробности"
+
+#: ng/install-gui.py
+msgctxt "done"
+msgid "All done"
+msgstr "Готово"
+
+#: ng/install-gui.py
+msgctxt "done_text"
+msgid "Dolphin NG is in your application menu. For Breeze NG, log out and in once so that the session finds the new plugins; then pick it in System Settings › Global Theme. Run this installer again at any time to update."
+msgstr "Dolphin NG находится в меню приложений. Для Breeze NG один раз выйдите из системы и войдите снова, чтобы сеанс нашёл новые модули; затем выберите его в «Параметры системы» › «Глобальная тема». Чтобы обновиться, запустите эту программу установки ещё раз в любое время."
+
+#: ng/install-gui.py
+msgctxt "relogin"
+msgid "The new window title bars appear after you log out and in: KWin, which draws them, loads them only when the session starts."
+msgstr "Новые заголовки окон появятся после выхода из системы и повторного входа: KWin, который их рисует, загружает их только при запуске сеанса."
+
+#: ng/install-gui.py
+msgctxt "logout"
+msgid "Log out now…"
+msgstr "Выйти из системы…"
+
+#: ng/install-gui.py
+msgctxt "failed"
+msgid "Something went wrong"
+msgstr "Что-то пошло не так"
+
+#: ng/install-gui.py
+msgctxt "report"
+msgid "Report the problem on GitHub"
+msgstr "Сообщить о проблеме на GitHub"
+
+#: ng/install-gui.py
+msgctxt "report_text"
+msgid "Every report helps the project grow and get better. The form opens already filled in with your versions and the end of the log (your home folder and user name taken out): read it, add a line if you like, and send it."
+msgstr "Каждое сообщение помогает проекту расти и становиться лучше. Форма откроется уже заполненной: версии и конец журнала (без вашей домашней папки и имени пользователя). Прочитайте её, при желании добавьте строку и отправьте."
+
+#: ng/install-gui.py
+msgctxt "failed_text"
+msgid "The details below show where it stopped. Nothing of your system was replaced."
+msgstr "Подробности ниже показывают, на чём остановилась установка. В вашей системе ничего не было заменено."
+
+#: ng/install-gui.py
+msgctxt "launch_dolphin"
+msgid "Start Dolphin NG"
+msgstr "Запустить Dolphin NG"
+
+#: ng/install-gui.py
+msgctxt "nothing"
+msgid "Select at least one part."
+msgstr "Выберите хотя бы один компонент."
+
+#: ng/install-gui.py
+msgctxt "uninstall"
+msgid "Uninstall"
+msgstr "Удалить"
+
+#: ng/install-gui.py
+msgctxt "removed_some_text"
+msgid "The parts you chose were removed; the others are as they were. Log out and in once to finish."
+msgstr "Выбранные компоненты удалены, остальные не изменились. Чтобы завершить, один раз выйдите из системы и войдите снова."
+
+#: ng/install-gui.py
+msgctxt "uninstall_pick"
+msgid "What to remove"
+msgstr "Что удалить"
+
+#: ng/install-gui.py
+msgctxt "uninstall_pick_text"
+msgid "Everything that is installed is ticked. Untick what you want to keep."
+msgstr "Отмечено всё установленное. Снимите отметку с того, что хотите оставить."
+
+#: ng/install-gui.py
+msgctxt "uninstall_some"
+msgid "Remove the ticked parts? The others stay as they are."
+msgstr "Удалить отмеченные компоненты? Остальные не изменятся."
+
+#: ng/install-gui.py
+msgctxt "uninstall_go"
+msgid "Remove"
+msgstr "Удалить"
+
+#: ng/install-gui.py
+msgctxt "uninstall_ask"
+msgid ""
+"Remove Dolphin NG, Breeze NG, the NeoLine icons, Dialog NG, Recent Files and their sources from your home folder, and go back to Breeze?\n"
+"\n"
+"Your settings files are kept."
+msgstr "Удалить Dolphin NG, Breeze NG, значки NeoLine, Dialog NG, «Последние файлы» и их исходный код из домашней папки и вернуться к Breeze?\n\nФайлы параметров сохранятся."
+
+#: ng/install-gui.py
+msgctxt "uninstall_service"
+msgid ""
+"\n"
+"\n"
+"The real-time service of Recent Files is installed too: it is removed from the system, with its journal of what changed. Your password is asked for that."
+msgstr "\n\nУстановлена также служба реального времени для «Последних файлов»: она будет удалена из системы вместе с журналом изменений. Для этого запрашивается пароль."
+
+#: ng/install-gui.py
+msgctxt "removing"
+msgid "Uninstalling…"
+msgstr "Удаление…"
+
+#: ng/install-gui.py
+msgctxt "removed"
+msgid "Uninstalled"
+msgstr "Удалено"
+
+#: ng/install-gui.py
+msgctxt "removed_text"
+msgid "The NG desktop was removed and the desktop is back to Breeze. Log out and in once to finish."
+msgstr "Рабочий стол NG удалён, возвращён Breeze. Чтобы завершить, один раз выйдите из системы и войдите снова."
+
+#: ng/install-gui.py
+msgctxt "credits"
+msgid "by Morzilla, built with Claude (Anthropic) on top of KDE software"
+msgstr "Morzilla, с Claude (Anthropic), на основе KDE"

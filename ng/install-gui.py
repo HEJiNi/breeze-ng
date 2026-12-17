@@ -29,7 +29,64 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # button switches the desktop (install-desktop.sh --setup)
 SETUP = "--setup" in sys.argv
 RAW = "https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/"
-IT = os.environ.get("LANG", "").lower().startswith("it")
+
+
+def po_texts(path):
+    """The translated texts of a .po file, by their context (the key in TEXT) and English text. Read as it is, without
+    gettext's compiler: the installer runs from its own few files, on a system that may have nothing yet."""
+    texts, entry, field = {}, {}, None
+    unescape = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
+
+    def keep():
+        if entry.get("msgid") and entry.get("msgstr") and not entry.get("fuzzy"):
+            texts[entry.get("msgctxt", ""), entry["msgid"]] = entry["msgstr"]
+
+    with open(path, encoding="utf-8") as lines:
+        for line in lines:
+            line = line.strip()
+            if not line:
+                keep()
+                entry, field = {}, None
+                continue
+            if line.startswith("#,") and "fuzzy" in line:
+                entry["fuzzy"] = True
+            part = re.match(r'(?:(msgctxt|msgid|msgstr)\s+)?"(.*)"$', line)
+            if part:
+                field = part[1] or field
+                if field:
+                    entry[field] = entry.get(field, "") + re.sub(r"\\(.)", lambda m: unescape.get(m[1], m[1]), part[2])
+    keep()
+    return texts
+
+
+def language():
+    """Whether the texts are the Italian ones, and the catalogue of another language (ng/translations/installer): the
+    first of the desktop's languages that is here. English and Italian are in the code."""
+    env = os.environ
+    locale = env.get("LC_ALL") or env.get("LC_MESSAGES") or env.get("LANG") or ""
+    asked = [one for one in env.get("LANGUAGE", "").split(":") if one] if locale.split(".")[0] not in ("", "C", "POSIX") else []
+    for one in asked + [locale]:
+        one = one.split(".")[0].split("@")[0]
+        if one.lower().startswith("it"):
+            return True, {}
+        if one.lower().startswith("en") or one in ("", "C", "POSIX"):
+            break
+        for name in (one, one.split("_")[0]):
+            path = os.path.join(HERE, "translations", "installer", name + ".po")
+            if re.fullmatch(r"[A-Za-z_]+", name) and os.path.isfile(path):
+                try:
+                    texts = po_texts(path)
+                except (OSError, UnicodeDecodeError):
+                    texts = {}
+                if texts:
+                    return False, texts
+    return False, {}
+
+
+IT, CATALOGUE = language()
+
+# The texts, in English and in Italian (a text, or a tuple of texts where a page has several of a kind). The other
+# languages: ng/translations/README.md
 
 TEXT = {
     "title": ("NG desktop installer", "Installazione del desktop NG"),
@@ -87,15 +144,14 @@ TEXT = {
     "fsevents_needs": ("Needs Recent Files", "Richiede i File Recenti"),
     "fsevents_title": ("In real time: what you are switching on", "In tempo reale: cosa stai accendendo"),
     "fsevents_facts": (
-        ("✓", "It adds lines such as <b>\"Modified with GIMP\"</b> and <b>\"Downloaded with Firefox\"</b> to Recent Files, anywhere in the home folder."),
-        ("✓", "It sees the <b>names</b> of the files that change. <b>Never what is in them.</b> Its journal lasts 14 days and each user gets only their own."),
-        ("!", "It is a service that runs all the time, as administrator, and is installed outside the home folder: <b>your password is asked a second time</b>."),
-        ("!", "It is new, tried on a few machines. Without it Recent Files works all the same, from the dates of the files.")),
-    "fsevents_facts_it": (
-        ("✓", "Aggiunge ai File Recenti righe come <b>\"Modificato con GIMP\"</b> e <b>\"Scaricato con Firefox\"</b>, a qualsiasi profondità della home."),
-        ("✓", "Vede i <b>nomi</b> dei file che cambiano. <b>Mai il contenuto.</b> Il diario dura 14 giorni e ogni utente riceve solo il suo."),
-        ("!", "È un servizio che gira sempre, come amministratore, e si installa fuori dalla home: <b>la password viene chiesta una seconda volta</b>."),
-        ("!", "È nuovo, provato su poche macchine. Senza, i File Recenti funzionano lo stesso dalle date dei file.")),
+        (("✓", "It adds lines such as <b>\"Modified with GIMP\"</b> and <b>\"Downloaded with Firefox\"</b> to Recent Files, anywhere in the home folder."),
+         ("✓", "It sees the <b>names</b> of the files that change. <b>Never what is in them.</b> Its journal lasts 14 days and each user gets only their own."),
+         ("!", "It is a service that runs all the time, as administrator, and is installed outside the home folder: <b>your password is asked a second time</b>."),
+         ("!", "It is new, tried on a few machines. Without it Recent Files works all the same, from the dates of the files.")),
+        (("✓", "Aggiunge ai File Recenti righe come <b>\"Modificato con GIMP\"</b> e <b>\"Scaricato con Firefox\"</b>, a qualsiasi profondità della home."),
+         ("✓", "Vede i <b>nomi</b> dei file che cambiano. <b>Mai il contenuto.</b> Il diario dura 14 giorni e ogni utente riceve solo il suo."),
+         ("!", "È un servizio che gira sempre, come amministratore, e si installa fuori dalla home: <b>la password viene chiesta una seconda volta</b>."),
+         ("!", "È nuovo, provato su poche macchine. Senza, i File Recenti funzionano lo stesso dalle date dei file."))),
     "tag_home": ("in your home", "nella home"),
     "tag_system": ("system-wide", "di sistema"),
     "tag_new": ("new", "nuovo"),
@@ -251,6 +307,10 @@ def themed(text):
 
 def t(key):
     text = TEXT[key][1 if IT else 0]
+    if CATALOGUE:
+        def translated(one):
+            return tuple(translated(each) for each in one) if isinstance(one, tuple) else CATALOGUE.get((key, one), one)
+        text = translated(text)
     return themed(text) if isinstance(text, str) else text
 
 
@@ -913,7 +973,7 @@ class Installer(QWidget):
         v.addLayout(grid)
         # the service is an addition to Recent Files: without them it is off; switched on, what it is and what it
         # takes is said here, before going on
-        facts = TEXT["fsevents_facts_it"] if IT else TEXT["fsevents_facts"]  # (each is the four lines of one language)
+        facts = t("fsevents_facts")
         rows = "".join('<tr><td style="padding-right:8px; color:%s"><b>%s</b></td><td style="padding-bottom:4px">%s</td></tr>'
                        % (c("#8ab8ee") if mark == "✓" else c("#e9c46a"), mark, text) for mark, text in facts)
         self.facts = label('<b style="color:%s">%s</b><table style="margin-top:6px">%s</table>' % (c("#e9c46a"), t("fsevents_title"), rows), "facts")

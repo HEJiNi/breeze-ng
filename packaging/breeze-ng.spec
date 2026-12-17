@@ -121,6 +121,7 @@ install -Dm644 ng/setup/desktop-ng-setup.desktop %{buildroot}%{_datadir}/applica
 install -Dm644 ng/setup/desktop-ng-notify.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/desktop-ng-notify.desktop
 install -Dm644 -t %{buildroot}%{_datadir}/desktop-ng ng/install-gui.py ng/install-desktop.sh ng/breeze-ng ng/logo.png
 install -Dm644 -t %{buildroot}%{_datadir}/desktop-ng/screenshots ng/screenshots/icons-*.png
+install -Dm644 -t %{buildroot}%{_datadir}/desktop-ng/translations/installer ng/translations/installer/*.po
 # the Plasma styles (panel popups, launcher, their buttons and lists), from Fedora's default style
 for v in soft glass aurora; do
     python3 ng/plasma-style/make-plasma-style.py $v %{buildroot}%{_datadir}/plasma/desktoptheme/breeze-ng-$v
