@@ -43,8 +43,11 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QIcon>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLinearGradient>
@@ -398,6 +401,22 @@ void ngIconsChanged()
 #endif
 }
 
+// Beside and renamed, as QSaveFile does, but without its wait for the disk: that is a minute for these thousands of
+// files, and nothing is lost with them that cannot be written again
+bool ngWriteIcon(const QString &file, const QByteArray &text)
+{
+    QDir().mkpath(QFileInfo(file).path());
+    const QString beside = file + QStringLiteral(".new");
+    QFile out(beside);
+    const bool written = out.open(QIODevice::WriteOnly) && out.write(text) == text.size() && out.flush();
+    out.close();
+    if (!written || std::rename(QFile::encodeName(beside).constData(), QFile::encodeName(file).constData()) != 0) {
+        QFile::remove(beside);
+        return false;
+    }
+    return true;
+}
+
 // writes the two themes in this accent; false if a file could not be written
 bool ngAccentIcons(QWidget *parent, const QColor &accent)
 {
@@ -460,16 +479,152 @@ bool ngAccentIcons(QWidget *parent, const QColor &accent)
             continue; // (a file is missing: the theme goes on saying the old colour, and the next time does it again)
         }
         text.replace(work.before, work.after);
-        // (beside and renamed, as QSaveFile does, but without its wait for the disk: that is a minute for these
-        // thousands of files, and nothing is lost with them that cannot be written again)
-        QDir().mkpath(QFileInfo(work.to).path());
-        const QString beside = work.to + QStringLiteral(".new");
-        QFile out(beside);
-        const bool written = out.open(QIODevice::WriteOnly) && out.write(text) == text.size() && out.flush();
-        out.close();
-        if (!written || std::rename(QFile::encodeName(beside).constData(), QFile::encodeName(work.to).constData()) != 0) {
-            QFile::remove(beside);
-            whole = false;
+        whole = ngWriteIcon(work.to, text) && whole;
+    }
+    wait.setValue(files.size());
+    ngIconsChanged();
+    return whole;
+}
+
+// The corners of the NeoLine and Aurora icons: as drawn, or rounder in three steps. The themes carry a table, round.json
+// (make-smooth.py of neoline-icons): each shape that changes, as drawn and at the three steps. A theme is taken to a step
+// by putting one in the place of the other, from whichever step it is at; index.theme says which (X-NG-Round).
+const char *const roundIconThemes[] = {"NeoLine", "NeoLine-White", "NeoLine-Yellow", "NeoLine-Accent-Light", "NeoLine-Accent-Dark",
+                                       "Aurora-Filo", "Aurora-Vetro", "Aurora-Gemma", "Aurora-Pieno", "Aurora-Velo"};
+
+// the table, empty when no theme here has it (icons of before it)
+QString ngRoundTable()
+{
+    for (const char *theme : roundIconThemes) {
+        const QString table = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("icons/") + QLatin1String(theme) + QStringLiteral("/round.json"));
+        if (!table.isEmpty()) {
+            return table;
+        }
+    }
+    return QString();
+}
+
+int ngIconRound(const QString &dir)
+{
+    return qBound(0, KConfig(dir + QStringLiteral("/index.theme"), KConfig::SimpleConfig).group(QStringLiteral("Icon Theme")).readEntry("X-NG-Round", 0), 3);
+}
+
+// the step of the theme in use, or of the first one here when another theme is in use
+int ngIconsRound()
+{
+    const QString used = KConfig(QStringLiteral("kdeglobals"), KConfig::CascadeConfig).group(QStringLiteral("Icons")).readEntry("Theme", QString());
+    QString first;
+    for (const char *theme : roundIconThemes) {
+        const QString dir = ngIconThemeDir(theme);
+        if (!dir.isEmpty() && (first.isEmpty() || used == QLatin1String(theme))) {
+            first = dir;
+        }
+    }
+    return first.isEmpty() ? 0 : ngIconRound(first);
+}
+
+// takes every one of these themes to a step; false if a file could not be written
+bool ngRoundIcons(QWidget *parent, int step)
+{
+    QFile table(ngRoundTable());
+    if (!table.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    QHash<QByteArray, QByteArray> shapes;
+    const QJsonArray rows = QJsonDocument::fromJson(table.readAll()).array();
+    for (const QJsonValue &value : rows) {
+        const QJsonArray row = value.toArray();
+        const QByteArray wanted = row.at(step).toString().toLatin1();
+        if (row.size() != 4 || wanted.isEmpty()) {
+            return false;
+        }
+        for (const QJsonValue &shape : row) {
+            shapes.insert(shape.toString().toLatin1(), wanted);
+        }
+    }
+    if (shapes.isEmpty()) {
+        return false;
+    }
+    const QString own = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/icons/");
+    struct Work {
+        QString from, to;
+        bool index;
+    };
+    QList<Work> files;
+    for (const char *theme : roundIconThemes) {
+        const QString dir = ngIconThemeDir(theme);
+        if (dir.isEmpty() || ngIconRound(dir) == step) {
+            continue;
+        }
+        // (as ngAccentIcons: the user's own copy is the one written, index.theme last)
+        const QString target = own + QLatin1String(theme);
+        QDirIterator all(dir, QDir::Files, QDirIterator::Subdirectories);
+        while (all.hasNext()) {
+            const QString file = all.next();
+            if (file != dir + QStringLiteral("/index.theme")) {
+                files.append({file, target + file.mid(dir.size()), false});
+            }
+        }
+        files.append({dir + QStringLiteral("/index.theme"), target + QStringLiteral("/index.theme"), true});
+    }
+    if (files.isEmpty()) {
+        return true;
+    }
+    QProgressDialog wait(ngText("Drawing the corners of the icons again: a moment…", "Sto ridisegnando gli angoli delle icone: un momento…"), QString(), 0, files.size(), parent);
+    wait.setWindowTitle(ngText("Icons", "Icone"));
+    wait.setWindowModality(Qt::WindowModal);
+    wait.setMinimumDuration(0);
+    wait.setValue(0);
+    static const QRegularExpression said(QStringLiteral("^X-NG-Round=.*\\n"), QRegularExpression::MultilineOption);
+    bool whole = true, themeWhole = true;
+    for (int i = 0; i < files.size(); ++i) {
+        if (i % 100 == 0) {
+            wait.setValue(i);
+        }
+        const Work &work = files.at(i);
+        QFile in(work.from);
+        if (!in.open(QIODevice::ReadOnly)) {
+            whole = themeWhole = false;
+            continue;
+        }
+        const QByteArray before = in.readAll();
+        in.close();
+        QByteArray after;
+        if (work.index) {
+            QString text = QString::fromUtf8(before);
+            text.remove(said);
+            if (step > 0) {
+                text.replace(QLatin1String("[Icon Theme]\n"), QStringLiteral("[Icon Theme]\nX-NG-Round=%1\n").arg(step));
+            }
+            after = text.toUtf8();
+            if (!themeWhole) {
+                themeWhole = true; // (a file is missing: this theme goes on saying the old step, and the next time does it again)
+                continue;
+            }
+        } else if (work.from.endsWith(QLatin1String(".svg"))) {
+            qsizetype done = 0;
+            for (qsizetype at = before.indexOf(" d=\""); at >= 0; at = before.indexOf(" d=\"", at)) {
+                at += 4;
+                const qsizetype end = before.indexOf('"', at);
+                if (end < 0) {
+                    break;
+                }
+                const auto shape = shapes.constFind(before.mid(at, end - at));
+                if (shape != shapes.constEnd()) {
+                    after += before.mid(done, at - done) + shape.value();
+                    done = end;
+                }
+                at = end;
+            }
+            after += before.mid(done);
+        } else {
+            after = before;
+        }
+        if (after == before && work.from == work.to) {
+            continue;
+        }
+        if (!ngWriteIcon(work.to, after)) {
+            whole = themeWhole = false;
         }
     }
     wait.setValue(files.size());
@@ -785,6 +940,62 @@ NgPicture ngControlsPicture(int style)
         p.drawEllipse(round);
         p.setBrush(Qt::white);
         p.drawEllipse(round.center(), side * 0.2, side * 0.2);
+    };
+}
+
+//* two NeoLine icons, a folder and a disk, with their corners as drawn (0) or at one of the three steps
+NgPicture ngCornersPicture(int step)
+{
+    // (from round.json; M, L, Q and z only)
+    static const char *const folder[] = {
+        "M3 17.5L3 6.5Q3 5 4.5 5L8.5 5L10.5 7L19.5 7Q21 7 21 8.5L21 17.5Q21 19 19.5 19L4.5 19Q3 19 3 17.5z",
+        "M3 16.4L3 7.6Q3 5 5.6 5L7.153 5Q8.5 5 9.452 5.952L9.548 6.048Q10.5 7 11.847 7L18.4 7Q21 7 21 9.6L21 16.4Q21 19 18.4 19L5.6 19Q3 19 3 16.4z",
+        "M3 15.4L3 7.619Q3 5 5.619 5L7.153 5Q8.5 5 9.452 5.952L9.548 6.048Q10.5 7 11.847 7L17.4 7Q21 7 21 10.6L21 15.4Q21 19 17.4 19L6.6 19Q3 19 3 15.4z",
+        "M3 14L3 7.619Q3 5 5.619 5L7.153 5Q8.5 5 9.452 5.952L9.548 6.048Q10.5 7 11.847 7L16 7Q21 7 21 12L21 14Q21 19 16 19L8 19Q3 19 3 14z"};
+    static const char *const disk[] = {
+        "M10.5 4.5L15 4.5Q16.5 4.5 17.561 5.561L18.439 6.439Q19.5 7.5 19.5 9L19.5 18Q19.5 19.5 18 19.5L6 19.5Q4.5 19.5 4.5 18L4.5 6Q4.5 4.5 6 4.5z"
+        "M8 4.5L8 8Q8 9.5 9.5 9.5L13.5 9.5Q15 9.5 15 8L15 4.5M8 19.5L8 16Q8 14.5 9.5 14.5L14.5 14.5Q16 14.5 16 16L16 19.5",
+        "M7.1 4.5L14.48 4.5Q16.5 4.5 17.929 5.929L18.071 6.071Q19.5 7.5 19.5 9.52L19.5 16.9Q19.5 19.5 16.9 19.5L7.1 19.5Q4.5 19.5 4.5 16.9L4.5 7.1Q4.5 4.5 7.1 4.5z"
+        "M8 4.5L8 7.119Q8 9.5 10.381 9.5L12.619 9.5Q15 9.5 15 7.119L15 4.5M8 19.5L8 16.881Q8 14.5 10.381 14.5L13.619 14.5Q16 14.5 16 16.881L16 19.5",
+        "M8.1 4.5L14.48 4.5Q16.5 4.5 17.929 5.929L18.071 6.071Q19.5 7.5 19.5 9.52L19.5 15.9Q19.5 19.5 15.9 19.5L8.1 19.5Q4.5 19.5 4.5 15.9L4.5 8.1Q4.5 4.5 8.1 4.5z"
+        "M8 4.5L8 7.119Q8 9.5 10.381 9.5L12.619 9.5Q15 9.5 15 7.119L15 4.5M8 19.5L8 16.881Q8 14.5 10.381 14.5L13.619 14.5Q16 14.5 16 16.881L16 19.5",
+        "M9.5 4.5L14.48 4.5Q16.5 4.5 17.929 5.929L18.071 6.071Q19.5 7.5 19.5 9.52L19.5 14.5Q19.5 19.5 14.5 19.5L9.5 19.5Q4.5 19.5 4.5 14.5L4.5 9.5Q4.5 4.5 9.5 4.5z"
+        "M8 4.5L8 7.119Q8 9.5 10.381 9.5L12.619 9.5Q15 9.5 15 7.119L15 4.5M8 19.5L8 16.881Q8 14.5 10.381 14.5L13.619 14.5Q16 14.5 16 16.881L16 19.5"};
+    auto shape = [](const char *text) {
+        static const QRegularExpression part(QStringLiteral("([MLQz])([^MLQz]*)"));
+        QPainterPath path;
+        auto parts = part.globalMatch(QLatin1String(text));
+        while (parts.hasNext()) {
+            const auto found = parts.next();
+            const QStringList n = found.captured(2).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            switch (found.captured(1).at(0).toLatin1()) {
+            case 'M':
+                path.moveTo(n.at(0).toDouble(), n.at(1).toDouble());
+                break;
+            case 'L':
+                path.lineTo(n.at(0).toDouble(), n.at(1).toDouble());
+                break;
+            case 'Q':
+                path.quadTo(n.at(0).toDouble(), n.at(1).toDouble(), n.at(2).toDouble(), n.at(3).toDouble());
+                break;
+            default:
+                path.closeSubpath();
+            }
+        }
+        return path;
+    };
+    const QPainterPath paths[] = {shape(folder[qBound(0, step, 3)]), shape(disk[qBound(0, step, 3)])};
+    return [paths](QPainter &p, const QRectF &area, const QPalette &palette) {
+        const qreal side = qMin(area.height() - 16, (area.width() - 16) / 2), scale = side / 24;
+        for (int i = 0; i < 2; ++i) {
+            p.save();
+            p.translate(area.center().x() + (i == 0 ? -side - 2 : 2), area.center().y() - side / 2);
+            p.scale(scale, scale);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(palette.color(QPalette::WindowText), 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPath(paths[i]);
+            p.restore();
+        }
     };
 }
 
@@ -2299,6 +2510,13 @@ StyleConfig::StyleConfig(QWidget *parent)
             save();
         });
     }
+    // BREEZE_NG_SETTINGS_ICON_ROUND=0..3: the same for the corners of the icons
+    if (qEnvironmentVariableIsSet("BREEZE_NG_SETTINGS_ICON_ROUND")) {
+        QTimer::singleShot(1500, this, [this] {
+            m_iconRound->setCurrentIndex(qEnvironmentVariableIntValue("BREEZE_NG_SETTINGS_ICON_ROUND"));
+            save();
+        });
+    }
     // BREEZE_NG_SETTINGS_SHOTS=folder: a moment after opening, a picture of every page, whole, is saved there
     // (impostazioni-breeze-<page>.png) and the program ends. BREEZE_NG_SETTINGS_SHOTS_LOOK=0..3 chooses a look in
     // the page first (not applied). BREEZE_NG_SETTINGS_SHOTS_SCROLL=1: the window as it opens, too low for most
@@ -2561,6 +2779,21 @@ QWidget *StyleConfig::pageLook()
         m_auroraAccentRight = segment(s, ngText("Position of the lights", "Posizione delle luci"),
                                       ngText("Which side the accent's light is on; the second colour's is on the other.", "Da che lato sta la luce dell'accento; quella del secondo colore sta dall'altro."),
                                       {ngText("Accent on the left", "Accento a sinistra"), ngText("Accent on the right", "Accento a destra")});
+    }
+    {
+        QVBoxLayout *s = section(body, ngText("Corners of the icons", "Angoli delle icone"),
+                                 ngText("The NeoLine and Aurora icons. Their files are written again when you apply, which takes a moment.",
+                                        "Icone NeoLine e Aurora. I loro file vengono riscritti quando applichi: ci vuole un momento."));
+        auto *tiles = new NgTiles(4, 74, s->parentWidget());
+        tiles->addTile(ngCornersPicture(0), ngText("Original", "Originali"));
+        tiles->addTile(ngCornersPicture(1), ngText("Smooth", "Smooth"));
+        tiles->addTile(ngCornersPicture(2), ngText("Rounder", "Più tondi"));
+        tiles->addTile(ngCornersPicture(3), ngText("Very round", "Molto tondi"));
+        s->addWidget(tiles);
+        m_iconRound = tiles;
+        watch(m_iconRound);
+        m_iconRoundNote = ngNote(ngText("Not available: the NeoLine icons are not installed, or are of an older version.", "Non disponibile: le icone NeoLine non sono installate, o sono di una versione precedente."), s->parentWidget());
+        s->addWidget(m_iconRoundNote);
     }
     {
         QVBoxLayout *s = section(body, ngText("Together with the variant", "Insieme alla variante"), ngText("What else changes when you press Apply.", "Cos'altro viene cambiato quando premi Applica."));
@@ -3411,6 +3644,13 @@ void StyleConfig::save()
     if (ngAccentIconsStale(ngOutlineAccent()) && !ngAccentIcons(this, ngOutlineAccent())) {
         QMessageBox::warning(this, ngText("Icons", "Icone"), ngText("Some icons could not be written. Apply again to retry.", "Alcune icone non si sono potute scrivere. Applica di nuovo per riprovare."));
     }
+    if (m_iconRound->isEnabled() && (m_iconRound->currentIndex() != m_savedIconRound || m_roundStale)) {
+        m_roundStale = !ngRoundIcons(this, m_iconRound->currentIndex());
+        if (m_roundStale) {
+            QMessageBox::warning(this, ngText("Icons", "Icone"), ngText("Some icons could not be written. Apply again to retry.", "Alcune icone non si sono potute scrivere. Applica di nuovo per riprovare."));
+        }
+        m_savedIconRound = m_iconRound->currentIndex();
+    }
     updateChanged();
 }
 
@@ -3633,7 +3873,7 @@ void StyleConfig::updateChanged()
         || m_sideFrame->isChecked() != StyleConfigData::sidePanelDrawFrame() || m_branchLines->isChecked() != StyleConfigData::viewDrawTreeBranchLines()
         || m_strongFocus->isChecked() != StyleConfigData::menuItemDrawStrongFocus() || m_splitterProxy->isChecked() != StyleConfigData::splitterProxyEnabled()
         || extraShown() != extraSaved()
-        || (m_iconAccent->isEnabled() && m_iconAccent->isChecked() != m_savedIconAccent) || m_accentTried || m_iconsStale || m_auroraSecond != m_savedSecond;
+        || (m_iconAccent->isEnabled() && m_iconAccent->isChecked() != m_savedIconAccent) || (m_iconRound->isEnabled() && m_iconRound->currentIndex() != m_savedIconRound) || m_roundStale || m_accentTried || m_iconsStale || m_auroraSecond != m_savedSecond;
     Q_EMIT changed(modified);
 }
 
@@ -3698,6 +3938,10 @@ void StyleConfig::load()
     m_savedIconAccent = ngIconsTinged();
     m_iconAccent->setEnabled(!ngMonoIconDirs().isEmpty());
     m_iconAccent->setChecked(m_savedIconAccent);
+    m_savedIconRound = ngIconsRound();
+    m_iconRound->setEnabled(!ngRoundTable().isEmpty());
+    m_iconRoundNote->setVisible(!m_iconRound->isEnabled());
+    m_iconRound->setCurrentIndex(m_savedIconRound);
     m_animations->setChecked(StyleConfigData::animationsEnabled());
     m_animationSpeed->setCurrentIndex(animationIndex());
     m_transitions->setChecked(StyleConfigData::stackedWidgetTransitionsEnabled());
