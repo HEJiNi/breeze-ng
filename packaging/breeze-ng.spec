@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      63043057597ce5d265e60cc01235ec9f6ee2c0bd
+%global commit      3be548925703a38e643354c0bb3cf4a9d9ca83d7
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612161920
+%global snapdate    202612171325
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -186,6 +186,10 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Thu Dec 17 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612171325git3be5489-1
+- Sliders: two more styles, Small (with switches and check boxes) and Slim
+- The settings can be translated: po/<language>/breeze-ng.po; a first Russian translation
+
 * Wed Dec 16 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612161920git6304305-1
 - Settings: the chosen segment's label is read on the accent
 
