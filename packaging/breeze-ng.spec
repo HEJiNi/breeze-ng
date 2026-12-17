@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      d80b163adacd10ab73637d08e958731b65a43e38
+%global commit      031b055b98bdfa7a5e6f85135c50459a5371d558
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612171428
+%global snapdate    202612171954
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -187,6 +187,10 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Thu Dec 17 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612171954git031b055-1
+- Settings: the corners of the NeoLine and Aurora icons, in four steps
+- An icon theme is replaced only when the new one is complete
+
 * Thu Dec 17 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612171428gitd80b163-1
 - Installer and Desktop NG Setup: translations, and Russian
 
