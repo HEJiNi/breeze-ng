@@ -32,13 +32,11 @@ From the folder of the source, with Breeze NG installed:
 
     mkdir -p ~/ng-locale/ru/LC_MESSAGES
     msgfmt po/ru/breeze-ng.po -o ~/ng-locale/ru/LC_MESSAGES/breeze-ng.mo
-    NG_LOCALEDIR=~/ng-locale ng/breeze-ng settings
+    LANGUAGE=ru LC_ALL=ru_RU.UTF-8 NG_LOCALEDIR=~/ng-locale ng/breeze-ng settings
 
 With Breeze NG from the packages (Fedora, Ubuntu) the last line is
 
-    NG_LOCALEDIR=~/ng-locale /opt/ng/breeze-ng/bin/breezeng-settings
-
-The language of the desktop must be the one you are trying.
+    LANGUAGE=ru LC_ALL=ru_RU.UTF-8 NG_LOCALEDIR=~/ng-locale /opt/ng/breeze-ng/bin/breezeng-settings
 
 The installer reads its file as it is: `LANGUAGE=ru bash ng/install-gui.sh` (nothing is installed until you say so).
 
