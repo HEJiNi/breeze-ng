@@ -247,9 +247,11 @@
     <entry name="SliderDrawTickMarks" type="Bool">
       <default>true</default>
     </entry>
-    <!-- Aurora: a thin line with a knob in place of the full pill -->
-    <entry name="SliderSlim" type="Bool">
-      <default>false</default>
+    <!-- Aurora: 0 the full pill, 1 the pill smaller, with the switches and check boxes, 2 a thin line with a knob -->
+    <entry name="SliderStyle" type="Int">
+      <default>0</default>
+      <min>0</min>
+      <max>2</max>
     </entry>
 
     <!-- tree views -->

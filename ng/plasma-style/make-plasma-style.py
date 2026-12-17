@@ -419,27 +419,39 @@ if AURORA:
     # selection's background, ColorScheme-Highlight, is a deep blue on a dark scheme, and a switch that is on was
     # hardly told from one that is off)
     ACC = 'ColorScheme-ButtonHover'
-    root = blank('widgets/switch')
-    for g in pieces('inactive-', PILL // 2, 10, 10, VEIL, None) + pieces('active-', PILL // 2, 80, 10, (ACC, 1.0), None):
-        root.append(g)
-    box(root, 'hint-bar-size', 10, 50, 42, PILL)
-    box(root, 'hint-stretch-borders', 60, 50, 4, 4)
-    knobs(root, ('handle', 'handle-hover', 'handle-pressed', 'handle-focus', 'handle-shadow'), 10, 90)
-    write('widgets/switch', root)
+    # Each in the sizes of the settings (SliderStyle of the widget style; Metrics::Slider_*): the full pill; the small
+    # one; for the slider also the slim one, a line 6 px thick from knob to knob (the band of 4 px at its ends). Plasma
+    # asks for the full ones: ng/kirigami-platform gives it the others (ControlSize), files of their own beside them
+    def knob_names(way):
+        return (f'{way}-slider-handle', f'{way}-slider-hover', None, f'{way}-slider-focus', f'{way}-slider-shadow')
 
-    root = blank('widgets/slider')
-    for g in pieces('groove-', PILL // 2, 10, 10, VEIL, None) + pieces('groove-highlight-', PILL // 2, 80, 10, (ACC, 1.0), None):
-        root.append(g)
-    box(root, 'hint-handle-size', 10, 50, PILL, PILL)
-    box(root, 'hint-tile-center', 60, 50, 4, 4)
-    knobs(root, ('horizontal-slider-handle', 'horizontal-slider-hover', None, 'horizontal-slider-focus', 'horizontal-slider-shadow'), 10, 90)
-    knobs(root, ('vertical-slider-handle', 'vertical-slider-hover', None, 'vertical-slider-focus', 'vertical-slider-shadow'), 10, 130)
-    # the slim slider (the option SliderSlim of the widget style, Metrics::Slider_SlimGroove): a line 6 px thick, from
-    # knob to knob (the band of 4 px at its ends). Plasma does not ask for these: ng/kirigami-platform does (SliderFill)
-    for name, at, paint in (('groove', 160, (INK, 0.18)), ('groove-highlight', 230, (ACC, 1.0))):
-        for g in pieces(f'slim-{name}-', 3, at, 10, paint, None, pad=(4, 0)) + pieces(f'slim-vertical-{name}-', 3, at, 60, paint, None, pad=(0, 4)):
+    for suffix, pill, knob, width in (('', PILL, 18, 46), ('-small', 16, 12, 32)):
+        # (Plasma draws the switch's bar 2 px shorter than this hint: 44 and 30, as the widget style's)
+        root = blank('widgets/switch')
+        for g in pieces('inactive-', pill // 2, 10, 10, VEIL, None) + pieces('active-', pill // 2, 80, 10, (ACC, 1.0), None):
             root.append(g)
-    write('widgets/slider', root)
+        box(root, 'hint-bar-size', 10, 50, width, pill)
+        box(root, 'hint-stretch-borders', 60, 50, 4, 4)
+        knobs(root, ('handle', 'handle-hover', 'handle-pressed', 'handle-focus', 'handle-shadow'), 10, 90, pill, knob)
+        write(f'widgets/switch{suffix}', root)
+
+        root = blank('widgets/slider')
+        for g in pieces('groove-', pill // 2, 10, 10, VEIL, None) + pieces('groove-highlight-', pill // 2, 80, 10, (ACC, 1.0), None):
+            root.append(g)
+        box(root, 'hint-handle-size', 10, 50, pill, pill)
+        box(root, 'hint-tile-center', 60, 50, 4, 4)
+        knobs(root, knob_names('horizontal'), 10, 90, pill, knob)
+        knobs(root, knob_names('vertical'), 10, 130, pill, knob)
+        write(f'widgets/slider{suffix}', root)
+    for suffix, band in (('-slim', (4, 0)), ('-slim-vertical', (0, 4))):
+        root = blank('widgets/slider')
+        for g in pieces('groove-', 3, 10, 10, (INK, 0.18), None, pad=band) + pieces('groove-highlight-', 3, 80, 10, (ACC, 1.0), None, pad=band):
+            root.append(g)
+        box(root, 'hint-handle-size', 10, 50, PILL, PILL)
+        box(root, 'hint-tile-center', 60, 50, 4, 4)
+        knobs(root, knob_names('horizontal'), 10, 90, PILL, 16)
+        knobs(root, knob_names('vertical'), 10, 130, PILL, 16)
+        write(f'widgets/slider{suffix}', root)
 
     root = blank('widgets/bar_meter_horizontal')
     for g in pieces('bar-inactive-', 5, 10, 10, VEIL, None) + pieces('bar-active-', 5, 80, 10, (ACC, 1.0), None):

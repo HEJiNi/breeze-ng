@@ -25,9 +25,11 @@ If your language has no file yet, take [breeze-ng.pot](breeze-ng.pot) as the tem
 
 ## Trying it without building
 
+From the folder of the source, with Breeze NG installed:
+
     mkdir -p ~/ng-locale/ru/LC_MESSAGES
     msgfmt po/ru/breeze-ng.po -o ~/ng-locale/ru/LC_MESSAGES/breeze-ng.mo
-    NG_LOCALEDIR=~/ng-locale breezeng-settings
+    NG_LOCALEDIR=~/ng-locale ng/breeze-ng settings
 
 The language of the desktop must be the one you are trying.
 
