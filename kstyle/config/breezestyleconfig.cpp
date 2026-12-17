@@ -24,7 +24,6 @@
 #include <KService>
 #endif
 
-#include <cstdio>
 #include <QAbstractButton>
 #include <QApplication>
 #include <QButtonGroup>
@@ -52,6 +51,7 @@
 #include <QLineEdit>
 #include <QLinearGradient>
 #include <QListWidget>
+#include <QLockFile>
 #include <QLocale>
 #include <QMessageBox>
 #include <QPainter>
@@ -401,31 +401,111 @@ void ngIconsChanged()
 #endif
 }
 
-// Beside and renamed, as QSaveFile does, but without its wait for the disk: that is a minute for these thousands of
-// files, and nothing is lost with them that cannot be written again
-bool ngWriteIcon(const QString &file, const QByteArray &text)
+// One theme to write again: where it is now, and what becomes of each file (its path in the theme, its text)
+struct NgIconWork {
+    QString name;
+    QString from;
+    std::function<QByteArray(const QString &, const QByteArray &)> change;
+};
+
+bool ngRemoveTheme(const QString &dir)
 {
-    QDir().mkpath(QFileInfo(file).path());
-    const QString beside = file + QStringLiteral(".new");
-    QFile out(beside);
-    const bool written = out.open(QIODevice::WriteOnly) && out.write(text) == text.size() && out.flush();
-    out.close();
-    if (!written || std::rename(QFile::encodeName(beside).constData(), QFile::encodeName(file).constData()) != 0) {
-        QFile::remove(beside);
-        return false;
+    return QFileInfo(dir).isSymLink() ? QFile::remove(dir) : !QFileInfo::exists(dir) || QDir(dir).removeRecursively();
+}
+
+// Writes themes again in the user's folder (one of the system's: the user's own copy of it is the one used from then on).
+// Each is made whole beside, in a folder no program looks in, and takes the place of the old one only when every file of
+// it is there: after a write that failed the theme is the one of before, and the next time does it all again.
+// (no waiting for the disk, as QSaveFile does: that is a minute for these thousands of files)
+bool ngRewriteThemes(QWidget *parent, const QString &notice, const QList<NgIconWork> &themes)
+{
+    const QString own = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/icons/");
+    QList<QStringList> files;
+    int count = 0;
+    for (const NgIconWork &theme : themes) {
+        QStringList inside;
+        QDirIterator all(theme.from, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (all.hasNext()) {
+            inside.append(all.next().mid(theme.from.size() + 1));
+        }
+        count += inside.size();
+        files.append(inside);
     }
-    return true;
+    QProgressDialog wait(notice, QString(), 0, count, parent);
+    wait.setWindowTitle(ngText("Icons", "Icone"));
+    wait.setWindowModality(Qt::WindowModal);
+    wait.setMinimumDuration(0);
+    wait.setValue(0);
+    bool whole = true;
+    int done = 0;
+    for (int i = 0; i < themes.size(); ++i) {
+        const NgIconWork &theme = themes.at(i);
+        const QString target = own + theme.name, fresh = own + QLatin1Char('.') + theme.name + QStringLiteral(".ng-new"), old = own + QLatin1Char('.') + theme.name + QStringLiteral(".ng-old");
+        bool good = files.at(i).contains(QLatin1String("index.theme")) && ngRemoveTheme(fresh);
+        for (const QString &file : files.at(i)) {
+            if (done++ % 100 == 0) {
+                wait.setValue(done);
+            }
+            if (!good) {
+                continue;
+            }
+            QFile in(theme.from + QLatin1Char('/') + file);
+            const QString to = fresh + QLatin1Char('/') + file;
+            good = in.open(QIODevice::ReadOnly) && QDir().mkpath(QFileInfo(to).path());
+            if (good) {
+                const QByteArray before = in.readAll(), text = theme.change(file, before);
+                QFile out(to);
+                good = in.error() == QFileDevice::NoError && out.open(QIODevice::WriteOnly) && out.write(text) == text.size() && out.flush();
+            }
+        }
+        // (the old one aside, then the new one in its place; if that fails the old one goes back)
+        if (good && ngRemoveTheme(old)) {
+            const QFileInfo now(target);
+            const bool there = now.exists() || now.isSymLink();
+            good = !there || QFile::rename(target, old);
+            if (good && !QFile::rename(fresh, target)) {
+                good = false;
+                if (there) {
+                    QFile::rename(old, target);
+                }
+            }
+            if (good) {
+                ngRemoveTheme(old);
+            }
+        } else {
+            good = false;
+        }
+        if (!good) {
+            ngRemoveTheme(fresh);
+        }
+        whole = whole && good;
+    }
+    wait.setValue(count);
+    ngIconsChanged();
+    return whole;
+}
+
+// One window of the settings at a time writes the themes: another one would put back what this one has just changed
+bool ngLockIcons(QLockFile &lock)
+{
+    QDir().mkpath(QFileInfo(lock.fileName()).path());
+    lock.setStaleLockTime(60000);
+    return lock.tryLock(15000);
+}
+
+QString ngIconsLockName()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/icons/.breeze-ng.lock");
 }
 
 // writes the two themes in this accent; false if a file could not be written
 bool ngAccentIcons(QWidget *parent, const QColor &accent)
 {
-    const QString own = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/icons/");
-    struct Work {
-        QString from, to;
-        QByteArray before, after;
-    };
-    QList<Work> files;
+    QLockFile lock(ngIconsLockName());
+    if (!ngLockIcons(lock)) {
+        return false;
+    }
+    QList<NgIconWork> themes;
     for (const char *theme : accentIconThemes) {
         const QString dir = ngIconThemeDir(theme);
         if (dir.isEmpty()) {
@@ -436,54 +516,11 @@ bool ngAccentIcons(QWidget *parent, const QColor &accent)
         if (before.size() != 7 || before == after) {
             continue;
         }
-        // (a theme of the system's: the user's own copy of it is the one written, and the one used from then on)
-        const QString target = own + QLatin1String(theme);
-        QDirIterator all(dir, QDir::Files, QDirIterator::Subdirectories);
-        QString index;
-        while (all.hasNext()) {
-            const QString file = all.next();
-            if (file == dir + QStringLiteral("/index.theme")) {
-                index = file;
-                continue;
-            }
-            files.append({file, target + file.mid(dir.size()), before, after});
-        }
-        // (last: it tells which colour the others have, and a writing cut short is done again from the old one)
-        files.append({index, target + QStringLiteral("/index.theme"), before, after});
+        themes.append({QLatin1String(theme), dir, [before, after](const QString &, const QByteArray &text) {
+                           return QByteArray(text).replace(before, after);
+                       }});
     }
-    if (files.isEmpty()) {
-        return true;
-    }
-    QProgressDialog wait(ngText("Colouring the icons again: a moment…", "Sto ricolorando le icone: un momento…"), QString(), 0, files.size(), parent);
-    wait.setWindowTitle(ngText("Icons", "Icone"));
-    wait.setWindowModality(Qt::WindowModal);
-    wait.setMinimumDuration(0);
-    wait.setValue(0);
-    bool whole = true;
-    for (int i = 0; i < files.size(); ++i) {
-        if (i % 100 == 0) {
-            wait.setValue(i);
-        }
-        const Work &work = files.at(i);
-        QFile in(work.from);
-        if (!in.open(QIODevice::ReadOnly)) {
-            whole = false;
-            continue;
-        }
-        QByteArray text = in.readAll();
-        in.close();
-        if (!text.contains(work.before) && work.from == work.to) {
-            continue;
-        }
-        if (!whole && work.to.endsWith(QLatin1String("/index.theme"))) {
-            continue; // (a file is missing: the theme goes on saying the old colour, and the next time does it again)
-        }
-        text.replace(work.before, work.after);
-        whole = ngWriteIcon(work.to, text) && whole;
-    }
-    wait.setValue(files.size());
-    ngIconsChanged();
-    return whole;
+    return themes.isEmpty() || ngRewriteThemes(parent, ngText("Colouring the icons again: a moment…", "Sto ricolorando le icone: un momento…"), themes);
 }
 
 // The corners of the NeoLine and Aurora icons: as drawn, or rounder in three steps. The themes carry a table, round.json
@@ -492,16 +529,10 @@ bool ngAccentIcons(QWidget *parent, const QColor &accent)
 const char *const roundIconThemes[] = {"NeoLine", "NeoLine-White", "NeoLine-Yellow", "NeoLine-Accent-Light", "NeoLine-Accent-Dark",
                                        "Aurora-Filo", "Aurora-Vetro", "Aurora-Gemma", "Aurora-Pieno", "Aurora-Velo"};
 
-// the table, empty when no theme here has it (icons of before it)
-QString ngRoundTable()
+// a theme's table, empty when it has none (icons of before it)
+QString ngRoundTable(const char *theme)
 {
-    for (const char *theme : roundIconThemes) {
-        const QString table = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("icons/") + QLatin1String(theme) + QStringLiteral("/round.json"));
-        if (!table.isEmpty()) {
-            return table;
-        }
-    }
-    return QString();
+    return QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("icons/") + QLatin1String(theme) + QStringLiteral("/round.json"));
 }
 
 int ngIconRound(const QString &dir)
@@ -509,127 +540,95 @@ int ngIconRound(const QString &dir)
     return qBound(0, KConfig(dir + QStringLiteral("/index.theme"), KConfig::SimpleConfig).group(QStringLiteral("Icon Theme")).readEntry("X-NG-Round", 0), 3);
 }
 
-// the step of the theme in use, or of the first one here when another theme is in use
+// the step of the theme in use, or of the first one here when another theme is in use; -1 when none can be changed
 int ngIconsRound()
 {
     const QString used = KConfig(QStringLiteral("kdeglobals"), KConfig::CascadeConfig).group(QStringLiteral("Icons")).readEntry("Theme", QString());
     QString first;
     for (const char *theme : roundIconThemes) {
-        const QString dir = ngIconThemeDir(theme);
-        if (!dir.isEmpty() && (first.isEmpty() || used == QLatin1String(theme))) {
-            first = dir;
+        if (!ngRoundTable(theme).isEmpty() && (first.isEmpty() || used == QLatin1String(theme))) {
+            first = ngIconThemeDir(theme);
         }
     }
-    return first.isEmpty() ? 0 : ngIconRound(first);
+    return first.isEmpty() ? -1 : ngIconRound(first);
 }
 
-// takes every one of these themes to a step; false if a file could not be written
-bool ngRoundIcons(QWidget *parent, int step)
+// each shape of a table, at any step, and what it is at this one
+QHash<QByteArray, QByteArray> ngRoundShapes(const QString &file, int step)
 {
-    QFile table(ngRoundTable());
-    if (!table.open(QIODevice::ReadOnly)) {
-        return false;
-    }
     QHash<QByteArray, QByteArray> shapes;
+    QFile table(file);
+    if (!table.open(QIODevice::ReadOnly)) {
+        return shapes;
+    }
     const QJsonArray rows = QJsonDocument::fromJson(table.readAll()).array();
     for (const QJsonValue &value : rows) {
         const QJsonArray row = value.toArray();
         const QByteArray wanted = row.at(step).toString().toLatin1();
         if (row.size() != 4 || wanted.isEmpty()) {
-            return false;
+            return {};
         }
         for (const QJsonValue &shape : row) {
             shapes.insert(shape.toString().toLatin1(), wanted);
         }
     }
-    if (shapes.isEmpty()) {
+    return shapes;
+}
+
+QByteArray ngRoundFile(const QString &file, const QByteArray &before, int step, const QHash<QByteArray, QByteArray> &shapes)
+{
+    if (file == QLatin1String("index.theme")) {
+        static const QRegularExpression said(QStringLiteral("^X-NG-Round=.*\\n"), QRegularExpression::MultilineOption);
+        QString text = QString::fromUtf8(before);
+        text.remove(said);
+        if (step > 0) {
+            text.replace(QLatin1String("[Icon Theme]\n"), QStringLiteral("[Icon Theme]\nX-NG-Round=%1\n").arg(step));
+        }
+        return text.toUtf8();
+    }
+    if (!file.endsWith(QLatin1String(".svg"))) {
+        return before;
+    }
+    QByteArray after;
+    qsizetype done = 0;
+    for (qsizetype at = before.indexOf(" d=\""); at >= 0; at = before.indexOf(" d=\"", at)) {
+        at += 4;
+        const qsizetype end = before.indexOf('"', at);
+        if (end < 0) {
+            break;
+        }
+        const auto shape = shapes.constFind(before.mid(at, end - at));
+        if (shape != shapes.constEnd()) {
+            after += before.mid(done, at - done) + shape.value();
+            done = end;
+        }
+        at = end;
+    }
+    return after + before.mid(done);
+}
+
+// takes every one of these themes to a step; false if a file could not be written
+bool ngRoundIcons(QWidget *parent, int step)
+{
+    QLockFile lock(ngIconsLockName());
+    if (!ngLockIcons(lock)) {
         return false;
     }
-    const QString own = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/icons/");
-    struct Work {
-        QString from, to;
-        bool index;
-    };
-    QList<Work> files;
+    QList<NgIconWork> themes;
     for (const char *theme : roundIconThemes) {
-        const QString dir = ngIconThemeDir(theme);
-        if (dir.isEmpty() || ngIconRound(dir) == step) {
+        const QString dir = ngIconThemeDir(theme), table = ngRoundTable(theme);
+        if (dir.isEmpty() || table.isEmpty() || ngIconRound(dir) == step) {
             continue;
         }
-        // (as ngAccentIcons: the user's own copy is the one written, index.theme last)
-        const QString target = own + QLatin1String(theme);
-        QDirIterator all(dir, QDir::Files, QDirIterator::Subdirectories);
-        while (all.hasNext()) {
-            const QString file = all.next();
-            if (file != dir + QStringLiteral("/index.theme")) {
-                files.append({file, target + file.mid(dir.size()), false});
-            }
+        const QHash<QByteArray, QByteArray> shapes = ngRoundShapes(table, step);
+        if (shapes.isEmpty()) {
+            return false;
         }
-        files.append({dir + QStringLiteral("/index.theme"), target + QStringLiteral("/index.theme"), true});
+        themes.append({QLatin1String(theme), dir, [step, shapes](const QString &file, const QByteArray &text) {
+                           return ngRoundFile(file, text, step, shapes);
+                       }});
     }
-    if (files.isEmpty()) {
-        return true;
-    }
-    QProgressDialog wait(ngText("Drawing the corners of the icons again: a moment…", "Sto ridisegnando gli angoli delle icone: un momento…"), QString(), 0, files.size(), parent);
-    wait.setWindowTitle(ngText("Icons", "Icone"));
-    wait.setWindowModality(Qt::WindowModal);
-    wait.setMinimumDuration(0);
-    wait.setValue(0);
-    static const QRegularExpression said(QStringLiteral("^X-NG-Round=.*\\n"), QRegularExpression::MultilineOption);
-    bool whole = true, themeWhole = true;
-    for (int i = 0; i < files.size(); ++i) {
-        if (i % 100 == 0) {
-            wait.setValue(i);
-        }
-        const Work &work = files.at(i);
-        QFile in(work.from);
-        if (!in.open(QIODevice::ReadOnly)) {
-            whole = themeWhole = false;
-            continue;
-        }
-        const QByteArray before = in.readAll();
-        in.close();
-        QByteArray after;
-        if (work.index) {
-            QString text = QString::fromUtf8(before);
-            text.remove(said);
-            if (step > 0) {
-                text.replace(QLatin1String("[Icon Theme]\n"), QStringLiteral("[Icon Theme]\nX-NG-Round=%1\n").arg(step));
-            }
-            after = text.toUtf8();
-            if (!themeWhole) {
-                themeWhole = true; // (a file is missing: this theme goes on saying the old step, and the next time does it again)
-                continue;
-            }
-        } else if (work.from.endsWith(QLatin1String(".svg"))) {
-            qsizetype done = 0;
-            for (qsizetype at = before.indexOf(" d=\""); at >= 0; at = before.indexOf(" d=\"", at)) {
-                at += 4;
-                const qsizetype end = before.indexOf('"', at);
-                if (end < 0) {
-                    break;
-                }
-                const auto shape = shapes.constFind(before.mid(at, end - at));
-                if (shape != shapes.constEnd()) {
-                    after += before.mid(done, at - done) + shape.value();
-                    done = end;
-                }
-                at = end;
-            }
-            after += before.mid(done);
-        } else {
-            after = before;
-        }
-        if (after == before && work.from == work.to) {
-            continue;
-        }
-        if (!ngWriteIcon(work.to, after)) {
-            whole = themeWhole = false;
-        }
-    }
-    wait.setValue(files.size());
-    ngIconsChanged();
-    return whole;
+    return themes.isEmpty() || ngRewriteThemes(parent, ngText("Drawing the corners of the icons again: a moment…", "Sto ridisegnando gli angoli delle icone: un momento…"), themes);
 }
 
 // an opacity as the page shows it: the setting, or the preset of the scheme of now when the setting is automatic (-1)
@@ -3938,8 +3937,9 @@ void StyleConfig::load()
     m_savedIconAccent = ngIconsTinged();
     m_iconAccent->setEnabled(!ngMonoIconDirs().isEmpty());
     m_iconAccent->setChecked(m_savedIconAccent);
-    m_savedIconRound = ngIconsRound();
-    m_iconRound->setEnabled(!ngRoundTable().isEmpty());
+    const int round = ngIconsRound();
+    m_savedIconRound = qMax(0, round);
+    m_iconRound->setEnabled(round >= 0);
     m_iconRoundNote->setVisible(!m_iconRound->isEnabled());
     m_iconRound->setCurrentIndex(m_savedIconRound);
     m_animations->setChecked(StyleConfigData::animationsEnabled());
