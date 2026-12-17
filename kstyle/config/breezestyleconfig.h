@@ -118,6 +118,10 @@ private:
     NgChoice *m_auroraAccentRight = nullptr; // the accent's light on the left (0) or on the right (1)
     QCheckBox *m_iconAccent = nullptr; // the one-colour icon themes (Aurora Pieno, Aurora Velo) tinged by the accent
     bool m_savedIconAccent = false;
+    NgChoice *m_iconRound = nullptr; // the corners of the NeoLine and Aurora icons: as drawn, or one of three steps rounder
+    QLabel *m_iconRoundNote = nullptr;
+    int m_savedIconRound = 0;
+    bool m_roundStale = false; // the last writing failed for some
 
     // glass
     NgOpacityPreview *m_preview = nullptr;
