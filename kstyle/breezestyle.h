@@ -483,6 +483,7 @@ private:
     static int sliderTickMarksLength(bool aurora = false);
     bool smallControls() const;
     int checkBoxSize() const;
+    int _checkBoxSize = 0; // as it was when the settings were last read
     int sliderThickness() const;
     static bool isSwitch(const QStyleOptionSlider *option);
     QRectF boxPlace(QPainter *painter, const QRect &rect) const;

@@ -31,6 +31,10 @@ From the folder of the source, with Breeze NG installed:
     msgfmt po/ru/breeze-ng.po -o ~/ng-locale/ru/LC_MESSAGES/breeze-ng.mo
     NG_LOCALEDIR=~/ng-locale ng/breeze-ng settings
 
+With Breeze NG from the packages (Fedora, Ubuntu) the last line is
+
+    NG_LOCALEDIR=~/ng-locale /opt/ng/breeze-ng/bin/breezeng-settings
+
 The language of the desktop must be the one you are trying.
 
 ## After changing texts in the code

@@ -4020,7 +4020,12 @@ void Style::loadConfiguration()
     // read again above, but the windows kept what they had painted until something repainted them by chance. A
     // moment later, so that every window has had the change too.
     // The titles (AccentText) are laid in when a label is polished: the labels already open take the option again
-    QTimer::singleShot(0, this, [this] {
+    // (the size of check boxes, when it changed: the buttons keep the size they worked out until their style changes, and
+    // one laid out with a smaller box cut its label)
+    const int box = checkBoxSize();
+    const bool resized = _checkBoxSize > 0 && _checkBoxSize != box;
+    _checkBoxSize = box;
+    QTimer::singleShot(0, this, [this, resized] {
         const auto widgets = QApplication::topLevelWidgets();
         for (QWidget *widget : widgets) {
             const auto labels = widget->findChildren<QLabel *>();
@@ -4032,6 +4037,16 @@ void Style::loadConfiguration()
                 const auto children = widget->findChildren<QWidget *>();
                 for (QWidget *child : children) {
                     child->update();
+                }
+            }
+            if (resized) {
+                const auto buttons = widget->findChildren<QAbstractButton *>();
+                for (QAbstractButton *button : buttons) {
+                    if (qobject_cast<QCheckBox *>(button) || qobject_cast<QRadioButton *>(button)) {
+                        QEvent changed(QEvent::StyleChange);
+                        QApplication::sendEvent(button, &changed);
+                        button->updateGeometry();
+                    }
                 }
             }
         }

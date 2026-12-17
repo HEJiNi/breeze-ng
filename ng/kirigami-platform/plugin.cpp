@@ -2381,9 +2381,12 @@ public Q_SLOTS:
         const QString size = m_look->sliderStyle == 1 ? QStringLiteral("-small")
             : m_look->sliderStyle == 2                ? (horizontal ? QStringLiteral("-slim") : QStringLiteral("-slim-vertical"))
                                                       : QString();
-        QObject *const svg = dressControl(handle, picture, size, "hint-handle-size");
+        QObject *svg = dressControl(handle, picture, size, "hint-handle-size");
         const bool slim = svg && m_look->sliderStyle == 2;
         dressControl(background, picture, svg ? size : QString(), "hint-handle-size");
+        if (!svg) { // (a Plasma style without this size: the full one's picture, and its room too)
+            svg = dressControl(handle, picture, QString(), "hint-handle-size");
+        }
         // (across, always the room of the full one, the groove in its middle: a small slider lower than a line of text
         // stood against the label over it, and off the one beside it)
         QSizeF room;
