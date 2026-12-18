@@ -495,6 +495,8 @@ void ShadowHelper::installShadows(QWidget *widget)
 
     // create shadow tiles if needed
     if (!shadowTiles(widget).isValid()) {
+        // (no shadow: no shade in the corners either. Kept, the window went on painting the last one there; review)
+        ngClearCornerShade(widget);
         return;
     }
 
@@ -652,7 +654,18 @@ QMargins ShadowHelper::shadowMargins(QWidget *widget) const
 //_______________________________________________________
 void ShadowHelper::uninstallShadows(QWidget *widget)
 {
+    ngClearCornerShade(widget);
     delete _shadows.take(widget->windowHandle());
+}
+
+//_______________________________________________________
+void ShadowHelper::ngClearCornerShade(QWidget *widget)
+{
+    // Breeze NG: the shade a window paints in the corners it cuts away (see _ngCornerShades), taken back
+    if (widget && widget->property("_breeze_ng_corner_shade").isValid()) {
+        widget->setProperty("_breeze_ng_corner_shade", QVariant());
+        widget->update();
+    }
 }
 
 //_______________________________________________________

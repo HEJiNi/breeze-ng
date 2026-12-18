@@ -3709,6 +3709,9 @@ void StyleConfig::save()
         const QStringList shown = extraShown(), saved = extraSaved();
         if (shown != saved) {
             extraSave(shown);
+            // (the animation as now saved: the glow switched off later keeps this one, not the one the page opened with;
+            // review)
+            m_edgeLightAnimatedKept = shown.at(XEdgeLightAnimated) == QLatin1String("1");
             bool launchChanged = false, windowsChanged = false;
             for (int i = 0; i < XCount; ++i) {
                 if (shown.at(i) != saved.at(i)) {
@@ -3817,6 +3820,7 @@ void StyleConfig::defaults()
     // the page shows the defaults, while the settings in memory go back to what is saved: compared with the defaults
     // themselves, the page matched them, said "nothing changed", and OK saved nothing (the old settings came back)
     const int savedGrain = m_savedAuroraGrain, savedBody = m_savedAuroraBody, savedLights = m_savedAuroraLights;
+    const int savedThickness = m_savedAuroraThickness; // (as the others: Apply then sees a change of the thickness alone; review)
     const int savedAccent = m_savedAccentStrength, savedSecond = m_savedSecondStrength;
     const bool tried = m_accentTried; // (an accent on trial stays one: load() takes what it finds for applied)
     const QString accentBefore = m_savedAccent, secondBefore = m_savedSecond;
@@ -3828,6 +3832,7 @@ void StyleConfig::defaults()
     m_savedAccent = accentBefore;
     m_savedSecond = secondBefore;
     m_savedAuroraGrain = savedGrain;
+    m_savedAuroraThickness = savedThickness;
     m_savedAuroraBody = savedBody;
     m_savedAuroraLights = savedLights;
     m_savedAccentStrength = savedAccent;

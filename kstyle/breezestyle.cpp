@@ -42,6 +42,7 @@
 #include <QDial>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QProxyStyle>
 #include <QFormLayout>
 #include <QGraphicsItem>
 #include <QGraphicsProxyWidget>
@@ -278,21 +279,22 @@ ToolButtonMenuArrowStyle toolButtonMenuArrowStyle(const QStyleOption *option)
 
 }
 
-// (setViewportMargins is protected in QAbstractScrollArea: reached through a class that makes it public, only for the
-// call; nothing of the area itself is changed by the cast)
+// (setViewportMargins and viewportMargins are protected in QAbstractScrollArea: reached through pointers to the members,
+// taken in a class that derives from it and called on the area itself. Casting the area to that class, which it is not,
+// was undefined behaviour; review)
 namespace
 {
 struct NgScrollAreaMargins : public QAbstractScrollArea {
-    using QAbstractScrollArea::setViewportMargins;
-    using QAbstractScrollArea::viewportMargins;
+    static constexpr void (QAbstractScrollArea::*setter)(const QMargins &) = &NgScrollAreaMargins::setViewportMargins;
+    static constexpr QMargins (QAbstractScrollArea::*getter)() const = &NgScrollAreaMargins::viewportMargins;
 };
 void ngSetViewportMargins(QAbstractScrollArea *area, const QMargins &margins)
 {
-    static_cast<NgScrollAreaMargins *>(area)->setViewportMargins(margins);
+    (area->*NgScrollAreaMargins::setter)(margins);
 }
 QMargins ngViewportMargins(QAbstractScrollArea *area)
 {
-    return static_cast<NgScrollAreaMargins *>(area)->viewportMargins();
+    return (area->*NgScrollAreaMargins::getter)();
 }
 }
 
@@ -1542,6 +1544,22 @@ void Style::polishScrollArea(QAbstractScrollArea *scrollArea)
 //_______________________________________________________________
 void Style::unpolish(QWidget *widget)
 {
+    if (widget && widget->property("_breeze_ng_page_inset").toBool()) {
+        // a settings or properties dialog: its margins and its buttons' as the program set them (see ngInsetPageDialog)
+        if (const QVariant saved = widget->property("_breeze_ng_saved_margins"); saved.isValid() && widget->layout()) {
+            widget->layout()->setContentsMargins(saved.value<QMargins>());
+        }
+        if (QWidget *buttons = widget->property("_breeze_ng_page_buttons").value<QPointer<QWidget>>()) {
+            if (const QVariant saved = buttons->property("_breeze_ng_saved_margins"); saved.isValid()) {
+                buttons->setContentsMargins(saved.value<QMargins>());
+            }
+            buttons->setProperty("_breeze_ng_saved_margins", QVariant());
+        }
+        for (const char *name : {"_breeze_ng_page_inset", "_breeze_ng_saved_margins", "_breeze_ng_page_buttons"}) {
+            widget->setProperty(name, QVariant());
+        }
+        widget->removeEventFilter(this);
+    }
     if (widget && widget->property("_breeze_ng_title").toBool()) {
         widget->setPalette(QPalette());
         widget->setProperty("_breeze_ng_title", QVariant());
@@ -2892,7 +2910,9 @@ bool Style::event(QEvent *e)
 bool Style::eventFilter(QObject *object, QEvent *event)
 {
     // (a settings or properties dialog: its margins once it has its pages, see ngInsetPageDialog)
-    if (event->type() == QEvent::Show && object->inherits("KPageDialog")) {
+    // (only a dialog drawn by this style: the filter is the application's too, and a dialog in another style was given
+    // Breeze NG's margins; review)
+    if (event->type() == QEvent::Show && object->inherits("KPageDialog") && ngDrawnByThis(static_cast<QWidget *>(object))) {
         ngInsetPageDialog(static_cast<QWidget *>(object));
     }
     // Breeze NG Aurora: the light inside a button follows the pointer
@@ -3118,6 +3138,21 @@ bool Style::eventFilter(QObject *object, QEvent *event)
 }
 
 //____________________________________________________________________________
+// Breeze NG: whether a widget is drawn by this style, directly or through proxies (Dolphin NG puts one on its window)
+bool Style::ngDrawnByThis(const QWidget *widget) const
+{
+    const QStyle *style = widget ? widget->style() : nullptr;
+    const QStyle *own = this;
+    while (auto proxy = qobject_cast<const QProxyStyle *>(style)) {
+        if (static_cast<const QStyle *>(proxy) == own) {
+            return true;
+        }
+        style = proxy->baseStyle();
+    }
+    return style == own;
+}
+
+//____________________________________________________________________________
 // Breeze NG: a settings or properties dialog of KDE (KPageDialog) lays its content against the window's edges: no
 // margin of its own (to have a list of pages flush with the edge), its buttons 4 px from it. With round corners and
 // pill buttons the text and the buttons touched the edges, OK and Cancel the curve of the corner. With tabs, or one
@@ -3136,15 +3171,26 @@ void Style::ngInsetPageDialog(QWidget *dialog)
         }
     }
     const int side = Metrics::Layout_TopLevelMarginWidth;
+    // (the margins as the program set them, kept for unpolish(): a dialog that changes style gets them back; review)
+    const bool first = !dialog->property("_breeze_ng_page_inset").toBool();
+    dialog->setProperty("_breeze_ng_page_inset", true);
     if (flat && dialog->layout()) {
+        if (!dialog->property("_breeze_ng_saved_margins").isValid()) {
+            dialog->setProperty("_breeze_ng_saved_margins", QVariant::fromValue(dialog->layout()->contentsMargins()));
+        }
         dialog->layout()->setContentsMargins(side, Metrics::Layout_ChildMarginWidth, side, 0);
     }
     if (buttons) {
+        if (!buttons->property("_breeze_ng_saved_margins").isValid()) {
+            buttons->setProperty("_breeze_ng_saved_margins", QVariant::fromValue(buttons->contentsMargins()));
+            dialog->setProperty("_breeze_ng_page_buttons", QVariant::fromValue(QPointer<QWidget>(buttons)));
+        }
         buttons->setContentsMargins(flat ? 0 : side, 8, flat ? 0 : side, side);
     }
     // (the dialog comes back at the size it had, made for no margins: a long line was cut at the right. As large as
-    // its content needs now, larger if it was)
-    if (dialog->layout()) {
+    // its content needs now, larger if it was; the first time only: a dialog the user made smaller since, down to its
+    // minimum, keeps that size when it is shown again; review)
+    if (first && dialog->layout()) {
         dialog->layout()->activate();
         const QSize need = dialog->sizeHint();
         if (dialog->width() < need.width() || dialog->height() < need.height()) {
@@ -10956,13 +11002,14 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(fill);
                 if (enabled && !neutral) {
-                    // (in the gradient of the two colours, over the filled part only: from where it starts to the knob)
+                    // (in the gradient of the two colours, over the filled part only: from where it starts to the knob. Its
+                    // direction is the knob's way from the start, not where the middle of the filled part lies: near the
+                    // start, with the filled part cut to the groove, the two disagreed and the colours swapped; review)
                     const QPointF from = start.center();
-                    const QPointF to = horizontal ? QPointF(from.x() < part.center().x() ? part.right() : part.left(), from.y())
-                                                  : QPointF(from.x(), from.y() < part.center().y() ? part.bottom() : part.top());
-                    painter->setBrush(_helper->auroraFillBrush(fill, horizontal ? QPointF(from.x() < part.center().x() ? part.left() : part.right(), from.y())
-                                                                                : QPointF(from.x(), from.y() < part.center().y() ? part.top() : part.bottom()),
-                                                               to, palette));
+                    const bool forward = horizontal ? knobPlace.center().x() >= from.x() : knobPlace.center().y() >= from.y();
+                    const QPointF begin = horizontal ? QPointF(forward ? part.left() : part.right(), from.y()) : QPointF(from.x(), forward ? part.top() : part.bottom());
+                    const QPointF end = horizontal ? QPointF(forward ? part.right() : part.left(), from.y()) : QPointF(from.x(), forward ? part.bottom() : part.top());
+                    painter->setBrush(_helper->auroraFillBrush(fill, begin, end, palette));
                 }
                 painter->drawRoundedRect(part, radius, radius);
             }

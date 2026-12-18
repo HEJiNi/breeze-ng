@@ -148,7 +148,7 @@ inline QImage auroraGrainImage(int grain)
 //   bar has it); light: unused since the sheen went (kept for the callers); dark: a dark scheme; line: how far the
 //   line of light has come (0: none, 1: the whole of it, more: brighter, as it flares when the window takes the
 //   focus); highlight: the palette's accent (invalid: white light); second: the second colour chosen in the settings
-//   (invalid: the hue next to the accent's)
+//   (invalid: the hue next to the accent's); radius: the window's corners
 inline void auroraEdgeColours(const QColor &highlight, const QColor &second, bool dark, QColor *left, QColor *right)
 {
     if (!highlight.isValid()) {
@@ -171,8 +171,10 @@ inline void auroraEdgeColours(const QColor &highlight, const QColor &second, boo
 }
 
 inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edges edges, qreal light, int strength, bool dark, qreal line = 1.0,
-                                 const QColor &highlight = QColor(), const QColor &second = QColor())
+                                 const QColor &highlight = QColor(), const QColor &second = QColor(), qreal radius = 14)
 {
+    // (radius: the window's corners, 0 for a maximised window, whose corners are square: the outline and its light
+    // curved inside the screen's corners; review)
     Q_UNUSED(light)
     if (strength <= 0 || frame.width() < 2 || frame.height() < 2) {
         return;
@@ -202,7 +204,7 @@ inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edg
     // all round, at the sides' strength
     painter->setOpacity(base * (dark ? 0.42 : 0.50) * k); // ("più sfumato": it was 0.50 / 0.60)
     painter->setPen(QPen(across(0.0), 1.0));
-    painter->drawRoundedRect(outline, 14, 14);
+    painter->drawRoundedRect(outline, radius, radius);
     // brighter along the top, fading down over the first 36 px, and a little at the foot (in bands: the line is a
     // pixel wide, a step every 6 px does not show)
     const auto band = [&](qreal from, qreal to, qreal alpha, qreal white) {
@@ -210,7 +212,7 @@ inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edg
         painter->setClipRect(QRectF(frame.left() - 1, from, frame.width() + 2, to - from), Qt::IntersectClip);
         painter->setOpacity(base * alpha * k);
         painter->setPen(QPen(across(white), 1.0));
-        painter->drawRoundedRect(outline, 14, 14);
+        painter->drawRoundedRect(outline, radius, radius);
         painter->restore();
     };
     if (edges & Qt::TopEdge) {
@@ -237,7 +239,7 @@ inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edg
             const qreal t = 1.0 - n / qreal(reach);
             painter->setOpacity(base * a * t * t);
             painter->setPen(QPen(across(0.0), 1.0));
-            const qreal r = std::max(0.0, 14.0 - n);
+            const qreal r = std::max(0.0, radius - n);
             painter->drawRoundedRect(ring, r, r);
             ring.adjust(1, 1, -1, -1);
         }

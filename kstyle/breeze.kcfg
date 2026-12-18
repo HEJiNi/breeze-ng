@@ -175,7 +175,8 @@
       <max>3</max>
     </entry>
     <entry name="AuroraPlasmaPanel" type="Int">
-      <default>45</default>
+      <!-- Breeze NG: 85 since the panel became a dense grey glass (2026-12-18); the Plasma style's sheet is the floor, 40 -->
+      <default>85</default>
       <min>0</min>
       <max>100</max>
     </entry>

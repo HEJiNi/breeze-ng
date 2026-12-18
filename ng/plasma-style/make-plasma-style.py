@@ -270,8 +270,10 @@ if AURORA:
     # (2026-12-18, asked for: a dark grey on a dark scheme, lighter on a light one. It was a quarter of the background
     # with 22 % of near white and the accent's tinge over it: a lighter glass, blue over a blue wallpaper. Now the
     # background alone, dense; the colour comes from the faint halos of Breeze NG's plugin)
-    # (the plugin counts this sheet, 85 %, as the floor of the panel's density: keep the two in step)
-    redraw('translucent/widgets/panel-background', [('', R_POPUP, (BG, 0.85), (INK, 0.10)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP)
+    # (the plugin counts this sheet as the floor of the panel's density, and adds the rest up to the settings' density,
+    # 85 % by default: 40 %, the least the settings offer, so that every density they offer shows. At 85 % every lower
+    # setting painted the same; review. Keep the two in step)
+    redraw('translucent/widgets/panel-background', [('', R_POPUP, (BG, 0.40), (INK, 0.10)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP)
 
 # buttons: raised ones (normal, pressed, with hover and focus drawn over them) and flat ones (toolbutton-*)
 if AURORA:

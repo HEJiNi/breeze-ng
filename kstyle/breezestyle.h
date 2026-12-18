@@ -172,6 +172,7 @@ public:
     bool eventFilterCommandLinkButton(QCommandLinkButton *, QEvent *);
     bool eventFilterDialogButtonBox(QDialogButtonBox *, QEvent *);
     void ngInsetPageDialog(QWidget *);
+    bool ngDrawnByThis(const QWidget *widget) const;
 
     //* install event filter to object, in a unique way
     void addEventFilter(QObject *object)

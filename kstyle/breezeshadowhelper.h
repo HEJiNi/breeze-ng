@@ -154,6 +154,9 @@ protected:
     //* uninstalls shadow on given widget in a platform independent way
     void uninstallShadows(QWidget *);
 
+    //* Breeze NG: the corner shade published for a window that rounds its own corners, taken back
+    void ngClearCornerShade(QWidget *widget);
+
     //* gets the shadow margins for the given widget
     QMargins shadowMargins(QWidget *) const;
 

@@ -1096,7 +1096,7 @@ void Decoration::ngPaintAuroraLights(QPainter *painter, const QRectF &rect, cons
         painter->save();
         painter->setClipRect(rect, Qt::IntersectClip);
         BreezeNg::paintAuroraThickness(painter, QRectF(QPointF(0, 0), QSizeF(size())), Qt::TopEdge | Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge, body.top(),
-                                       m_ngAuroraThickness, titleBarColor().lightnessF() < 0.5, 1.0, ngHighlight(), m_ngAuroraSecond);
+                                       m_ngAuroraThickness, titleBarColor().lightnessF() < 0.5, 1.0, ngHighlight(), m_ngAuroraSecond, isMaximized() ? 0 : 14);
         painter->restore();
     }
 }

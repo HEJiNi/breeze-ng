@@ -93,7 +93,7 @@ struct Look {
     bool accentRight = false; // the accent's light from the top right, the second light from the top left
     bool fullSelection = false; // selections in the full accent with white text
     bool accentTint = true; // the text tinged by the accent, as the widget style's palette (Breeze NG's AccentTint)
-    int plasmaPanel = 45; // the density of the mask of Plasma's panel (AuroraPlasmaPanel)
+    int plasmaPanel = 85; // the density of Plasma's panel (AuroraPlasmaPanel)
     int sliderStyle = 0; // [Style] SliderStyle: 0 full, 1 small sliders and switches, 2 slim sliders
     int ring = 1; // how rings are drawn (AuroraRing: 0 plain, 1 gradient, 2 glow, 3 ticks)
     int accentText = 0; // titles in the accent (Breeze NG's AccentText: 1 accent, 2 gradient titles, 3 secondary titles too)
@@ -416,7 +416,7 @@ Look readLook()
     look.fullSelection = common.readEntry("AuroraFullSelection", false);
     look.accentTint = common.readEntry("AccentTint", true);
     look.accentText = qBound(0, common.readEntry("AccentText", 0), 3);
-    look.plasmaPanel = qBound(0, common.readEntry("AuroraPlasmaPanel", 45), 100);
+    look.plasmaPanel = qBound(0, common.readEntry("AuroraPlasmaPanel", 85), 100);
     look.ring = qBound(0, common.readEntry("AuroraRing", 1), 3);
     look.sliderStyle = qBound(0, KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Style")).readEntry("SliderStyle", 0), 2);
     const QString secondAccent = common.readEntry("AuroraSecondAccent", QString());
@@ -726,7 +726,8 @@ private:
         const bool frameless = m_window->flags() & Qt::FramelessWindowHint;
         BreezeNg::paintAuroraThickness(painter, QRectF(0, 0, width(), height()), Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge | (frameless ? Qt::TopEdge : Qt::Edges()),
                                        frameless ? 40 : 0, m_look->thickness, m_look->dark, 1.0,
-                                       QGuiApplication::palette().color(QPalette::Active, QPalette::Highlight), m_look->second);
+                                       QGuiApplication::palette().color(QPalette::Active, QPalette::Highlight), m_look->second,
+                                       (m_window->windowStates() & Qt::WindowMaximized) ? 0 : 14);
     }
 
     QQuickWindow *m_window;
@@ -896,10 +897,11 @@ public:
             const qreal lift = m_look->dark ? 0.0 : 0.55;
             QColor mask = QColor::fromRgbF(window.redF() + (1.0 - window.redF()) * lift, window.greenF() + (1.0 - window.greenF()) * lift,
                                            window.blueF() + (1.0 - window.blueF()) * lift);
-            // (the Plasma style's own panel sheet is the floor, 85 %, readable without this plugin: the mask adds what
-            // is missing to the density of the settings; make-plasma-style.py, translucent panel-background: keep the
-            // two in step)
-            const qreal floor = 0.85;
+            // (the Plasma style's own panel sheet is the floor, 40 %, the least the settings offer, readable without this
+            // plugin: the mask adds what is missing to the density of the settings, by default 85 %. With the sheet at
+            // 85 % every density under it painted the same; review. make-plasma-style.py, translucent
+            // panel-background: keep the two in step)
+            const qreal floor = 0.40;
             mask.setAlphaF(qBound(0.0, (m_look->plasmaPanel / 100.0 - floor) / (1.0 - floor), 1.0));
             painter->fillRect(rect, mask);
             paintPanelGlow(painter, rect, *m_look);
