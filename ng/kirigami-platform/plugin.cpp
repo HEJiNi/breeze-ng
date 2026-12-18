@@ -2462,8 +2462,14 @@ public:
         const qreal lightness = m_look->dark ? 0.66 : 0.52; // (as Helper::auroraAccent)
         const QColor first = QColor::fromHslF(hue, saturation, lightness);
         qreal secondHue = std::fmod(hue + 0.17, 1.0);
+        // (the second colour chosen, unless it is the accent's own hue: a gradient from a colour to itself shows nothing,
+        // and the lights may well have one colour on purpose; then the hue next to it)
         if (m_look->second.isValid() && m_look->second.hslHueF() >= 0) {
-            secondHue = m_look->second.hslHueF();
+            const qreal chosen = m_look->second.hslHueF();
+            const qreal apart = std::abs(chosen - hue);
+            if (std::min(apart, 1.0 - apart) > 0.05) {
+                secondHue = chosen;
+            }
         }
         const QColor second = QColor::fromHslF(secondHue, saturation, lightness);
         // (from the groove's start to its end, in this item's own coordinates)

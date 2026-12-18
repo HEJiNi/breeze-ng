@@ -11841,8 +11841,12 @@ void Breeze::Style::ngSliderGradient(QPainter *painter, const QRectF &fill, cons
     float h, s, l;
     first.getHslF(&h, &s, &l);
     qreal hue = std::fmod((h < 0 ? 0.58 : h) + 0.17, 1.0);
+    // (the second colour chosen, unless it is the accent's own hue: a gradient from a colour to itself shows nothing)
     if (const QColor chosen(StyleConfigData::auroraSecondAccent()); !StyleConfigData::auroraSecondAccent().isEmpty() && chosen.isValid() && chosen.hslHueF() >= 0) {
-        hue = chosen.hslHueF();
+        const qreal apart = std::abs(chosen.hslHueF() - (h < 0 ? 0.58 : h));
+        if (std::min(apart, 1.0 - apart) > 0.05) {
+            hue = chosen.hslHueF();
+        }
     }
     const QColor second = QColor::fromHslF(hue, s, l);
     QLinearGradient gradient = horizontal ? QLinearGradient(groove.topLeft(), groove.topRight()) : QLinearGradient(groove.bottomLeft(), groove.topLeft());
