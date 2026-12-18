@@ -41,6 +41,16 @@ const CompositeShadowParams s_shadowParams[] = {
     CompositeShadowParams(QPoint(0, 5), ShadowParams(QPoint(0, 0), 20, 0.22), ShadowParams(QPoint(0, -3), 10, 0.12)),
     // Very Large
     CompositeShadowParams(QPoint(0, 6), ShadowParams(QPoint(0, 0), 24, 0.2), ShadowParams(QPoint(0, -3), 12, 0.1))};
+
+// Breeze NG: the shadow of a window that draws its own frame (Dolphin NG), the same as the decoration gives every other
+// window (kdecoration/breezedecoration.cpp, s_shadowParams): with the menus' one above it was a short dark band at
+// its foot (2026-12-18)
+const CompositeShadowParams s_ngWindowShadowParams[] = {
+    CompositeShadowParams(),
+    CompositeShadowParams(QPoint(0, 2), ShadowParams(QPoint(0, 0), 22, 0.75), ShadowParams(QPoint(0, 0), 8, 0.30)),
+    CompositeShadowParams(QPoint(0, 3), ShadowParams(QPoint(0, 0), 40, 0.65), ShadowParams(QPoint(0, 0), 14, 0.22)),
+    CompositeShadowParams(QPoint(0, 4), ShadowParams(QPoint(0, 0), 56, 0.60), ShadowParams(QPoint(0, 0), 20, 0.18)),
+    CompositeShadowParams(QPoint(0, 5), ShadowParams(QPoint(0, 0), 72, 0.55), ShadowParams(QPoint(0, 0), 26, 0.15))};
 }
 
 namespace Breeze
@@ -188,6 +198,9 @@ bool ShadowHelper::eventFilter(QObject *object, QEvent *event)
 TileSet ShadowHelper::shadowTiles(QWidget *widget)
 {
     CompositeShadowParams params = lookupShadowParams(StyleConfigData::shadowSize());
+    if (ngOwnRadius(widget) > 0 && !params.isNone()) {
+        params = s_ngWindowShadowParams[qBound(0, int(StyleConfigData::shadowSize()), 4)];
+    }
 
     if (params.isNone()) {
         return TileSet();
@@ -226,14 +239,11 @@ TileSet ShadowHelper::shadowTiles(QWidget *widget)
     shadowRenderer.setBorderRadius(frameRadius);
     shadowRenderer.setBoxSize(boxSize);
 
-    // (over 100 %: the same shadow laid a second time, as much of it as is asked beyond; a colour's alpha stops at 1)
-    for (qreal left = strength; left > 0.001; left -= 1.0) {
-        const qreal pass = qMin(1.0, left);
-        shadowRenderer.addShadow(params.shadow1.offset, params.shadow1.radius, withOpacity(color, params.shadow1.opacity * pass));
-        shadowRenderer.addShadow(params.shadow2.offset, params.shadow2.radius, withOpacity(color, params.shadow2.opacity * pass));
-    }
-    // a short dark shade right under the edge, as the decoration's (Breeze NG)
-    shadowRenderer.addShadow(QPoint(0, qRound(dpr)), qRound(4 * dpr), withOpacity(QColor(0, 0, 0), qMin(0.45, 0.28 * strength)));
+    // (over 100 %: denser, up to a full shade)
+    shadowRenderer.addShadow(params.shadow1.offset, params.shadow1.radius, withOpacity(color, qMin(1.0, params.shadow1.opacity * strength)));
+    shadowRenderer.addShadow(params.shadow2.offset, params.shadow2.radius, withOpacity(color, qMin(1.0, params.shadow2.opacity * strength)));
+    // a thin shade all round the edge, as the decoration's (Breeze NG)
+    shadowRenderer.addShadow(QPoint(0, 0), qRound(3 * dpr), withOpacity(QColor(0, 0, 0), qMin(0.30, 0.14 * strength)));
 
     QImage shadowTexture = shadowRenderer.render();
 
@@ -544,6 +554,9 @@ void ShadowHelper::installShadows(QWidget *widget)
 QMargins ShadowHelper::shadowMargins(QWidget *widget) const
 {
     CompositeShadowParams params = lookupShadowParams(StyleConfigData::shadowSize());
+    if (ngOwnRadius(widget) > 0 && !params.isNone()) {
+        params = s_ngWindowShadowParams[qBound(0, int(StyleConfigData::shadowSize()), 4)]; // (as shadowTiles)
+    }
     if (params.isNone()) {
         return QMargins();
     }

@@ -94,13 +94,15 @@ const CompositeShadowParams s_shadowParams[] = {
     // None
     CompositeShadowParams(),
     // Small
-    CompositeShadowParams(QPoint(0, 4), ShadowParams(QPoint(0, 0), 16, 1), ShadowParams(QPoint(0, -2), 8, 0.4)),
+    // (Breeze NG, 2026-12-18: nearly centred, so that the shade lies on every side, wider and softer; Breeze's own
+    // dropped the whole shadow by 4 to 16 px and the window seemed to sit on a dark bar at its foot)
+    CompositeShadowParams(QPoint(0, 2), ShadowParams(QPoint(0, 0), 22, 0.75), ShadowParams(QPoint(0, 0), 8, 0.30)),
     // Medium
-    CompositeShadowParams(QPoint(0, 8), ShadowParams(QPoint(0, 0), 32, 0.9), ShadowParams(QPoint(0, -4), 16, 0.3)),
+    CompositeShadowParams(QPoint(0, 3), ShadowParams(QPoint(0, 0), 40, 0.65), ShadowParams(QPoint(0, 0), 14, 0.22)),
     // Large
-    CompositeShadowParams(QPoint(0, 12), ShadowParams(QPoint(0, 0), 48, 0.8), ShadowParams(QPoint(0, -6), 24, 0.2)),
+    CompositeShadowParams(QPoint(0, 4), ShadowParams(QPoint(0, 0), 56, 0.60), ShadowParams(QPoint(0, 0), 20, 0.18)),
     // Very large
-    CompositeShadowParams(QPoint(0, 16), ShadowParams(QPoint(0, 0), 64, 0.7), ShadowParams(QPoint(0, -8), 32, 0.1)),
+    CompositeShadowParams(QPoint(0, 5), ShadowParams(QPoint(0, 0), 72, 0.55), ShadowParams(QPoint(0, 0), 26, 0.15)),
 };
 
 inline CompositeShadowParams lookupShadowParams(int size)
@@ -1411,14 +1413,11 @@ std::shared_ptr<KDecoration3::DecorationShadow> Decoration::createShadowObject(c
     // (the accent's shadow is a glow of colour more than a shade: lighter than the black one)
     const bool tinted = m_internalSettings->shadowColor() == QColor(Qt::black) && shadowColor != QColor(Qt::black);
     const qreal strength = m_internalSettings->shadowStrength() / 255.0 * strengthScale * (tinted ? 0.90 : 1.0);
-    // (over 100 %: the same shadow laid a second time, as much of it as is asked beyond; a colour's alpha stops at 1)
-    for (qreal left = strength; left > 0.001; left -= 1.0) {
-        const qreal pass = qMin(1.0, left);
-        shadowRenderer.addShadow(params.shadow1.offset, params.shadow1.radius, withOpacity(shadowColor, params.shadow1.opacity * pass));
-        shadowRenderer.addShadow(params.shadow2.offset, params.shadow2.radius, withOpacity(shadowColor, params.shadow2.opacity * pass));
-    }
-    // a short dark shade right under the edge: the window stands off the desktop instead of floating in a haze
-    shadowRenderer.addShadow(QPoint(0, 1), 4, withOpacity(QColor(0, 0, 0), qMin(0.45, 0.28 * strength)));
+    // (over 100 %: denser, up to a full shade; laid twice it came out dark and hard at the foot)
+    shadowRenderer.addShadow(params.shadow1.offset, params.shadow1.radius, withOpacity(shadowColor, qMin(1.0, params.shadow1.opacity * strength)));
+    shadowRenderer.addShadow(params.shadow2.offset, params.shadow2.radius, withOpacity(shadowColor, qMin(1.0, params.shadow2.opacity * strength)));
+    // a thin shade all round the edge: the window stands off the desktop instead of floating in a haze
+    shadowRenderer.addShadow(QPoint(0, 0), 3, withOpacity(QColor(0, 0, 0), qMin(0.30, 0.14 * strength)));
 
     QImage shadowTexture = shadowRenderer.render();
 
