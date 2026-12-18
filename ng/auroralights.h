@@ -223,36 +223,39 @@ inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edg
             band(frame.bottom() - (i + 1) * 6, frame.bottom() - i * 6, (dark ? 0.25 : 0.20) * (1.0 - i / 3.0), 0.0);
         }
     }
-    painter->setOpacity(base);
-    // the line of light in the middle of the top edge, a pixel in, and its bloom: the gradient's colours, near white
-    if ((edges & Qt::TopEdge) && line > 0.0) {
-        const qreal reach = 0.20 * std::min(line, 1.0) * frame.width(); // (half its length)
-        const qreal glow = (dark ? 0.95 : 1.0) * k * std::max(line, 0.35);
-        const qreal centre = frame.center().x();
-        const qreal at = (centre - frame.left()) / std::max(1.0, frame.width());
-        const QColor middle = lighter(QColor::fromRgbF(left.redF() + (right.redF() - left.redF()) * at, left.greenF() + (right.greenF() - left.greenF()) * at,
-                                                       left.blueF() + (right.blueF() - left.blueF()) * at), 0.55);
-        const auto tone = [&](qreal a) {
-            QColor c = middle;
+    // the sides: a thicker line, two pixels, fading in and out where the round corners begin ("un filo fisso più
+    // spesso ai lati dx e sx"; the line in the middle of the top, with its bloom, went at the same time: "togli il
+    // filo più spesso fisso sopra la finestra")
+    const auto side = [&](bool onLeft) {
+        if (!(edges & (onLeft ? Qt::LeftEdge : Qt::RightEdge))) {
+            return;
+        }
+        const qreal from = (edges & Qt::TopEdge) ? frame.top() + 14 : frame.top() - far;
+        const qreal to = (edges & Qt::BottomEdge) ? frame.bottom() - 14 : frame.bottom() + far;
+        if (to - from < 4) {
+            return;
+        }
+        QColor colour = onLeft ? left : right;
+        QLinearGradient fade(QPointF(0, from), QPointF(0, to));
+        const qreal ramp = std::min(0.45, 24.0 / (to - from));
+        const auto at = [&](qreal a) {
+            QColor c = colour;
             c.setAlphaF(std::clamp(a, 0.0, 1.0));
             return c;
         };
-        QLinearGradient along(QPointF(centre - reach, 0), QPointF(centre + reach, 0));
-        along.setColorAt(0.0, tone(0));
-        along.setColorAt(0.5, tone(glow));
-        along.setColorAt(1.0, tone(0));
+        const qreal a = (dark ? 0.55 : 0.60) * k;
+        fade.setColorAt(0, at((edges & Qt::TopEdge) ? 0.0 : a));
+        fade.setColorAt(ramp, at(a));
+        fade.setColorAt(1.0 - ramp, at(a));
+        fade.setColorAt(1, at((edges & Qt::BottomEdge) ? 0.0 : a));
+        painter->setOpacity(base);
         painter->setPen(Qt::NoPen);
-        painter->fillRect(QRectF(centre - reach, frame.top() + 1, 2 * reach, 1), along);
-        QRadialGradient bloom(QPointF(0, 0), 1.0);
-        bloom.setColorAt(0, tone(0.30 * glow));
-        bloom.setColorAt(1, tone(0));
-        painter->save();
-        painter->translate(centre, frame.top() + 1.5);
-        painter->scale(std::max(1.0, reach * 0.8), 5.0);
-        painter->setBrush(bloom);
-        painter->drawEllipse(QPointF(0, 0), 1.0, 1.0);
-        painter->restore();
-    }
+        painter->fillRect(QRectF(onLeft ? frame.left() : frame.right() - 2.0, from, 2.0, to - from), fade);
+    };
+    side(true);
+    side(false);
+    painter->setOpacity(base);
+    Q_UNUSED(line)
     painter->restore();
 }
 
