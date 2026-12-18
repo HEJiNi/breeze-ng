@@ -96,13 +96,13 @@ const CompositeShadowParams s_shadowParams[] = {
     // Small
     // (Breeze NG, 2026-12-18: nearly centred, so that the shade lies on every side, wider and softer; Breeze's own
     // dropped the whole shadow by 4 to 16 px and the window seemed to sit on a dark bar at its foot)
-    CompositeShadowParams(QPoint(0, 2), ShadowParams(QPoint(0, 0), 22, 0.75), ShadowParams(QPoint(0, 0), 8, 0.30)),
+    CompositeShadowParams(QPoint(0, 1), ShadowParams(QPoint(0, 0), 28, 0.68), ShadowParams(QPoint(0, 0), 10, 0.26)),
     // Medium
-    CompositeShadowParams(QPoint(0, 3), ShadowParams(QPoint(0, 0), 40, 0.65), ShadowParams(QPoint(0, 0), 14, 0.22)),
+    CompositeShadowParams(QPoint(0, 1), ShadowParams(QPoint(0, 0), 48, 0.60), ShadowParams(QPoint(0, 0), 18, 0.19)),
     // Large
-    CompositeShadowParams(QPoint(0, 4), ShadowParams(QPoint(0, 0), 56, 0.60), ShadowParams(QPoint(0, 0), 20, 0.18)),
+    CompositeShadowParams(QPoint(0, 1), ShadowParams(QPoint(0, 0), 68, 0.55), ShadowParams(QPoint(0, 0), 24, 0.15)),
     // Very large
-    CompositeShadowParams(QPoint(0, 5), ShadowParams(QPoint(0, 0), 72, 0.55), ShadowParams(QPoint(0, 0), 26, 0.15)),
+    CompositeShadowParams(QPoint(0, 2), ShadowParams(QPoint(0, 0), 86, 0.50), ShadowParams(QPoint(0, 0), 30, 0.13)),
 };
 
 inline CompositeShadowParams lookupShadowParams(int size)
