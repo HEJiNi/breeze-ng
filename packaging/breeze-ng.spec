@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      031b055b98bdfa7a5e6f85135c50459a5371d558
+%global commit      cab4413a440ee697843bb5a9fd9732137d42db51
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612171954
+%global snapdate    202612182142
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -187,6 +187,11 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Fri Dec 18 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612182142gitcab4413-1
+- Location bar: the hover of a path button is a pill on the field, no dark square round it
+- Plasma panel: glass at all times, also with a maximised window
+- Task manager: open windows and the active one stand out
+
 * Thu Dec 17 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612171954git031b055-1
 - Settings: the corners of the NeoLine and Aurora icons, in four steps
 - An icon theme is replaced only when the new one is complete
