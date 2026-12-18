@@ -3218,7 +3218,7 @@ QWidget *StyleConfig::pageWindows()
         auto *colours = new NgTiles(2, 84, s->parentWidget());
         colours->addTile(ngEdgeLightPicture(1, false), ngText("Accent", "Accento"), ngText("The accent's gradient, to the second colour", "Il gradiente dell'accento, verso il secondo colore"));
         colours->addTile(ngEdgeLightPicture(1, true), ngText("Window", "Finestra"),
-                         ngText("The colours along its edges, livelier; the accent where it has none", "I colori lungo i suoi bordi, ravvivati; l'accento dove non ne ha"));
+                         ngText("The colours along its edges, livelier; silver where it is grey", "I colori lungo i suoi bordi, ravvivati; argento dove è grigia"));
         s->addWidget(colours);
         m_edgeLightColours = colours;
         watch(m_edgeLightColours);
