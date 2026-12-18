@@ -2555,6 +2555,9 @@ public:
         if (frame->metaObject()->indexOfSignal("prefixChanged()") >= 0) {
             connect(frame, SIGNAL(prefixChanged()), this, SLOT(update()));
         }
+        if (frame->metaObject()->indexOfSignal("basePrefixChanged()") >= 0) {
+            connect(frame, SIGNAL(basePrefixChanged()), this, SLOT(update()));
+        }
         QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
         fit();
     }
@@ -2567,6 +2570,19 @@ public:
         QString prefix = m_frame->property("usedPrefix").toString();
         if (prefix.isEmpty()) {
             prefix = m_frame->property("prefix").toStringList().value(0);
+        }
+        // (a task's own state, under the pointer too: the task manager lays the "hover" picture over it then, and the
+        // active task under the pointer lost its gradient, 2026-12-18. Its frame keeps the state in basePrefix
+        // ("focus", "normal", "minimized"…); the location ("north-"…) stays read from the prefix in use)
+        if (m_task) {
+            const QString base = m_frame->property("basePrefix").toString();
+            if (!base.isEmpty()) {
+                const int dash = prefix.indexOf(QLatin1Char('-'));
+                const QString place = dash > 0 && (prefix.startsWith(QLatin1String("north")) || prefix.startsWith(QLatin1String("east")) || prefix.startsWith(QLatin1String("west")) || prefix.startsWith(QLatin1String("south")))
+                    ? prefix.left(dash + 1)
+                    : QString();
+                prefix = place + base;
+            }
         }
         // a task in the background (open, hovered or minimised): a short mark on the panel's edge side, as the open
         // applications of other desktops have, so that it reads beside a launcher with no window (2026-12-18: "le
