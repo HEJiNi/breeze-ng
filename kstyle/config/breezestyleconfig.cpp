@@ -1055,6 +1055,75 @@ NgPicture ngTitleTonePicture(bool continues)
     };
 }
 
+//* NG Edge Light: a small window on the desk and the light round it, 0 none, 1 the still glow, 2 the glow and the light
+//* running round; in the accent's gradient, or (windowColours) in the window's own colours, a blue bar over an orange
+//* content
+NgPicture ngEdgeLightPicture(int kind, bool windowColours)
+{
+    return [kind, windowColours](QPainter &p, const QRectF &area, const QPalette &palette) {
+        ngPaintDesk(p, area);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const QRectF window = area.adjusted(area.width() * 0.2, 14, -area.width() * 0.2, -12);
+        const QColor accent = ngGlow(ngAccent(palette)), second = ngGlow(ngAccent(palette), 0.17);
+        const QColor bar(110, 160, 255), content(255, 140, 70);
+        QBrush light;
+        if (windowColours) {
+            QLinearGradient down(window.topLeft(), window.bottomLeft());
+            down.setColorAt(0, bar);
+            down.setColorAt(0.3, bar);
+            down.setColorAt(0.6, content);
+            down.setColorAt(1, content);
+            light = QBrush(down);
+        } else {
+            QLinearGradient across(window.topLeft(), window.topRight());
+            across.setColorAt(0, accent);
+            across.setColorAt(1, second);
+            light = QBrush(across);
+        }
+        if (kind > 0) {
+            p.setBrush(Qt::NoBrush);
+            for (int i = 1; i <= 8; ++i) {
+                const qreal t = 1.0 - i / 9.0;
+                p.setOpacity(0.55 * t * t);
+                p.setPen(QPen(light, 1.0));
+                p.drawRoundedRect(window.adjusted(-i, -i, i, i), 6 + i, 6 + i);
+            }
+            p.setOpacity(1.0);
+        }
+        QPainterPath shape;
+        shape.addRoundedRect(window, 6, 6);
+        p.fillPath(shape, QColor(24, 27, 34, 235));
+        if (windowColours) {
+            p.save();
+            p.setClipPath(shape);
+            p.fillRect(QRectF(window.left(), window.top(), window.width(), 14), QColor(60, 82, 135));
+            p.fillRect(QRectF(window.left(), window.top() + window.height() * 0.45, window.width(), window.height() * 0.55), QColor(205, 98, 45));
+            p.restore();
+        }
+        ngPaintWindowButtons(p, window);
+        ngPaintBars(p, window.adjusted(8, 20, -8, 0), 2, QColor(255, 255, 255, 56));
+        if (kind > 0) {
+            p.setOpacity(0.8);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(light, 1.2));
+            p.drawRoundedRect(window.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+            p.setOpacity(1.0);
+        }
+        if (kind == 2) {
+            // the light running round: a bright trail on the right side and the foot
+            QPainterPath edge;
+            edge.addRoundedRect(window.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+            const qreal head = 0.42, tail = 0.26;
+            for (int i = 1; i <= 48; ++i) {
+                const qreal f = i / 48.0;
+                const qreal from = std::fmod(head - tail + tail * (i - 1) / 48.0 + 1.0, 1.0), to = std::fmod(head - tail + tail * f + 1.0, 1.0);
+                p.setPen(QPen(QColor(255, 255, 255, int(245 * f * f)), 2.6, Qt::SolidLine, Qt::FlatCap));
+                p.drawLine(edge.pointAtPercent(from), edge.pointAtPercent(to));
+            }
+        }
+    };
+}
+
 void ngPaintPointer(QPainter &p, const QPointF &tip, const QPalette &palette)
 {
     QPainterPath arrow;
@@ -3137,23 +3206,31 @@ QWidget *StyleConfig::pageWindows()
         QVBoxLayout *s = section(body, ngText("Light round the window", "Luce intorno alla finestra"),
                                  ngText("Aurora only. Needs the NG Edge Light effect of KWin: see “Desktop”.",
                                         "Solo con Aurora. Richiede l'effetto NG Edge Light di KWin: vedi «Desktop»."));
-        m_edgeLight = toggle(s, ngText("A glow round the window in front", "Bagliore intorno alla finestra in primo piano"),
-                             ngText("A soft light just outside its edge, in the accent's colours; not round a maximised or full-screen window.",
-                                    "Una luce morbida appena fuori dal bordo, nei colori d'accento; non intorno a una finestra massimizzata o a tutto schermo."));
-        m_edgeLightAnimated = toggle(s, ngText("Animated", "Animato"),
-                                     ngText("A light runs once round a window when it opens, then slowly round the window in front. Keeps the compositor painting a little all the time.",
-                                            "Una luce fa un giro della finestra quando si apre, poi scorre lentamente intorno a quella in primo piano. Tiene il compositore sempre un po' al lavoro."));
+        // (2026-12-18: "le impostazioni per il bagliore falle grafiche": tiles with a picture, as the title bar's)
+        auto *kinds = new NgTiles(3, 84, s->parentWidget());
+        kinds->addTile(ngEdgeLightPicture(0, false), ngText("Off", "Spento"));
+        kinds->addTile(ngEdgeLightPicture(1, false), ngText("Still", "Fermo"), ngText("A soft light round the window in front", "Una luce morbida intorno alla finestra in primo piano"));
+        kinds->addTile(ngEdgeLightPicture(2, false), ngText("Animated", "Animato"),
+                       ngText("A lap when a window opens, then a light running slowly round", "Un giro quando una finestra si apre, poi una luce che scorre lenta"));
+        s->addWidget(kinds);
+        m_edgeLightKind = kinds;
+        watch(m_edgeLightKind);
+        auto *colours = new NgTiles(2, 84, s->parentWidget());
+        colours->addTile(ngEdgeLightPicture(1, false), ngText("Accent", "Accento"), ngText("The accent's gradient, to the second colour", "Il gradiente dell'accento, verso il secondo colore"));
+        colours->addTile(ngEdgeLightPicture(1, true), ngText("Window", "Finestra"),
+                         ngText("The colours along its edges, livelier; the accent where it has none", "I colori lungo i suoi bordi, ravvivati; l'accento dove non ne ha"));
+        s->addWidget(colours);
+        m_edgeLightColours = colours;
+        watch(m_edgeLightColours);
         m_edgeLightPulse = toggle(s, ngText("Pulse", "Pulsazione"),
                                   ngText("The glow breathes gently, a breath every few seconds.", "Il bagliore respira piano, un respiro ogni pochi secondi."));
         m_edgeLightStrength = sliderIn(s, ngText("Strength of the glow", "Intensità del bagliore"), QString(), 25, 200, &m_edgeLightStrengthValue);
-        m_edgeLightColours = segment(s, ngText("Colours of the glow", "Colori del bagliore"),
-                                     ngText("The window's: the colours along its edges, made livelier; the accent where it has none of its own.",
-                                            "Della finestra: i colori lungo i suoi bordi, ravvivati; l'accento dove non ne ha di propri."),
-                                     {ngText("Accent", "Accento"), ngText("Window", "Finestra")});
-        connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightColours, &QWidget::setEnabled);
-        connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightAnimated, &QWidget::setEnabled);
-        connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightStrength, &QWidget::setEnabled);
-        connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightPulse, &QWidget::setEnabled);
+        connect(m_edgeLightKind->group(), &QButtonGroup::idToggled, this, [this](int, bool) {
+            const bool on = m_edgeLightKind->currentIndex() > 0;
+            m_edgeLightColours->setEnabled(on);
+            m_edgeLightPulse->setEnabled(on);
+            m_edgeLightStrength->setEnabled(on);
+        });
     }
     {
         QVBoxLayout *s = section(body, ngText("Dragging", "Trascinamento"));
@@ -3477,8 +3554,10 @@ QStringList StyleConfig::extraShown() const
     values << ngFlag(m_outline->isChecked());
     values << ngFlag(m_roundedCorners->isChecked());
     values << ngFlag(m_borderMaximized->isChecked());
-    values << ngFlag(m_edgeLight->isChecked());
-    values << ngFlag(m_edgeLightAnimated->isChecked());
+    // (the tiles: off, still, animated; off keeps the animation as it was, for when the glow comes back)
+    const int kind = m_edgeLightKind->currentIndex();
+    values << ngFlag(kind > 0);
+    values << ngFlag(kind == 2 || (kind == 0 && m_edgeLightAnimatedKept));
     values << ngFlag(m_edgeLightPulse->isChecked());
     values << QString::number(m_edgeLightStrength->value());
     values << QString::number(m_edgeLightColours->currentIndex());
@@ -3512,9 +3591,8 @@ void StyleConfig::showExtra(const QStringList &values)
     m_outline->setChecked(on(XOutline));
     m_roundedCorners->setChecked(on(XRounded));
     m_borderMaximized->setChecked(on(XBorderMaximized));
-    m_edgeLight->setChecked(on(XEdgeLight));
-    m_edgeLightAnimated->setChecked(on(XEdgeLightAnimated));
-    m_edgeLightAnimated->setEnabled(on(XEdgeLight));
+    m_edgeLightKind->setCurrentIndex(!on(XEdgeLight) ? 0 : on(XEdgeLightAnimated) ? 2 : 1);
+    m_edgeLightAnimatedKept = on(XEdgeLightAnimated);
     m_edgeLightPulse->setChecked(on(XEdgeLightPulse));
     m_edgeLightPulse->setEnabled(on(XEdgeLight));
     m_edgeLightStrength->setValue(values.at(XEdgeLightStrength).toInt());

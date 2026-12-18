@@ -226,8 +226,8 @@ private:
     QCheckBox *m_outline = nullptr;
     QCheckBox *m_roundedCorners = nullptr;
     QCheckBox *m_borderMaximized = nullptr;
-    QCheckBox *m_edgeLight = nullptr; // NG Edge Light (KWin's effect)
-    QCheckBox *m_edgeLightAnimated = nullptr;
+    NgChoice *m_edgeLightKind = nullptr; // NG Edge Light (KWin's effect): off, still, animated
+    bool m_edgeLightAnimatedKept = true; // (the animation as saved, kept while the glow is off)
     QCheckBox *m_edgeLightPulse = nullptr;
     QSlider *m_edgeLightStrength = nullptr;
     QLabel *m_edgeLightStrengthValue = nullptr;
