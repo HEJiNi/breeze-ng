@@ -263,6 +263,15 @@ QColor Helper::menuSheet(const QPalette &palette, bool alpha, QColor *outline, b
             // Style::eventFilterNgMenu): its white hairline under the button's dark one read as a white side
             edge = joined ? alphaColor(ink(palette), 0.34) : QColor(255, 255, 255, 190);
         }
+        if (_aurora && !joined) {
+            // (2026-12-18, his screenshot of the desktop's menu: the edge was a see-through line of light, the wallpaper
+            // lit up round the menu, "bordo trasparente + ombra". As the Plasma popups' edge: nearly solid, the sheet's
+            // own colour a step lighter on a dark scheme, a little deeper on a light one)
+            QColor solid = background;
+            solid.setAlphaF(1.0);
+            edge = isDark(palette) ? KColorUtils::mix(solid, ink(palette), 0.14) : KColorUtils::mix(solid, ink(palette), 0.10);
+            edge.setAlphaF(0.92);
+        }
     } else if (isSoft()) {
         edge = alphaColor(ink(palette), 0.10);
     }
