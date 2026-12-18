@@ -903,6 +903,72 @@ private:
     Look *m_look; // (the plugin's own: a change of the settings reaches what is already shown)
 };
 
+// The rows of a table (QtQuick's TableView, as System Monitor's lists of applications and processes) on one card with
+// round corners. Every cell paints its own background in the View set, the veil: one beside the other they made a
+// block with square corners (his screenshot, 2026-12-18). The cells are made see-through (see the themes) and this
+// card lies under the table's content, as tall as the rows are, scrolling with them.
+class TableCard : public QQuickPaintedItem
+{
+public:
+    TableCard(QQuickItem *table, Look *look, QObject *notifier)
+        : QQuickPaintedItem(table)
+        , m_table(table)
+        , m_look(look)
+    {
+        setZ(-1);
+        setAntialiasing(true);
+        setObjectName(QStringLiteral("breeze-ng-table-card"));
+        QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
+        for (const char *signal : {SIGNAL(contentHeightChanged()), SIGNAL(contentWidthChanged()), SIGNAL(contentYChanged()), SIGNAL(contentXChanged())}) {
+            QObject::connect(table, signal, this, SLOT(update()));
+        }
+        auto fit = [this] {
+            setPosition(QPointF(0, 0));
+            setSize(QSizeF(m_table->width(), m_table->height()));
+            update();
+        };
+        connect(table, &QQuickItem::widthChanged, this, fit);
+        connect(table, &QQuickItem::heightChanged, this, fit);
+        fit();
+    }
+
+    void paint(QPainter *painter) override
+    {
+        if (!m_table) {
+            return;
+        }
+        const qreal contentY = m_table->property("contentY").toReal() - m_table->property("originY").toReal();
+        const qreal contentX = m_table->property("contentX").toReal() - m_table->property("originX").toReal();
+        const qreal rowsHeight = m_table->property("contentHeight").toReal();
+        const qreal rowsWidth = qMin(m_table->property("contentWidth").toReal(), width() + contentX);
+        if (rowsHeight <= 0 || rowsWidth <= 0) {
+            return;
+        }
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setClipRect(QRectF(0, 0, width(), height()));
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(m_look->veil);
+        painter->drawRoundedRect(QRectF(-contentX, -contentY, rowsWidth, rowsHeight), 10, 10);
+    }
+
+private:
+    QPointer<QQuickItem> m_table;
+    Look *m_look;
+};
+
+// the table an item is a cell of (its own item or its background's), if any
+QQuickItem *tableOf(QObject *owner)
+{
+    int depth = 0;
+    for (QQuickItem *up = qobject_cast<QQuickItem *>(owner); up && depth < 4; up = up->parentItem(), ++depth) {
+        QQuickItem *content = up->parentItem();
+        if (content && content->parentItem() && content->parentItem()->inherits("QQuickTableView")) {
+            return content->parentItem();
+        }
+    }
+    return nullptr;
+}
+
 // The card of a sidebar under an application's own drawer (Discover's), the very one the widget style lays under a
 // sidebar of widgets and under a Qt Quick sidebar view (Helper::renderAuroraSideCard): asked of the style itself,
 // through the object it leaves on the application (Style::polish), so that the two cannot drift apart. With another
@@ -3157,6 +3223,19 @@ private:
                     guard->setProperty("_breeze_ng_glass", 0);
                 }
                 return;
+            }
+            // the cells of a table: see-through, the rows stand on one round card under the table (TableCard)
+            if (look.aurora && !window && guard->colorSet() == PlatformTheme::View) {
+                if (QQuickItem *table = tableOf(owner)) {
+                    guard->setCustomBackgroundColor(QColor(Qt::transparent));
+                    guard->setCustomAlternateBackgroundColor(QColor(Qt::transparent));
+                    guard->setProperty("_breeze_ng_glass", 2);
+                    if (!table->property("_breeze_ng_table_card").toBool()) {
+                        table->setProperty("_breeze_ng_table_card", true);
+                        new TableCard(table, &m_look, m_notifier);
+                    }
+                    return;
+                }
             }
             if (const int above = (!window && guard->inherit()) ? oursAbove(owner) : 0) {
                 // It would take its colours from the theme above it, which has ours: but custom colours were seen
