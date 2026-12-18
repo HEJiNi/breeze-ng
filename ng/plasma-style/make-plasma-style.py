@@ -68,6 +68,13 @@ def pieces(prefix, r, ox, oy, fill=None, edge=None, mask=False, pad=0):
         bx, by, bw, bh = xs[cx], ys[cy], ws[cx], hs[cy]   # the piece's bounds, with the band
         g = E.Element(f'{{{NS}}}g', {'id': prefix + name})
         E.SubElement(g, f'{{{NS}}}rect', {'x': str(bx), 'y': str(by), 'width': str(bw), 'height': str(bh), **(paint if (paint and mask and not P) else pin)})
+        if mask and not P and (cx == 1 or cy == 1) and (cx, cy) != (1, 1):
+            # (an edge of the mask a pixel in from the outer side, as its corners below: the piece keeps its bounds)
+            first = g[0]
+            E.SubElement(g, f'{{{NS}}}rect', {'x': str(bx + (1 if cx == 0 else 0)), 'y': str(by + (1 if cy == 0 else 0)),
+                                             'width': str(bw - (1 if cx != 1 else 0)), 'height': str(bh - (1 if cy != 1 else 0)), **paint})
+            first.set('fill', '#000000')
+            first.set('fill-opacity', '0.001')
         # what is painted: the piece less the band on its outer sides
         x = bx + (PX if cx == 0 else 0)
         y = by + (PY if cy == 0 else 0)
@@ -79,7 +86,15 @@ def pieces(prefix, r, ox, oy, fill=None, edge=None, mask=False, pad=0):
             sweep = 1 if (cx == 0) == (cy == 0) else 0
             if mask:
                 g.remove(g[0])
-            for one in ([paint] if mask else paints):
+                # (the mask, which gives the blur behind, a pixel in from the outer edge: KWin's blur reached a pixel
+                # past the glass and the desktop showed there blurred and saturated, a bright line round every popup,
+                # 2026-12-18. The piece keeps its bounds with a clear pin.)
+                E.SubElement(g, f'{{{NS}}}rect', {'x': str(bx), 'y': str(by), 'width': str(bw), 'height': str(bh), **pin})
+                mx, my = (ax + 1 if cx == 0 else ax - 1), (ay + 1 if cy == 0 else ay - 1)
+                E.SubElement(g, f'{{{NS}}}path', {'d': f'M {mx},{py} A {r - 1},{r - 1} 0 0 {sweep} {px},{my} L {px},{py} Z', **paint})
+                out.append(g)
+                continue
+            for one in paints:
                 E.SubElement(g, f'{{{NS}}}path', {'d': f'M {ax},{py} A {r},{r} 0 0 {sweep} {px},{ay} L {px},{py} Z', **one})
             if line:
                 ix, iy = (ax + 1 if cx == 0 else ax - 1), (ay + 1 if cy == 0 else ay - 1)
@@ -214,7 +229,7 @@ popup_rim = 0.22 if AURORA else 0.16 if GLASS else 0.10
 # (Aurora's translucent popups, 2026-12-18: the light line round the glass, over a coloured desktop, read as a see-through
 # border with the shadow beyond it. Their edge is a denser band of the sheet's own colour instead: the glass ends in
 # itself, as a slab does)
-POPUP_EDGE = (BG, 0.55) if AURORA else (INK, popup_rim)
+POPUP_EDGE = (BG, 0.92) if AURORA else (INK, popup_rim)  # (nearly whole: the blur behind does not reach its pixel, and a thinner one let the desktop through sharp)
 # (Aurora: 50 % let the wallpaper through, boosted by the contrast effect's saturation: dark text on a strong blue,
 # hard to read. The launcher and the panel popups hold as much sheet as the applications' menus)
 glass_popup = 0.75 if AURORA else 0.62
