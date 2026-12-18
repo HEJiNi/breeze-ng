@@ -995,7 +995,11 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
         if (parent->inherits("KUrlNavigator")) {
             // the location bar paints a field under its buttons (PE_FrameLineEdit): a button of the path stands on it.
             // Cleared to the bare window, the corners around its hover showed the glass through the field: dark corners
-            panels->prepend(!_aurora || isDark(parent->palette()) ? inputBackground(parent->palette()) : QColor(255, 255, 255, 209)); // (Aurora: the path's own sheet, see PE_FrameLineEdit)
+            // (Aurora: the path's own ground, the pill of renderAuroraPillField at rest. The colours it had before the
+            // fields became pills, the dark slot and a whiter sheet, made a square patch round the hover's pill: a
+            // button with a dark edge on a dark scheme, 2026-12-18)
+            const QPalette &own = parent->palette();
+            panels->prepend(!_aurora ? inputBackground(own) : isDark(own) ? alphaColor(ink(own), 0.09) : QColor(255, 255, 255, 178));
             continue;
         }
         if (_aurora && parent->inherits("QDockWidget") && !static_cast<const QDockWidget *>(parent)->isFloating()) {
