@@ -11112,7 +11112,8 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 // Fill
                 _helper->renderSliderGroove(painter, upsideDown ? bottomRect : topRect, highlight, palette.color(QPalette::Window));
                 if (_helper->isAurora() && !hasHighlightNeutral(widget, option, mouseOver, hasFocus)) {
-                    ngSliderGradient(painter, upsideDown ? bottomRect : topRect, topRect.united(bottomRect), palette, false, upsideDown);
+                    // (an ordinary vertical slider is upside down: filled from the bottom, where the gradient starts)
+                    ngSliderGradient(painter, upsideDown ? bottomRect : topRect, topRect.united(bottomRect), palette, false, !upsideDown);
                 }
             }
         }
@@ -11830,8 +11831,8 @@ bool Style::hasHighlightNeutral(const QObject *widget, const QStyleOption *optio
 
 }
 
-// Breeze NG Aurora: a slider's fill in a gradient from the accent to the second colour of the lights, across the whole
-// groove (half way, half of it shows), as the Kirigami plugin draws the sliders of Qt Quick and Plasma (SliderGradient)
+// Breeze NG Aurora: a slider's fill in a gradient from the accent to the second colour of the lights, across the filled
+// part only (both colours show at any value), as the Kirigami plugin draws the sliders of Qt Quick and Plasma (SliderGradient)
 void Breeze::Style::ngSliderGradient(QPainter *painter, const QRectF &fill, const QRectF &groove, const QPalette &palette, bool horizontal, bool reversed) const
 {
     if (fill.width() < 1 || fill.height() < 1) {
@@ -11849,7 +11850,8 @@ void Breeze::Style::ngSliderGradient(QPainter *painter, const QRectF &fill, cons
         }
     }
     const QColor second = QColor::fromHslF(hue, s, l);
-    QLinearGradient gradient = horizontal ? QLinearGradient(groove.topLeft(), groove.topRight()) : QLinearGradient(groove.bottomLeft(), groove.topLeft());
+    Q_UNUSED(groove)
+    QLinearGradient gradient = horizontal ? QLinearGradient(fill.topLeft(), fill.topRight()) : QLinearGradient(fill.bottomLeft(), fill.topLeft());
     gradient.setColorAt(reversed ? 1 : 0, first);
     gradient.setColorAt(reversed ? 0 : 1, second);
     painter->save();

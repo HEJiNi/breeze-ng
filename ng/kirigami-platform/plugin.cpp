@@ -2422,15 +2422,14 @@ private:
 // width is laid here, in the place of Plasma's own rule: to the knob's far side, and its opacity by the knob's way.
 // Horizontal sliders, left to right; the others are left as Plasma lays them.
 // Breeze NG Aurora: the filled part of a slider (volume, brightness...) in a gradient from the accent to the second
-// colour of the lights, laid over the Plasma style's one-colour fill. The gradient spans the whole groove: half way,
-// half of it shows (2026-12-18, he asked)
+// colour of the lights, laid over the Plasma style's one-colour fill. The gradient spans the filled part only, so its
+// two colours always show, whatever the value (2026-12-18, he asked: not from 0 to 100)
 class SliderGradient : public QQuickPaintedItem
 {
 public:
-    SliderGradient(QQuickItem *fill, QQuickItem *groove, const Look *look, bool horizontal)
+    SliderGradient(QQuickItem *fill, const Look *look, bool horizontal)
         : QQuickPaintedItem(fill)
         , m_fill(fill)
-        , m_groove(groove)
         , m_look(look)
         , m_horizontal(horizontal)
     {
@@ -2444,9 +2443,6 @@ public:
         };
         connect(fill, &QQuickItem::widthChanged, this, fit);
         connect(fill, &QQuickItem::heightChanged, this, fit);
-        connect(fill, &QQuickItem::xChanged, this, [this] {
-            update();
-        });
         fit();
     }
 
@@ -2472,11 +2468,8 @@ public:
             }
         }
         const QColor second = QColor::fromHslF(secondHue, saturation, lightness);
-        // (from the groove's start to its end, in this item's own coordinates)
-        const QPointF origin = m_groove ? mapFromItem(m_groove, QPointF(0, 0)) : QPointF(0, 0);
-        const QSizeF length = m_groove ? QSizeF(m_groove->width(), m_groove->height()) : QSizeF(width(), height());
-        QLinearGradient gradient = m_horizontal ? QLinearGradient(origin, origin + QPointF(length.width(), 0))
-                                                : QLinearGradient(origin + QPointF(0, length.height()), origin);
+        // (from the filled part's start to its end: the knob's side has the second colour)
+        QLinearGradient gradient = m_horizontal ? QLinearGradient(QPointF(0, 0), QPointF(width(), 0)) : QLinearGradient(QPointF(0, height()), QPointF(0, 0));
         gradient.setColorAt(0, first);
         gradient.setColorAt(1, second);
         painter->setRenderHint(QPainter::Antialiasing, true);
@@ -2488,7 +2481,6 @@ public:
 
 private:
     QPointer<QQuickItem> m_fill;
-    QPointer<QQuickItem> m_groove;
     const Look *m_look;
     bool m_horizontal;
 };
@@ -2555,7 +2547,7 @@ public Q_SLOTS:
         }
         if (m_look->aurora && !fill->property("_breeze_ng_gradient").toBool()) {
             fill->setProperty("_breeze_ng_gradient", true);
-            new SliderGradient(fill, background, m_look, horizontal);
+            new SliderGradient(fill, m_look, horizontal);
         } else if (QQuickItem *gradient = fill->findChild<QQuickItem *>(QStringLiteral("breeze-ng-slider-gradient"))) {
             gradient->update(); // (the colours may have changed: laid again with the rest)
         }
