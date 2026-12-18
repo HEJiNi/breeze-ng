@@ -811,16 +811,19 @@ public:
                 painter->setRenderHint(QPainter::Antialiasing, true);
                 painter->setClipPath(round);
             }
-            // a panel: its mask (the window's colour lifted towards white: frost on a light scheme, a lighter glass on
-            // a dark one) at the density of the settings, then the lights and the grain
+            // a panel: its mask at the density of the settings, then the lights and the grain, as a popup of the panel
+            // (2026-12-18, asked for: the panel "dello stesso stile dei popup plasma", a dark grey on a dark scheme and
+            // lighter on a light one. The mask was the window's colour lifted towards white by 22 % on a dark scheme,
+            // over a Plasma style sheet as see-through and as white: a lighter glass, blue over a blue wallpaper)
             colours(*m_look);
             const QColor window = QGuiApplication::palette().color(QPalette::Window);
-            const qreal lift = m_look->dark ? 0.22 : 0.55;
+            const qreal lift = m_look->dark ? 0.0 : 0.55;
             QColor mask = QColor::fromRgbF(window.redF() + (1.0 - window.redF()) * lift, window.greenF() + (1.0 - window.greenF()) * lift,
                                            window.blueF() + (1.0 - window.blueF()) * lift);
-            // (the Plasma style's own panel sheet is the floor, about 41 %, readable without this plugin: the mask
-            // adds what is missing to the density of the settings)
-            const qreal floor = 0.41;
+            // (the Plasma style's own panel sheet is the floor, 75 % as a popup's, readable without this plugin: the
+            // mask adds what is missing to the density of the settings; make-plasma-style.py, translucent
+            // panel-background: keep the two in step)
+            const qreal floor = 0.75;
             mask.setAlphaF(qBound(0.0, (m_look->plasmaPanel / 100.0 - floor) / (1.0 - floor), 1.0));
             painter->fillRect(rect, mask);
             paintAuroraLights(painter, rect, *m_look, true, false);

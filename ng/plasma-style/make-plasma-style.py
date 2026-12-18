@@ -267,7 +267,12 @@ if AURORA:
     # (rounded as the popups: seen when the panel floats; against a screen edge Plasma draws no corners)
     # (its shadow too, for the same corners: the default's is cut for 6 px, and round a floating panel it showed as a
     # dark wedge on the clear corner, between the two curves)
-    redraw('translucent/widgets/panel-background', [('', R_POPUP, [(BG, 0.25), (HLT, 0.22)] + TINGE, (INK, 0.10)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP)
+    # (2026-12-18, asked for: the panel "dello stesso stile dei popup plasma", a dark grey on a dark scheme and lighter
+    # on a light one. It was a quarter of the background with 22 % of near white over it: a lighter glass, blue over a
+    # blue wallpaper. Now the popups' own sheet: the background at 75 % with the accent's tinge, and Breeze NG's
+    # plugin lays the same lights over it as over a popup)
+    # (the plugin counts this sheet as the floor of the panel's density, 75 %: keep the two in step)
+    redraw('translucent/widgets/panel-background', [('', R_POPUP, sheet_of(AURORA_POPUP_SVG), (INK, 0.10)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP)
 
 # buttons: raised ones (normal, pressed, with hover and focus drawn over them) and flat ones (toolbutton-*)
 if AURORA:
