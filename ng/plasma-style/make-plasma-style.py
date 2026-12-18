@@ -163,7 +163,7 @@ def shadows(root, r, m=10):
                 E.SubElement(g, f'{{{NS}}}rect', {'x': str(box[0]), 'y': str(box[1]), 'width': str(box[2]), 'height': str(box[3]), 'fill': f'url(#{gid})'})
 
 
-def redraw(rel, frames, drop=(), shadow=0):
+def redraw(rel, frames, drop=(), shadow=0, margins=0):
     """Replace the nine pieces of the given frames in one file of the default style.
     frames: list of (prefix, radius, fill, edge[, mask[, pad, margin]]); drop: prefixes whose pieces are removed
     altogether. A frame with a pad (a transparent band round it) gets its content margins as hints (margin: one
@@ -191,6 +191,13 @@ def redraw(rel, frames, drop=(), shadow=0):
         ox += 2 * (r + (max(pad) if isinstance(pad, tuple) else pad)) + W + 10
     if shadow:
         shadows(root, shadow)
+    if margins:
+        # the content's margins of the default style's own hints, made this many pixels (its 4 left the content of a
+        # panel's popup against the edge of its round corners, 2026-12-18)
+        for el in root.iter():
+            if el.get('id', '').startswith('hint-') and el.get('id', '').endswith('-margin'):
+                horizontal = el.get('id') in ('hint-top-margin', 'hint-bottom-margin')
+                el.set('height' if horizontal else 'width', str(margins))
     os.makedirs(os.path.dirname(f'{DST}/{rel}'), exist_ok=True)
     with gzip.open(f'{DST}/{rel}.svgz', 'wb') as out:
         out.write(E.tostring(root, xml_declaration=True, encoding='utf-8'))
@@ -228,8 +235,8 @@ def sheet_of(opacity):
 KEY_EDGE = (INK, 0.12)
 
 # popups (the panel's, the launcher) and tooltips
-redraw('dialogs/background', [('', R_POPUP, sheet_of(1 if not GLASS else glass_popup), (INK, popup_rim)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP)
-redraw('translucent/dialogs/background', [('', R_POPUP, sheet_of(AURORA_POPUP_SVG if AURORA else glass_popup if GLASS else 0.86), (INK, popup_rim)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP)
+redraw('dialogs/background', [('', R_POPUP, sheet_of(1 if not GLASS else glass_popup), (INK, popup_rim)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP, margins=8)
+redraw('translucent/dialogs/background', [('', R_POPUP, sheet_of(AURORA_POPUP_SVG if AURORA else glass_popup if GLASS else 0.86), (INK, popup_rim)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP, margins=8)
 redraw('widgets/tooltip', [('', R_TIP, sheet_of(1), (INK, popup_rim)), ('mask-', R_TIP, None, None, True)], shadow=R_TIP)
 redraw('translucent/widgets/tooltip', [('', R_TIP, sheet_of(0.72 if GLASS else 0.9), (INK, popup_rim)), ('mask-', R_TIP, None, None, True)], shadow=R_TIP)
 
