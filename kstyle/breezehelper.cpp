@@ -532,10 +532,45 @@ QColor Helper::auroraInk(const QPalette &palette) const
     return QColor::fromHslF(accent.hslHueF(), accent.hslSaturationF(), 0.36);
 }
 
+// (the application's accent hue, as auroraAccent takes it)
+static qreal ngAccentHueOf(const QPalette &palette)
+{
+    Q_UNUSED(palette)
+    const qreal hue = QApplication::palette().color(QPalette::Active, QPalette::Highlight).hslHueF();
+    return hue < 0 ? 0.58 : hue;
+}
+
 QColor Helper::auroraFill(const QPalette &palette) const
 {
     const QColor accent = auroraAccent(QApplication::palette(), 1.0);
     return QColor::fromHslF(accent.hslHueF(), accent.hslSaturationF(), isDark(palette) ? 0.60 : 0.52);
+}
+
+qreal Helper::auroraSecondHue(const QPalette &palette) const
+{
+    const qreal hue = ngAccentHueOf(palette);
+    if (const QColor chosen(StyleConfigData::auroraSecondAccent()); !StyleConfigData::auroraSecondAccent().isEmpty() && chosen.isValid() && chosen.hslHueF() >= 0) {
+        const qreal apart = std::abs(chosen.hslHueF() - hue);
+        if (std::min(apart, 1.0 - apart) > 0.05) {
+            return chosen.hslHueF();
+        }
+    }
+    return std::fmod(hue + 0.17, 1.0);
+}
+
+QColor Helper::auroraSecondOf(const QColor &first, const QPalette &palette) const
+{
+    QColor second = QColor::fromHslF(auroraSecondHue(palette), first.hslSaturationF(), first.lightnessF());
+    second.setAlphaF(first.alphaF());
+    return second;
+}
+
+QBrush Helper::auroraFillBrush(const QColor &first, const QPointF &from, const QPointF &to, const QPalette &palette) const
+{
+    QLinearGradient gradient(from, to);
+    gradient.setColorAt(0.0, first);
+    gradient.setColorAt(1.0, auroraSecondOf(first, palette));
+    return QBrush(gradient);
 }
 
 int Helper::accentText(const QPalette &palette) const
@@ -2171,6 +2206,10 @@ void Helper::renderNgButtonFrame(QPainter *painter,
         painter->setBrush(sheet);
     } else {
         painter->setBrush(bg);
+        if (_aurora && joined.isEmpty() && ((defaultButton && !checked && enabled) || checked)) {
+            // (Aurora: the primary action, and a button that is on, in the gradient of the two colours, 2026-12-18)
+            painter->setBrush(auroraFillBrush(bg, frameRect.topLeft(), frameRect.topRight(), palette));
+        }
     }
     painter->setPen(edge.alpha() > 0 ? QPen(edge, PenWidth::Frame) : QPen(Qt::NoPen));
     // (while the join fades, over the button as it is without it: a plain paint at the fade's opacity. The menu's own
@@ -2372,6 +2411,17 @@ void Helper::renderCheckBoxBackground(QPainter *painter,
         // (Aurora, mock-up B: the box 2 px larger, 18 of the 20)
         QRectF frameRect(_aurora ? rect.adjusted(1, 1, -1, -1) : rect.adjusted(2, 2, -2, -2));
         painter->setBrush(fill);
+        if (_aurora && on > 0 && !neutalHighlight) {
+            // (Aurora: what is on in the gradient of the two colours, across it from its top left corner)
+            QColor second = KColorUtils::mix(off, auroraSecondOf(onColor, palette), on);
+            if (sunken) {
+                second = second.darker(110);
+            }
+            QLinearGradient gradient(frameRect.topLeft(), frameRect.bottomRight());
+            gradient.setColorAt(0.0, fill);
+            gradient.setColorAt(1.0, second);
+            painter->setBrush(gradient);
+        }
         if (edge.alpha() > 0) {
             painter->setPen(QPen(edge, PenWidth::Frame));
             frameRect = strokedRect(frameRect);
@@ -2574,6 +2624,17 @@ void Helper::renderRadioButtonBackground(QPainter *painter,
         // (Aurora, mock-up B: the box 2 px larger, 18 of the 20)
         QRectF frameRect(_aurora ? rect.adjusted(1, 1, -1, -1) : rect.adjusted(2, 2, -2, -2));
         painter->setBrush(fill);
+        if (_aurora && on > 0 && !neutalHighlight) {
+            // (Aurora: what is on in the gradient of the two colours, across it from its top left corner)
+            QColor second = KColorUtils::mix(off, auroraSecondOf(onColor, palette), on);
+            if (sunken) {
+                second = second.darker(110);
+            }
+            QLinearGradient gradient(frameRect.topLeft(), frameRect.bottomRight());
+            gradient.setColorAt(0.0, fill);
+            gradient.setColorAt(1.0, second);
+            painter->setBrush(gradient);
+        }
         if (edge.alpha() > 0) {
             painter->setPen(QPen(edge, PenWidth::Frame));
             frameRect = strokedRect(frameRect);

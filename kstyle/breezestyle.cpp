@@ -8906,6 +8906,13 @@ bool Style::drawProgressBarContentsControl(const QStyleOption *option, QPainter 
             painter->setRenderHint(QPainter::Antialiasing, true);
             painter->setPen(Qt::NoPen);
             painter->setBrush(contentsColor);
+            if (!option->state.testFlag(QStyle::State_Selected) && option->state.testFlag(QStyle::State_Enabled)) {
+                // (in the gradient of the two colours, from where it starts to where it has got: as a slider's)
+                const bool across = horizontal;
+                const QRectF r(rect);
+                painter->setBrush(_helper->auroraFillBrush(contentsColor, across ? (reverse ? r.topRight() : r.topLeft()) : (reverse ? r.topLeft() : r.bottomLeft()),
+                                                           across ? (reverse ? r.topLeft() : r.topRight()) : (reverse ? r.bottomLeft() : r.topLeft()), palette));
+            }
             const qreal radius = 0.5 * qMin(rect.width(), rect.height());
             painter->drawRoundedRect(QRectF(rect), radius, radius);
             painter->restore();
@@ -10948,6 +10955,15 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 }
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(fill);
+                if (enabled && !neutral) {
+                    // (in the gradient of the two colours, over the filled part only: from where it starts to the knob)
+                    const QPointF from = start.center();
+                    const QPointF to = horizontal ? QPointF(from.x() < part.center().x() ? part.right() : part.left(), from.y())
+                                                  : QPointF(from.x(), from.y() < part.center().y() ? part.bottom() : part.top());
+                    painter->setBrush(_helper->auroraFillBrush(fill, horizontal ? QPointF(from.x() < part.center().x() ? part.left() : part.right(), from.y())
+                                                                                : QPointF(from.x(), from.y() < part.center().y() ? part.top() : part.bottom()),
+                                                               to, palette));
+                }
                 painter->drawRoundedRect(part, radius, radius);
             }
         }
