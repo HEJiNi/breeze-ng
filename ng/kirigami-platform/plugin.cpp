@@ -772,6 +772,79 @@ void inject(QQuickItem *item)
 // The lights of Aurora in a popup of Plasma (the launcher, the system tray, the calendar, a notification), as in the
 // windows: laid on the popup's own background (the Plasma style's sheet), under its content, inside its rounded
 // corners. The sheet itself stays the Plasma style's.
+// The panel's light (2026-12-18): faint halos of the two lights rising from its lower edge, wide and low as the panel
+// is, and a gloss: a sheen over the upper half, fading before the middle, and a line of light along the top edge that
+// fades out towards the ends. ("più glossy", "con degli aloni di luce, un po' stile Windows 11"; the first sheen,
+// 12 % of white, and a line of 32 % were "troppo glossy")
+void paintPanelGlow(QPainter *painter, const QRectF &rect, const Look &look)
+{
+    if (rect.width() < 1 || rect.height() < 1) {
+        return;
+    }
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setPen(Qt::NoPen);
+    // the colours of the two lights, as paintAuroraLights
+    const QColor highlight = QGuiApplication::palette().color(QPalette::Active, QPalette::Highlight);
+    const qreal hue = highlight.hslHueF() < 0 ? 0.58 : highlight.hslHueF();
+    const qreal saturation = (highlight.hslSaturationF() < 0.15 ? highlight.hslSaturationF() : qBound(0.60, highlight.hslSaturationF() * 1.4, 0.95));
+    const QColor accent = QColor::fromHslF(hue, saturation, look.dark ? 0.62 : 0.76);
+    QColor second = QColor::fromHslF(std::fmod(hue + 0.17, 1.0), saturation, look.dark ? 0.64 : 0.78);
+    if (look.second.isValid()) {
+        second = QColor::fromHslF(look.second.hslHueF() < 0 ? hue : look.second.hslHueF(), (look.second.hslSaturationF() < 0.15 ? look.second.hslSaturationF() : qBound(0.60, look.second.hslSaturationF() * 1.4, 0.95)), look.dark ? 0.64 : 0.78);
+    }
+    const qreal strength = look.lights * (look.dark ? 1.0 : 0.8);
+    const bool vertical = rect.height() > rect.width();
+    const qreal along = vertical ? rect.height() : rect.width();
+    const qreal across = vertical ? rect.width() : rect.height();
+    auto halo = [&](qreal at, const QColor &colour, qreal alpha, qreal reach) {
+        if (alpha <= 0.0) {
+            return;
+        }
+        // (an ellipse, wide along the panel, its centre a little past the lower edge: the light rises from it)
+        const QPointF centre = vertical ? QPointF(rect.right() + across * 0.15, rect.top() + along * at) : QPointF(rect.left() + along * at, rect.bottom() + across * 0.15);
+        const qreal rLong = qBound(140.0, along * reach, 460.0);
+        const qreal rShort = across * 1.35;
+        QRadialGradient gradient(QPointF(0, 0), 1.0);
+        QColor c = colour;
+        c.setAlphaF(qBound(0.0, alpha, 1.0));
+        gradient.setColorAt(0.0, c);
+        c.setAlphaF(qBound(0.0, alpha * 0.55, 1.0));
+        gradient.setColorAt(0.35, c);
+        c.setAlphaF(qBound(0.0, alpha * 0.18, 1.0));
+        gradient.setColorAt(0.7, c);
+        c.setAlphaF(0.0);
+        gradient.setColorAt(1.0, c);
+        painter->save();
+        painter->translate(centre);
+        painter->scale(vertical ? rShort : rLong, vertical ? rLong : rShort);
+        painter->setBrush(gradient);
+        painter->drawEllipse(QPointF(0, 0), 1.0, 1.0);
+        painter->restore();
+    };
+    const qreal a = (look.dark ? 0.22 : 0.16) * strength * look.accentStrength;
+    const qreal b = (look.dark ? 0.18 : 0.13) * strength * look.secondStrength;
+    halo(look.accentRight ? 0.80 : 0.20, accent, a, 0.24);
+    halo(0.55, second, b, 0.20);
+    halo(look.accentRight ? 0.12 : 0.88, accent, a * 0.6, 0.16);
+    // the gloss
+    const qreal top = look.dark ? 0.05 : 0.18;
+    QLinearGradient sheen(rect.topLeft(), vertical ? rect.topRight() : rect.bottomLeft());
+    sheen.setColorAt(0.0, QColor::fromRgbF(1, 1, 1, top));
+    sheen.setColorAt(0.40, QColor::fromRgbF(1, 1, 1, top * 0.35));
+    sheen.setColorAt(0.52, QColor::fromRgbF(1, 1, 1, top * 0.08));
+    sheen.setColorAt(1.0, QColor::fromRgbF(1, 1, 1, 0));
+    painter->fillRect(rect, sheen);
+    const qreal line = look.dark ? 0.16 : 0.45;
+    QLinearGradient edge(rect.topLeft(), vertical ? rect.bottomLeft() : rect.topRight());
+    edge.setColorAt(0.0, QColor::fromRgbF(1, 1, 1, 0));
+    edge.setColorAt(0.18, QColor::fromRgbF(1, 1, 1, line));
+    edge.setColorAt(0.82, QColor::fromRgbF(1, 1, 1, line));
+    edge.setColorAt(1.0, QColor::fromRgbF(1, 1, 1, 0));
+    painter->fillRect(vertical ? QRectF(rect.left() + 1, rect.top(), 1, rect.height()) : QRectF(rect.left(), rect.top() + 1, rect.width(), 1), edge);
+    painter->restore();
+}
+
 class PlasmaLights : public QQuickPaintedItem
 {
 public:
@@ -812,21 +885,26 @@ public:
                 painter->setClipPath(round);
             }
             // a panel: its mask at the density of the settings, then the lights and the grain, as a popup of the panel
-            // (2026-12-18, asked for: the panel "dello stesso stile dei popup plasma", a dark grey on a dark scheme and
-            // lighter on a light one. The mask was the window's colour lifted towards white by 22 % on a dark scheme,
-            // over a Plasma style sheet as see-through and as white: a lighter glass, blue over a blue wallpaper)
+            // (2026-12-18, asked for: a dark grey on a dark scheme and lighter on a light one, "glossy/3d". The mask
+            // was the window's colour lifted towards white by 22 % on a dark scheme, over a Plasma style sheet as
+            // see-through and as white: a lighter glass, blue over a blue wallpaper. The windows' lights, from the top
+            // corners and as large as a window, made it bluer still: halos of the two lights instead, faint, rising
+            // from the lower edge, and a gloss)
             colours(*m_look);
             const QColor window = QGuiApplication::palette().color(QPalette::Window);
             const qreal lift = m_look->dark ? 0.0 : 0.55;
             QColor mask = QColor::fromRgbF(window.redF() + (1.0 - window.redF()) * lift, window.greenF() + (1.0 - window.greenF()) * lift,
                                            window.blueF() + (1.0 - window.blueF()) * lift);
-            // (the Plasma style's own panel sheet is the floor, 75 % as a popup's, readable without this plugin: the
-            // mask adds what is missing to the density of the settings; make-plasma-style.py, translucent
-            // panel-background: keep the two in step)
-            const qreal floor = 0.75;
+            // (the Plasma style's own panel sheet is the floor, 85 %, readable without this plugin: the mask adds what
+            // is missing to the density of the settings; make-plasma-style.py, translucent panel-background: keep the
+            // two in step)
+            const qreal floor = 0.85;
             mask.setAlphaF(qBound(0.0, (m_look->plasmaPanel / 100.0 - floor) / (1.0 - floor), 1.0));
             painter->fillRect(rect, mask);
-            paintAuroraLights(painter, rect, *m_look, true, false);
+            paintPanelGlow(painter, rect, *m_look);
+            if (m_look->grain > 0) {
+                painter->fillRect(rect, QBrush(BreezeNg::auroraGrainImage(m_look->grain)));
+            }
             return;
         }
         shape.addRoundedRect(rect.adjusted(1, 1, -1, -1), m_radius - 1, m_radius - 1);
