@@ -1876,6 +1876,10 @@ const EffectInfo ngEffects[] = {
      NG_TEXT("The title bar continues the window: it takes the colour of the top of the program. See “Windows”."),
      "La barra del titolo continua la finestra: prende il colore della parte alta del programma. Vedi «Finestre».",
      "https://github.com/Morzilla/kwin-ng", true, true},
+    {"ng_edgelight", NG_TEXT("NG Edge Light"), "NG Edge Light",
+     NG_TEXT("Aurora: a glow round the window in front, and a light that runs round it. See “Windows”."),
+     "Aurora: un bagliore intorno alla finestra in primo piano, e una luce che vi scorre intorno. Vedi «Finestre».",
+     "https://github.com/Morzilla/kwin-ng", true, true},
     {"kwin4_effect_shapecorners", NG_TEXT("KDE Rounded Corners"), "Angoli arrotondati di KDE",
      NG_TEXT("Not needed with Breeze NG, which rounds the windows itself: with this effect on, the outline of the windows breaks at the corners. Better off. Another project's."),
      "Con Breeze NG non serve, le finestre le arrotonda già lui: con questo effetto attivo il bordo delle finestre si interrompe negli angoli. Meglio spento. Di un altro progetto.",
@@ -2251,6 +2255,9 @@ enum Extra {
     XOutline,
     XRounded,
     XBorderMaximized,
+    XEdgeLight, // [Common] AuroraEdgeLight: NG Edge Light's glow round the window in front
+    XEdgeLightAnimated, // [Common] AuroraEdgeLightAnimated: with its moving light (and the lap when a window opens)
+    XEdgeLightPulse, // [Common] AuroraEdgeLightPulse: the glow breathes
     XCount
 };
 const char *const decorationBlurs[] = {"frame", "full", "off"};
@@ -2310,6 +2317,9 @@ QStringList extraSaved(bool defaults = false)
     values << ngFlag(decoration.outlineEnabled());
     values << ngFlag(decoration.roundedCorners());
     values << ngFlag(decoration.drawBorderOnMaximizedWindows());
+    values << flag(common, "AuroraEdgeLight", true);
+    values << flag(common, "AuroraEdgeLightAnimated", true);
+    values << flag(common, "AuroraEdgeLightPulse", true);
     return values;
 }
 
@@ -2322,6 +2332,9 @@ void extraSave(const QStringList &values)
     KConfigGroup common = config->group(QStringLiteral("Common")), launch = config->group(QStringLiteral("Launch"));
     common.writeEntry("DecorationBlur", decorationBlurs[qBound(0, values.at(XDecorationBlur).toInt(), 2)]);
     common.writeEntry("TitleTone", on(XTitleTone));
+    common.writeEntry("AuroraEdgeLight", on(XEdgeLight));
+    common.writeEntry("AuroraEdgeLightAnimated", on(XEdgeLightAnimated));
+    common.writeEntry("AuroraEdgeLightPulse", on(XEdgeLightPulse));
     launch.writeEntry("Feedback", launchFeedbacks[qBound(0, values.at(XFeedback).toInt(), 2)]);
     launch.writeEntry("Kind", launchKinds[qBound(0, values.at(XKind).toInt(), 5)]);
     launch.writeEntry("Style", launchStyles[qBound(0, values.at(XStyle).toInt(), 6)]);
@@ -3113,6 +3126,23 @@ QWidget *StyleConfig::pageWindows()
                                           "Permette di ridimensionare dai bordi che toccano quelli dello schermo; barre di scorrimento e pulsanti di chiusura non li toccano più."));
     }
     {
+        // NG Edge Light, KWin's effect (2026-12-18, asked for: "due opzioni, una per abilitare solo il glow intorno alla
+        // finestra e uno per animarlo")
+        QVBoxLayout *s = section(body, ngText("Light round the window", "Luce intorno alla finestra"),
+                                 ngText("Aurora only. Needs the NG Edge Light effect of KWin: see “Desktop”.",
+                                        "Solo con Aurora. Richiede l'effetto NG Edge Light di KWin: vedi «Desktop»."));
+        m_edgeLight = toggle(s, ngText("A glow round the window in front", "Bagliore intorno alla finestra in primo piano"),
+                             ngText("A soft light just outside its edge, in the accent's colours; not round a maximised or full-screen window.",
+                                    "Una luce morbida appena fuori dal bordo, nei colori d'accento; non intorno a una finestra massimizzata o a tutto schermo."));
+        m_edgeLightAnimated = toggle(s, ngText("Animated", "Animato"),
+                                     ngText("A light runs once round a window when it opens, then slowly round the window in front. Keeps the compositor painting a little all the time.",
+                                            "Una luce fa un giro della finestra quando si apre, poi scorre lentamente intorno a quella in primo piano. Tiene il compositore sempre un po' al lavoro."));
+        m_edgeLightPulse = toggle(s, ngText("Pulse", "Pulsazione"),
+                                  ngText("The glow breathes gently, a breath every few seconds.", "Il bagliore respira piano, un respiro ogni pochi secondi."));
+        connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightAnimated, &QWidget::setEnabled);
+        connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightPulse, &QWidget::setEnabled);
+    }
+    {
         QVBoxLayout *s = section(body, ngText("Dragging", "Trascinamento"));
         m_drag = segment(s, ngText("Drag windows from", "Trascina le finestre da"), QString(),
                          {ngText("The title bar only", "Solo barra del titolo"), ngText("Menu bar and toolbars too", "Anche menu e barre"), ngText("Any empty area", "Ogni zona vuota")});
@@ -3434,6 +3464,9 @@ QStringList StyleConfig::extraShown() const
     values << ngFlag(m_outline->isChecked());
     values << ngFlag(m_roundedCorners->isChecked());
     values << ngFlag(m_borderMaximized->isChecked());
+    values << ngFlag(m_edgeLight->isChecked());
+    values << ngFlag(m_edgeLightAnimated->isChecked());
+    values << ngFlag(m_edgeLightPulse->isChecked());
     return values;
 }
 
@@ -3464,6 +3497,11 @@ void StyleConfig::showExtra(const QStringList &values)
     m_outline->setChecked(on(XOutline));
     m_roundedCorners->setChecked(on(XRounded));
     m_borderMaximized->setChecked(on(XBorderMaximized));
+    m_edgeLight->setChecked(on(XEdgeLight));
+    m_edgeLightAnimated->setChecked(on(XEdgeLightAnimated));
+    m_edgeLightAnimated->setEnabled(on(XEdgeLight));
+    m_edgeLightPulse->setChecked(on(XEdgeLightPulse));
+    m_edgeLightPulse->setEnabled(on(XEdgeLight));
 }
 
 int StyleConfig::animationIndex() const
@@ -3577,6 +3615,10 @@ void StyleConfig::save()
             }
             if (shown.at(XTitleTone) != saved.at(XTitleTone)) {
                 reconfigureEffect("ng_titletone");
+            }
+            if (shown.at(XEdgeLight) != saved.at(XEdgeLight) || shown.at(XEdgeLightAnimated) != saved.at(XEdgeLightAnimated)
+                || shown.at(XEdgeLightPulse) != saved.at(XEdgeLightPulse)) {
+                reconfigureEffect("ng_edgelight");
             }
             if (windowsChanged) {
                 decorationChanged = true;
