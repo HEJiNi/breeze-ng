@@ -1380,7 +1380,9 @@ QColor Decoration::ngShadowColor() const
         return chosen;
     }
     // (more of the accent, and lighter: at 0.16 it read as a black shadow with a hint of colour)
-    return QColor::fromHslF(highlight.hslHueF(), qMin(0.85, highlight.hslSaturationF() * 1.15), 0.32);
+    // (2026-12-18: deeper, 0.20 from 0.32: at 0.32, and lightened again below, it nearly vanished on glass over a
+    // coloured desktop, and the windows looked flat)
+    return QColor::fromHslF(highlight.hslHueF(), qMin(0.85, highlight.hslSaturationF() * 1.15), 0.20);
 }
 
 //________________________________________________________________
@@ -1408,9 +1410,15 @@ std::shared_ptr<KDecoration3::DecorationShadow> Decoration::createShadowObject(c
     const QColor shadowColor = ngShadowColor();
     // (the accent's shadow is a glow of colour more than a shade: lighter than the black one)
     const bool tinted = m_internalSettings->shadowColor() == QColor(Qt::black) && shadowColor != QColor(Qt::black);
-    const qreal strength = m_internalSettings->shadowStrength() / 255.0 * strengthScale * (tinted ? 0.70 : 1.0);
-    shadowRenderer.addShadow(params.shadow1.offset, params.shadow1.radius, withOpacity(shadowColor, params.shadow1.opacity * strength));
-    shadowRenderer.addShadow(params.shadow2.offset, params.shadow2.radius, withOpacity(shadowColor, params.shadow2.opacity * strength));
+    const qreal strength = m_internalSettings->shadowStrength() / 255.0 * strengthScale * (tinted ? 0.90 : 1.0);
+    // (over 100 %: the same shadow laid a second time, as much of it as is asked beyond; a colour's alpha stops at 1)
+    for (qreal left = strength; left > 0.001; left -= 1.0) {
+        const qreal pass = qMin(1.0, left);
+        shadowRenderer.addShadow(params.shadow1.offset, params.shadow1.radius, withOpacity(shadowColor, params.shadow1.opacity * pass));
+        shadowRenderer.addShadow(params.shadow2.offset, params.shadow2.radius, withOpacity(shadowColor, params.shadow2.opacity * pass));
+    }
+    // a short dark shade right under the edge: the window stands off the desktop instead of floating in a haze
+    shadowRenderer.addShadow(QPoint(0, 1), 4, withOpacity(QColor(0, 0, 0), qMin(0.45, 0.28 * strength)));
 
     QImage shadowTexture = shadowRenderer.render();
 

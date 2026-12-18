@@ -3105,7 +3105,7 @@ QWidget *StyleConfig::pageWindows()
                                         "Una sola ombra per finestre, menu e suggerimenti: la decorazione e lo stile leggono la stessa impostazione."));
         m_shadowSize = segment(s, ngText("Shadow of windows, menus and tooltips", "Ombra di finestre, menu e suggerimenti"), QString(),
                                {ngText("None", "Nessuna"), ngTextc("size of the shadow", "Small", "Piccola"), ngTextc("size of the shadow", "Medium", "Media"), ngTextc("size of the shadow", "Large", "Grande"), ngTextc("size of the shadow", "Very large", "Molto grande")});
-        m_shadowStrength = sliderIn(s, ngText("Shadow strength", "Intensità delle ombre"), QString(), 25, 255, &m_shadowStrengthValue);
+        m_shadowStrength = sliderIn(s, ngText("Shadow strength", "Intensità delle ombre"), QString(), 25, 510, &m_shadowStrengthValue);
         m_outline = toggle(s, ngText("Outline of the window", "Contorno della finestra"));
         m_roundedCorners = toggle(s, ngText("Round bottom corners on windows without borders", "Angoli bassi arrotondati nelle finestre senza bordi"));
         m_borderMaximized = toggle(s, ngText("Border on maximized and tiled windows", "Bordo sulle finestre massimizzate e affiancate"),

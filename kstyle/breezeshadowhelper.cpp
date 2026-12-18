@@ -226,8 +226,14 @@ TileSet ShadowHelper::shadowTiles(QWidget *widget)
     shadowRenderer.setBorderRadius(frameRadius);
     shadowRenderer.setBoxSize(boxSize);
 
-    shadowRenderer.addShadow(params.shadow1.offset, params.shadow1.radius, withOpacity(color, params.shadow1.opacity * strength));
-    shadowRenderer.addShadow(params.shadow2.offset, params.shadow2.radius, withOpacity(color, params.shadow2.opacity * strength));
+    // (over 100 %: the same shadow laid a second time, as much of it as is asked beyond; a colour's alpha stops at 1)
+    for (qreal left = strength; left > 0.001; left -= 1.0) {
+        const qreal pass = qMin(1.0, left);
+        shadowRenderer.addShadow(params.shadow1.offset, params.shadow1.radius, withOpacity(color, params.shadow1.opacity * pass));
+        shadowRenderer.addShadow(params.shadow2.offset, params.shadow2.radius, withOpacity(color, params.shadow2.opacity * pass));
+    }
+    // a short dark shade right under the edge, as the decoration's (Breeze NG)
+    shadowRenderer.addShadow(QPoint(0, qRound(dpr)), qRound(4 * dpr), withOpacity(QColor(0, 0, 0), qMin(0.45, 0.28 * strength)));
 
     QImage shadowTexture = shadowRenderer.render();
 
