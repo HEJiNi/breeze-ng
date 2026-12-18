@@ -2258,6 +2258,7 @@ enum Extra {
     XEdgeLight, // [Common] AuroraEdgeLight: NG Edge Light's glow round the window in front
     XEdgeLightAnimated, // [Common] AuroraEdgeLightAnimated: with its moving light (and the lap when a window opens)
     XEdgeLightPulse, // [Common] AuroraEdgeLightPulse: the glow breathes
+    XEdgeLightStrength, // [Common] AuroraEdgeLightStrength: how strong the glow and the moving light are, 25-200 %
     XCount
 };
 const char *const decorationBlurs[] = {"frame", "full", "off"};
@@ -2320,6 +2321,7 @@ QStringList extraSaved(bool defaults = false)
     values << flag(common, "AuroraEdgeLight", true);
     values << flag(common, "AuroraEdgeLightAnimated", true);
     values << flag(common, "AuroraEdgeLightPulse", true);
+    values << QString::number(defaults ? 100 : qBound(25, common.readEntry("AuroraEdgeLightStrength", 100), 200));
     return values;
 }
 
@@ -2335,6 +2337,7 @@ void extraSave(const QStringList &values)
     common.writeEntry("AuroraEdgeLight", on(XEdgeLight));
     common.writeEntry("AuroraEdgeLightAnimated", on(XEdgeLightAnimated));
     common.writeEntry("AuroraEdgeLightPulse", on(XEdgeLightPulse));
+    common.writeEntry("AuroraEdgeLightStrength", qBound(25, values.at(XEdgeLightStrength).toInt(), 200));
     launch.writeEntry("Feedback", launchFeedbacks[qBound(0, values.at(XFeedback).toInt(), 2)]);
     launch.writeEntry("Kind", launchKinds[qBound(0, values.at(XKind).toInt(), 5)]);
     launch.writeEntry("Style", launchStyles[qBound(0, values.at(XStyle).toInt(), 6)]);
@@ -3139,7 +3142,9 @@ QWidget *StyleConfig::pageWindows()
                                             "Una luce fa un giro della finestra quando si apre, poi scorre lentamente intorno a quella in primo piano. Tiene il compositore sempre un po' al lavoro."));
         m_edgeLightPulse = toggle(s, ngText("Pulse", "Pulsazione"),
                                   ngText("The glow breathes gently, a breath every few seconds.", "Il bagliore respira piano, un respiro ogni pochi secondi."));
+        m_edgeLightStrength = sliderIn(s, ngText("Strength of the glow", "Intensità del bagliore"), QString(), 25, 200, &m_edgeLightStrengthValue);
         connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightAnimated, &QWidget::setEnabled);
+        connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightStrength, &QWidget::setEnabled);
         connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightPulse, &QWidget::setEnabled);
     }
     {
@@ -3467,6 +3472,7 @@ QStringList StyleConfig::extraShown() const
     values << ngFlag(m_edgeLight->isChecked());
     values << ngFlag(m_edgeLightAnimated->isChecked());
     values << ngFlag(m_edgeLightPulse->isChecked());
+    values << QString::number(m_edgeLightStrength->value());
     return values;
 }
 
@@ -3502,6 +3508,8 @@ void StyleConfig::showExtra(const QStringList &values)
     m_edgeLightAnimated->setEnabled(on(XEdgeLight));
     m_edgeLightPulse->setChecked(on(XEdgeLightPulse));
     m_edgeLightPulse->setEnabled(on(XEdgeLight));
+    m_edgeLightStrength->setValue(values.at(XEdgeLightStrength).toInt());
+    m_edgeLightStrength->setEnabled(on(XEdgeLight));
 }
 
 int StyleConfig::animationIndex() const
@@ -3617,7 +3625,7 @@ void StyleConfig::save()
                 reconfigureEffect("ng_titletone");
             }
             if (shown.at(XEdgeLight) != saved.at(XEdgeLight) || shown.at(XEdgeLightAnimated) != saved.at(XEdgeLightAnimated)
-                || shown.at(XEdgeLightPulse) != saved.at(XEdgeLightPulse)) {
+                || shown.at(XEdgeLightPulse) != saved.at(XEdgeLightPulse) || shown.at(XEdgeLightStrength) != saved.at(XEdgeLightStrength)) {
                 reconfigureEffect("ng_edgelight");
             }
             if (windowsChanged) {
@@ -3849,6 +3857,7 @@ void StyleConfig::updateChanged()
     m_auroraBodyValue->setText(QStringLiteral("%1 %").arg(m_auroraBody->value()));
     m_auroraSidebarValue->setText(QStringLiteral("%1 %").arg(m_auroraSidebar->value()));
     m_auroraPanelValue->setText(QStringLiteral("%1 %").arg(m_auroraPanel->value()));
+    m_edgeLightStrengthValue->setText(QStringLiteral("%1 %").arg(m_edgeLightStrength->value()));
     m_auroraButtonValue->setText(QStringLiteral("%1 %").arg(m_auroraButton->value()));
     m_auroraLightsValue->setText(QStringLiteral("%1 %").arg(m_auroraLights->value()));
     m_auroraAccentStrengthValue->setText(QStringLiteral("%1 %").arg(m_auroraAccentStrength->value()));

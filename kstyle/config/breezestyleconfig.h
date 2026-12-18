@@ -229,6 +229,8 @@ private:
     QCheckBox *m_edgeLight = nullptr; // NG Edge Light (KWin's effect)
     QCheckBox *m_edgeLightAnimated = nullptr;
     QCheckBox *m_edgeLightPulse = nullptr;
+    QSlider *m_edgeLightStrength = nullptr;
+    QLabel *m_edgeLightStrengthValue = nullptr;
     NgChoice *m_drag = nullptr;
 
     // program start (NG Launch)
