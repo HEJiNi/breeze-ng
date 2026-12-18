@@ -5945,7 +5945,10 @@ bool Style::drawFramePrimitive(const QStyleOption *option, QPainter *painter, co
                 painter->drawRoundedRect(QRectF(rect).adjusted(inset.x() + half, half, -inset.y() - half, -half), 8, 8);
                 return true;
             }
-            painter->drawRoundedRect(QRectF(rect).adjusted(5, 5, -5, -5), 12, 12);
+            // (as every other sidebar's card: with "sidebar without borders" (SidebarFlush) it runs past the window's
+            // side and foot where the list lies on them; it kept its 5 px of air, the only sidebar that did, his
+            // screenshot of Konsole's settings, 2026-12-18)
+            _helper->renderAuroraSideCard(painter, QRectF(rect), palette, _helper->sideCardEdges(widget, QRectF(rect)), 5);
             return true;
         }
         const auto background(palette.base().color());
