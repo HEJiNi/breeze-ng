@@ -156,6 +156,7 @@ private:
     QSlider *m_auroraAccentStrength = nullptr; // the accent's lights and the second light, each on its own
     QSlider *m_auroraSecondStrength = nullptr;
     QSlider *m_auroraGrain = nullptr;
+    QSlider *m_auroraThickness = nullptr;
     QCheckBox *m_auroraDim = nullptr;
     QCheckBox *m_accentTint = nullptr; // text and light surfaces tinged by the accent (every look)
     QCheckBox *m_auroraFull = nullptr;
@@ -166,8 +167,10 @@ private:
     QLabel *m_auroraAccentStrengthValue = nullptr;
     QLabel *m_auroraSecondStrengthValue = nullptr;
     QLabel *m_auroraGrainValue = nullptr;
+    QLabel *m_auroraThicknessValue = nullptr;
     QLabel *m_auroraMenuAccentValue = nullptr;
     int m_savedAuroraGrain = 30;
+    int m_savedAuroraThickness = 0;
     int m_savedAuroraBody = 52;
     int m_savedAuroraLights = 100;
     int m_savedAccentStrength = 100, m_savedSecondStrength = 100;

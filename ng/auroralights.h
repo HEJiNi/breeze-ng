@@ -17,6 +17,8 @@
 #include <QCache>
 #include <QColor>
 #include <QImage>
+#include <QLinearGradient>
+#include <QPen>
 #include <QList>
 #include <QMutex>
 #include <QMutexLocker>
@@ -131,6 +133,60 @@ inline QImage auroraGrainImage(int grain)
         }
     }
     return tile;
+}
+
+// Breeze NG Aurora, the thickness of the glass (AuroraThickness, 0-100; 0: none): the sheet a little lighter where
+// the light falls on it at the top and a little darker towards the bottom, with a soft glow inside its edges, so that
+// a window reads as a slab of glass with a body more than as a film (the mock-up "D, vetro con spessore",
+// 2026-12-18). Laid over what is painted there, inside the painter's clip.
+//   frame: the window's outline in the painter's coordinates; edges: which of its sides are an edge of the window in
+//   the part painted (the body of a window under the decoration's title bar has no top edge of its own: the title
+//   bar has it, and the light of the top with it); light: how far down the light of the top reaches (the title bar's
+//   height, so that it ends where the title bar does and leaves no seam over the body); dark: a dark scheme.
+inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edges edges, qreal light, int strength, bool dark)
+{
+    if (strength <= 0 || frame.width() < 2 || frame.height() < 2) {
+        return;
+    }
+    const qreal k = std::clamp(strength, 0, 100) / 100.0;
+    painter->save();
+    painter->setPen(Qt::NoPen);
+    painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    // the light from above
+    if ((edges & Qt::TopEdge) && light > 0) {
+        const qreal reach = std::min(light, frame.height());
+        QLinearGradient top(frame.topLeft(), frame.topLeft() + QPointF(0, reach));
+        top.setColorAt(0, QColor(255, 255, 255, int(255 * (dark ? 0.11 : 0.28) * k)));
+        top.setColorAt(1, QColor(255, 255, 255, 0));
+        painter->fillRect(QRectF(frame.left(), frame.top(), frame.width(), reach), top);
+    }
+    // the shade towards the bottom, from the middle of the window down
+    if (edges & Qt::BottomEdge) {
+        const qreal from = frame.top() + frame.height() * 0.45;
+        QLinearGradient bottom(QPointF(0, from), QPointF(0, frame.bottom()));
+        bottom.setColorAt(0, QColor(0, 0, 0, 0));
+        bottom.setColorAt(1, QColor(0, 0, 0, int(255 * (dark ? 0.16 : 0.07) * k)));
+        painter->fillRect(QRectF(frame.left(), from, frame.width(), frame.bottom() - from), bottom);
+    }
+    // the glow inside the edges: rings one pixel apart, fading inwards, round as the window's corners. A side that is
+    // no edge here is pushed out of the way, past the part painted.
+    const qreal glow = 22;
+    QRectF ring = frame.adjusted(edges & Qt::LeftEdge ? 0.5 : -2 * glow, edges & Qt::TopEdge ? 0.5 : -2 * glow,
+                                 edges & Qt::RightEdge ? -0.5 : 2 * glow, edges & Qt::BottomEdge ? -0.5 : 2 * glow);
+    painter->setBrush(Qt::NoBrush);
+    for (int i = 0; i < int(glow); ++i) {
+        const qreal t = 1.0 - i / glow;
+        const int alpha = int(255 * (dark ? 0.06 : 0.12) * k * t * t + 0.5);
+        if (alpha <= 0) {
+            break;
+        }
+        painter->setPen(QPen(QColor(255, 255, 255, alpha), 1));
+        const qreal radius = std::max(0.0, 14.0 - i);
+        painter->drawRoundedRect(ring, radius, radius);
+        ring.adjust(1, 1, -1, -1);
+    }
+    painter->restore();
 }
 
 // Over rect, in the painter's coordinates: the washes (flat colours with their alpha, the first at the bottom), the

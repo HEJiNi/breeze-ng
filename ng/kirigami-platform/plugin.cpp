@@ -87,6 +87,7 @@ struct Look {
     qreal lights = 1.0; // strength of the lights behind the window
     qreal accentStrength = 1.0, secondStrength = 1.0; // each colour's own (AuroraAccentStrength, AuroraSecondStrength)
     int grain = 30; // the grain over them
+    int thickness = 0; // the thickness of the glass (AuroraThickness, see ng/auroralights.h)
     bool dim = true; // windows in the background dim their lights
     QColor second; // the second light, if the user chose its colour
     bool accentRight = false; // the accent's light from the top right, the second light from the top left
@@ -410,6 +411,7 @@ Look readLook()
     look.accentStrength = qBound(0, common.readEntry("AuroraAccentStrength", 100), 200) / 100.0;
     look.secondStrength = qBound(0, common.readEntry("AuroraSecondStrength", 100), 200) / 100.0;
     look.grain = qBound(0, common.readEntry("AuroraGrain", 30), 100);
+    look.thickness = qBound(0, common.readEntry("AuroraThickness", 0), 100);
     look.dim = common.readEntry("AuroraDimInactive", true);
     look.fullSelection = common.readEntry("AuroraFullSelection", false);
     look.accentTint = common.readEntry("AccentTint", true);
@@ -679,6 +681,7 @@ public:
         }
         if (m_quick) {
             paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, true);
+            paintThickness(painter);
             return;
         }
         // The fine picture is kept, one for the window in front and one for the window in the background. It was
@@ -689,6 +692,7 @@ public:
         const QSize pixels = (QSizeF(width(), height()) * dpr).toSize();
         if (pixels.isEmpty() || qint64(pixels.width()) * pixels.height() > 40 * 1000 * 1000) {
             paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, false);
+            paintThickness(painter);
             return;
         }
         const qint64 made = (qint64(m_look->stamp) << 40) ^ QGuiApplication::palette().cacheKey();
@@ -697,6 +701,7 @@ public:
             kept.picture = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
             if (kept.picture.isNull()) {
                 paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, false);
+                paintThickness(painter);
                 return;
             }
             kept.picture.setDevicePixelRatio(dpr);
@@ -707,9 +712,22 @@ public:
             paintAuroraLights(&own, QRectF(0, 0, width(), height()), *m_look, active, true, false);
         }
         painter->drawImage(QPointF(0, 0), kept.picture);
+        paintThickness(painter);
     }
 
 private:
+    // the thickness of the glass over the lights (Breeze NG's AuroraThickness): under the decoration's title bar the
+    // window has no top edge of its own, the title bar draws that one
+    void paintThickness(QPainter *painter) const
+    {
+        if (m_look->thickness <= 0) {
+            return;
+        }
+        const bool frameless = m_window->flags() & Qt::FramelessWindowHint;
+        BreezeNg::paintAuroraThickness(painter, QRectF(0, 0, width(), height()), Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge | (frameless ? Qt::TopEdge : Qt::Edges()),
+                                       frameless ? 40 : 0, m_look->thickness, m_look->dark);
+    }
+
     QQuickWindow *m_window;
     Look *m_look; // (the plugin's own: a change of the settings reaches what is already shown)
     QTimer m_settle;

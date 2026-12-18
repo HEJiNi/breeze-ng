@@ -753,6 +753,7 @@ void Decoration::reconfigure()
         m_ngAccentStrength = qBound(0, common.readEntry("AuroraAccentStrength", 100), 200) / 100.0;
         m_ngSecondStrength = qBound(0, common.readEntry("AuroraSecondStrength", 100), 200) / 100.0;
         m_ngAuroraGrain = qBound(0, common.readEntry("AuroraGrain", 30), 100);
+        m_ngAuroraThickness = qBound(0, common.readEntry("AuroraThickness", 0), 100);
         m_ngAuroraDim = common.readEntry("AuroraDimInactive", true);
         const QString secondAccent = common.readEntry("AuroraSecondAccent", QString());
         m_ngAuroraSecond = secondAccent.isEmpty() ? QColor() : QColor(secondAccent);
@@ -1087,6 +1088,15 @@ void Decoration::ngPaintAuroraLights(QPainter *painter, const QRectF &rect, cons
         }
     }
     BreezeNg::paintAuroraLights(painter, rect, under, washes, lights, m_ngAuroraGrain);
+    // the thickness of the glass (Breeze NG's settings): over the title bar and the borders, the whole window's frame;
+    // the light of the top ends where the title bar does (the body goes on below it without)
+    if (m_ngAuroraThickness > 0) {
+        painter->save();
+        painter->setClipRect(rect, Qt::IntersectClip);
+        BreezeNg::paintAuroraThickness(painter, QRectF(QPointF(0, 0), QSizeF(size())), Qt::TopEdge | Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge, body.top(),
+                                       m_ngAuroraThickness, titleBarColor().lightnessF() < 0.5);
+        painter->restore();
+    }
 }
 
 //________________________________________________________________

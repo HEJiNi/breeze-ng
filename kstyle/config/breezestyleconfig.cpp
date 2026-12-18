@@ -2907,6 +2907,10 @@ QWidget *StyleConfig::pageLights()
                                  ngText("A fine texture over the lights: it hides the bands that faint gradients show on some screens.",
                                         "Una trama fine sopra le luci: nasconde le bande che le sfumature tenui mostrano su certi schermi."),
                                  0, 100, &m_auroraGrainValue);
+        m_auroraThickness = sliderIn(s, ngText("Thickness of the glass", "Spessore del vetro"),
+                                     ngText("Lighter at the top and darker towards the bottom, with a glow inside the edges: windows look like a slab of glass more than a sheet. 0: off.",
+                                            "Più chiaro in alto e più scuro verso il basso, con un alone dentro i bordi: le finestre sembrano una lastra di vetro più che un foglio. 0: spento."),
+                                     0, 100, &m_auroraThicknessValue);
         m_auroraDim = toggle(s, ngText("Windows in the background dim their lights and title bar", "Le finestre in secondo piano abbassano luci e barra del titolo"));
         auto *defaults = new QPushButton(ngText("Aurora's defaults", "Valori predefiniti di Aurora"), sw);
         row(s, QString(),
@@ -2931,6 +2935,7 @@ QWidget *StyleConfig::pageLights()
             m_auroraSecondStrength->setValue(preset("AuroraSecondStrength"));
             m_auroraMenuAccent->setValue(preset("AuroraMenuAccent"));
             m_auroraGrain->setValue(preset("AuroraGrain"));
+            m_auroraThickness->setValue(preset("AuroraThickness"));
             m_auroraPlasmaPanel->setValue(preset("AuroraPlasmaPanel"));
             m_auroraFloatingPanel->setChecked(true);
             m_auroraRing->setCurrentIndex(preset("AuroraRing"));
@@ -3501,6 +3506,7 @@ void StyleConfig::save()
     StyleConfigData::setAuroraSecondStrength(m_auroraSecondStrength->value());
     StyleConfigData::setAuroraMenuAccent(m_auroraMenuAccent->value());
     StyleConfigData::setAuroraGrain(m_auroraGrain->value());
+    StyleConfigData::setAuroraThickness(m_auroraThickness->value());
     StyleConfigData::setAuroraPlasmaPanel(m_auroraPlasmaPanel->value());
     StyleConfigData::setAuroraFloatingPanel(m_auroraFloatingPanel->isChecked());
     StyleConfigData::setAuroraRing(m_auroraRing->currentIndex());
@@ -3522,8 +3528,10 @@ void StyleConfig::save()
     }
     // the window decoration draws the title bar with the same glass and lights
     bool decorationChanged = blurChanged || secondChanged || m_auroraBody->value() != m_savedAuroraBody || m_auroraLights->value() != m_savedAuroraLights || m_auroraAccentStrength->value() != m_savedAccentStrength
-        || m_auroraSecondStrength->value() != m_savedSecondStrength || m_auroraGrain->value() != m_savedAuroraGrain;
+        || m_auroraSecondStrength->value() != m_savedSecondStrength || m_auroraGrain->value() != m_savedAuroraGrain
+        || m_auroraThickness->value() != m_savedAuroraThickness;
     m_savedAuroraGrain = m_auroraGrain->value();
+    m_savedAuroraThickness = m_auroraThickness->value();
     m_savedAuroraBody = m_auroraBody->value();
     m_savedAuroraLights = m_auroraLights->value();
     m_savedAccentStrength = m_auroraAccentStrength->value();
@@ -3805,6 +3813,7 @@ void StyleConfig::updateChanged()
     m_auroraSecondStrengthValue->setText(QStringLiteral("%1 %").arg(m_auroraSecondStrength->value()));
     m_auroraMenuAccentValue->setText(QStringLiteral("%1 %").arg(m_auroraMenuAccent->value()));
     m_auroraGrainValue->setText(QStringLiteral("%1 %").arg(m_auroraGrain->value()));
+    m_auroraThicknessValue->setText(QStringLiteral("%1 %").arg(m_auroraThickness->value()));
     m_auroraPlasmaPanelValue->setText(QStringLiteral("%1 %").arg(m_auroraPlasmaPanel->value()));
     m_plasmaPanelDesktopValue->setText(QStringLiteral("%1 %").arg(m_plasmaPanelDesktop->value()));
     m_blurStrengthValue->setText(QString::number(m_blurStrength->value()));
@@ -3853,6 +3862,7 @@ void StyleConfig::updateChanged()
         || m_auroraButton->value() != StyleConfigData::auroraButtonVeil() || m_auroraLights->value() != StyleConfigData::auroraLights()
         || m_auroraAccentStrength->value() != StyleConfigData::auroraAccentStrength() || m_auroraSecondStrength->value() != StyleConfigData::auroraSecondStrength()
         || m_auroraMenuAccent->value() != StyleConfigData::auroraMenuAccent() || m_auroraGrain->value() != StyleConfigData::auroraGrain()
+        || m_auroraThickness->value() != StyleConfigData::auroraThickness()
         || m_auroraPlasmaPanel->value() != StyleConfigData::auroraPlasmaPanel() || m_auroraFloatingPanel->isChecked() != StyleConfigData::auroraFloatingPanel()
         || m_auroraRing->currentIndex() != StyleConfigData::auroraRing() || m_auroraSecond != StyleConfigData::auroraSecondAccent()
         || m_auroraDim->isChecked() != StyleConfigData::auroraDimInactive() || (m_auroraAccentRight->currentIndex() == 1) != StyleConfigData::auroraAccentRight()
@@ -3899,6 +3909,7 @@ void StyleConfig::load()
     m_auroraSecondStrength->setValue(StyleConfigData::auroraSecondStrength());
     m_auroraMenuAccent->setValue(StyleConfigData::auroraMenuAccent());
     m_auroraGrain->setValue(StyleConfigData::auroraGrain());
+    m_auroraThickness->setValue(StyleConfigData::auroraThickness());
     m_auroraPlasmaPanel->setValue(StyleConfigData::auroraPlasmaPanel());
     m_auroraFloatingPanel->setChecked(StyleConfigData::auroraFloatingPanel());
     m_auroraRing->setCurrentIndex(qBound(0, StyleConfigData::auroraRing(), 3));
@@ -3928,6 +3939,7 @@ void StyleConfig::load()
         b->setChecked(b->property("colour").toString() == m_auroraSecond);
     }
     m_savedAuroraGrain = m_auroraGrain->value();
+    m_savedAuroraThickness = m_auroraThickness->value();
     m_blurStrength->setValue(blurStrength());
     m_savedAuroraBody = m_auroraBody->value();
     m_savedAuroraLights = m_auroraLights->value();

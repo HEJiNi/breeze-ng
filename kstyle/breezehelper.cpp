@@ -6,6 +6,7 @@
 
 #include "breezehelper.h"
 #include "../ng/auroralights.h"
+#include <QScopeGuard>
 #include <QDateTime>
 #include <QHash>
 #include <QElapsedTimer>
@@ -696,6 +697,17 @@ static QString ngLightsKey(const QSize &pixels, qreal dpr, const QPalette &palet
 
 void Helper::renderAuroraLights(QPainter *painter, const QRectF &windowRect, const QPalette &palette, bool active, const QColor &under) const
 {
+    // the thickness of the glass over the lights, whichever way they were drawn (not kept in their picture: it is a
+    // few gradients). Under the decoration's title bar the body has no top edge: the title bar draws that one
+    const auto thickness = qScopeGuard([&] {
+        if (StyleConfigData::auroraThickness() <= 0) {
+            return;
+        }
+        const QWidget *shown = painter->device() && painter->device()->devType() == QInternal::Widget ? static_cast<const QWidget *>(painter->device())->window() : nullptr;
+        const bool frameless = shown && (shown->windowFlags() & Qt::FramelessWindowHint);
+        BreezeNg::paintAuroraThickness(painter, windowRect, Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge | (frameless ? Qt::TopEdge : Qt::Edges()), frameless ? 40 : 0,
+                                       StyleConfigData::auroraThickness(), isDark(palette));
+    });
     // The lights are three radial gradients, a wash and a grain over the whole window: computed pixel by pixel, the
     // slowest thing the raster engine does, and asked for at every repaint of anything that lets the window show
     // through (a scrolling glass view repaints its whole viewport: two processor cores went into this alone). They
