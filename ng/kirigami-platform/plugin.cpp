@@ -725,7 +725,8 @@ private:
         }
         const bool frameless = m_window->flags() & Qt::FramelessWindowHint;
         BreezeNg::paintAuroraThickness(painter, QRectF(0, 0, width(), height()), Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge | (frameless ? Qt::TopEdge : Qt::Edges()),
-                                       frameless ? 40 : 0, m_look->thickness, m_look->dark);
+                                       frameless ? 40 : 0, m_look->thickness, m_look->dark, 1.0,
+                                       QGuiApplication::palette().color(QPalette::Active, QPalette::Highlight), m_look->second);
     }
 
     QQuickWindow *m_window;

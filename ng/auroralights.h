@@ -137,61 +137,115 @@ inline QImage auroraGrainImage(int grain)
 
 // Breeze NG Aurora, the thickness of the glass (AuroraThickness, 0-100; 0: none): the edge of the glass catches the
 // light. Mock-up "E, bordo di luce sfumato" (2026-12-18, chosen after the glow inside the edges read as a cushion,
-// "bombato", beside the glossy Plasma panel): the outline itself is light, bright along the top, nearly gone down the
-// sides and a little brighter again at the foot; over the top edge, a line of light in its middle with a small bloom.
-// No sheen and no glow inside: the slab is told by its edge alone. Laid over what is painted there, inside the
-// painter's clip.
+// "bombato", beside the glossy Plasma panel): the outline itself is a line of light all round the window ("un
+// cordone sempre presente lungo tutto il perimetro"), brighter along the top and a little at the foot, in the
+// accent's gradient ("dei colori accent come gradiente"): from the accent on the left to the second colour on the
+// right, across, so that the parts painted apart (the title bar by the decoration, the sides and the foot by the
+// program) meet without a seam. Over the top edge, a line of light in its middle with a small bloom. No sheen and
+// no glow inside. Laid over what is painted there, inside the painter's clip.
 //   frame: the window's outline in the painter's coordinates; edges: which of its sides are an edge of the window in
 //   the part painted (the body of a window under the decoration's title bar has no top edge of its own: the title
 //   bar has it); light: unused since the sheen went (kept for the callers); dark: a dark scheme; line: how far the
-//   line of light has come (0: none, 1: the whole of it, more: brighter, as it flares when the window takes the focus)
-inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edges edges, qreal light, int strength, bool dark, qreal line = 1.0)
+//   line of light has come (0: none, 1: the whole of it, more: brighter, as it flares when the window takes the
+//   focus); highlight: the palette's accent (invalid: white light); second: the second colour chosen in the settings
+//   (invalid: the hue next to the accent's)
+inline void auroraEdgeColours(const QColor &highlight, const QColor &second, bool dark, QColor *left, QColor *right)
+{
+    if (!highlight.isValid()) {
+        *left = *right = QColor(255, 255, 255);
+        return;
+    }
+    // (as the sliders' gradient: Breeze NG's Kirigami plugin, SliderGradient)
+    const qreal hue = highlight.hslHueF() < 0 ? 0.58 : highlight.hslHueF();
+    const qreal saturation = highlight.hslSaturationF() < 0.15 ? highlight.hslSaturationF() : std::clamp(highlight.hslSaturationF() * 1.3, 0.55, 0.90);
+    const qreal lightness = dark ? 0.68 : 0.52;
+    qreal other = std::fmod(hue + 0.17, 1.0);
+    if (second.isValid() && second.hslHueF() >= 0) {
+        const qreal apart = std::abs(second.hslHueF() - hue);
+        if (std::min(apart, 1.0 - apart) > 0.05) {
+            other = second.hslHueF();
+        }
+    }
+    *left = QColor::fromHslF(hue, saturation, lightness);
+    *right = QColor::fromHslF(other, saturation, lightness);
+}
+
+inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edges edges, qreal light, int strength, bool dark, qreal line = 1.0,
+                                 const QColor &highlight = QColor(), const QColor &second = QColor())
 {
     Q_UNUSED(light)
     if (strength <= 0 || frame.width() < 2 || frame.height() < 2) {
         return;
     }
-    const qreal k = std::clamp(strength, 0, 100) / 100.0;
+    const qreal k = 0.5 + 0.5 * std::clamp(strength, 0, 100) / 100.0; // (always there: the setting makes it stronger)
+    QColor left;
+    QColor right;
+    auroraEdgeColours(highlight, second, dark, &left, &right);
+    const auto lighter = [](const QColor &c, qreal t) {
+        return QColor::fromRgbF(c.redF() + (1.0 - c.redF()) * t, c.greenF() + (1.0 - c.greenF()) * t, c.blueF() + (1.0 - c.blueF()) * t);
+    };
     painter->save();
     painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
     painter->setRenderHint(QPainter::Antialiasing, true);
-    // the outline: a side that is no edge here is pushed out of the way, past the part painted. Its light by the
-    // distance from the window's top (only where the top is in the part painted: the body under a title bar starts
-    // below the bright band, and its sides go on at the sides' strength without a seam)
-    const qreal top = (dark ? 0.38 : 0.80) * k, side = (dark ? 0.07 : 0.16) * k, foot = (dark ? 0.11 : 0.22) * k;
+    // the outline: a side that is no edge here is pushed out of the way, past the part painted
     const qreal far = 200;
     const QRectF outline = frame.adjusted(edges & Qt::LeftEdge ? 0.5 : -far, edges & Qt::TopEdge ? 0.5 : -far,
                                           edges & Qt::RightEdge ? -0.5 : far, edges & Qt::BottomEdge ? -0.5 : far);
-    const qreal h = outline.height();
-    QLinearGradient down(outline.topLeft(), outline.bottomLeft());
-    const auto white = [](qreal a) {
-        return QColor(255, 255, 255, int(std::clamp(a, 0.0, 1.0) * 255 + 0.5));
+    const auto across = [&](qreal towardsWhite) {
+        QLinearGradient gradient(QPointF(frame.left(), 0), QPointF(frame.right(), 0));
+        gradient.setColorAt(0, lighter(left, towardsWhite));
+        gradient.setColorAt(1, lighter(right, towardsWhite));
+        return QBrush(gradient);
+    };
+    const qreal base = painter->opacity();
+    painter->setBrush(Qt::NoBrush);
+    // all round, at the sides' strength
+    painter->setOpacity(base * (dark ? 0.50 : 0.60) * k);
+    painter->setPen(QPen(across(0.0), 1.0));
+    painter->drawRoundedRect(outline, 14, 14);
+    // brighter along the top, fading down over the first 36 px, and a little at the foot (in bands: the line is a
+    // pixel wide, a step every 6 px does not show)
+    const auto band = [&](qreal from, qreal to, qreal alpha, qreal white) {
+        painter->save();
+        painter->setClipRect(QRectF(frame.left() - 1, from, frame.width() + 2, to - from), Qt::IntersectClip);
+        painter->setOpacity(base * alpha * k);
+        painter->setPen(QPen(across(white), 1.0));
+        painter->drawRoundedRect(outline, 14, 14);
+        painter->restore();
     };
     if (edges & Qt::TopEdge) {
-        down.setColorAt(0, white(top));
-        down.setColorAt(std::min(0.45, 36.0 / h), white(side));
-    } else {
-        down.setColorAt(0, white(side));
+        for (int i = 0; i < 6; ++i) {
+            band(frame.top() + i * 6, frame.top() + (i + 1) * 6, (dark ? 0.50 : 0.40) * (1.0 - i / 6.0), 0.35);
+        }
     }
-    down.setColorAt(std::max(0.5, 1.0 - 40.0 / h), white(side));
-    down.setColorAt(1, white(edges & Qt::BottomEdge ? foot : side));
-    painter->setBrush(Qt::NoBrush);
-    painter->setPen(QPen(QBrush(down), 1.0));
-    painter->drawRoundedRect(outline, 14, 14);
-    // the line of light in the middle of the top edge, a pixel in, and its bloom
+    if (edges & Qt::BottomEdge) {
+        for (int i = 0; i < 3; ++i) {
+            band(frame.bottom() - (i + 1) * 6, frame.bottom() - i * 6, (dark ? 0.25 : 0.20) * (1.0 - i / 3.0), 0.0);
+        }
+    }
+    painter->setOpacity(base);
+    // the line of light in the middle of the top edge, a pixel in, and its bloom: the gradient's colours, near white
     if ((edges & Qt::TopEdge) && line > 0.0) {
         const qreal reach = 0.20 * std::min(line, 1.0) * frame.width(); // (half its length)
-        const qreal glow = (dark ? 0.90 : 1.0) * k * std::max(line, 0.35);
+        const qreal glow = (dark ? 0.95 : 1.0) * k * std::max(line, 0.35);
         const qreal centre = frame.center().x();
-        QLinearGradient across(QPointF(centre - reach, 0), QPointF(centre + reach, 0));
-        across.setColorAt(0.0, white(0));
-        across.setColorAt(0.5, white(glow));
-        across.setColorAt(1.0, white(0));
+        const qreal at = (centre - frame.left()) / std::max(1.0, frame.width());
+        const QColor middle = lighter(QColor::fromRgbF(left.redF() + (right.redF() - left.redF()) * at, left.greenF() + (right.greenF() - left.greenF()) * at,
+                                                       left.blueF() + (right.blueF() - left.blueF()) * at), 0.55);
+        const auto tone = [&](qreal a) {
+            QColor c = middle;
+            c.setAlphaF(std::clamp(a, 0.0, 1.0));
+            return c;
+        };
+        QLinearGradient along(QPointF(centre - reach, 0), QPointF(centre + reach, 0));
+        along.setColorAt(0.0, tone(0));
+        along.setColorAt(0.5, tone(glow));
+        along.setColorAt(1.0, tone(0));
         painter->setPen(Qt::NoPen);
-        painter->fillRect(QRectF(centre - reach, frame.top() + 1, 2 * reach, 1), across);
+        painter->fillRect(QRectF(centre - reach, frame.top() + 1, 2 * reach, 1), along);
         QRadialGradient bloom(QPointF(0, 0), 1.0);
-        bloom.setColorAt(0, white(0.28 * glow));
-        bloom.setColorAt(1, white(0));
+        bloom.setColorAt(0, tone(0.30 * glow));
+        bloom.setColorAt(1, tone(0));
         painter->save();
         painter->translate(centre, frame.top() + 1.5);
         painter->scale(std::max(1.0, reach * 0.8), 5.0);

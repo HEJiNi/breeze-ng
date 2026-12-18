@@ -750,7 +750,8 @@ void Helper::renderAuroraLights(QPainter *painter, const QRectF &windowRect, con
         const QWidget *shown = painter->device() && painter->device()->devType() == QInternal::Widget ? static_cast<const QWidget *>(painter->device())->window() : nullptr;
         const bool frameless = shown && (shown->windowFlags() & Qt::FramelessWindowHint);
         BreezeNg::paintAuroraThickness(painter, windowRect, Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge | (frameless ? Qt::TopEdge : Qt::Edges()), frameless ? 40 : 0,
-                                       StyleConfigData::auroraThickness(), isDark(palette));
+                                       StyleConfigData::auroraThickness(), isDark(palette), 1.0, palette.color(QPalette::Active, QPalette::Highlight),
+                                       QColor(StyleConfigData::auroraSecondAccent()));
     });
     // The lights are three radial gradients, a wash and a grain over the whole window: computed pixel by pixel, the
     // slowest thing the raster engine does, and asked for at every repaint of anything that lets the window show
