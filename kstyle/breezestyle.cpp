@@ -278,6 +278,24 @@ ToolButtonMenuArrowStyle toolButtonMenuArrowStyle(const QStyleOption *option)
 
 }
 
+// (setViewportMargins is protected in QAbstractScrollArea: reached through a class that makes it public, only for the
+// call; nothing of the area itself is changed by the cast)
+namespace
+{
+struct NgScrollAreaMargins : public QAbstractScrollArea {
+    using QAbstractScrollArea::setViewportMargins;
+    using QAbstractScrollArea::viewportMargins;
+};
+void ngSetViewportMargins(QAbstractScrollArea *area, const QMargins &margins)
+{
+    static_cast<NgScrollAreaMargins *>(area)->setViewportMargins(margins);
+}
+QMargins ngViewportMargins(QAbstractScrollArea *area)
+{
+    return static_cast<NgScrollAreaMargins *>(area)->viewportMargins();
+}
+}
+
 namespace Breeze
 {
 // A glass window that still tells the compositor it is opaque. The style has the window's native surface made again
@@ -1449,7 +1467,15 @@ void Style::polishScrollArea(QAbstractScrollArea *scrollArea)
             list->setProperty("_breeze_ng_rows_frame", int(list->frameShape()));
             list->setProperty("_breeze_ng_rows_icon", list->iconSize());
             list->setProperty("_breeze_ng_rows_palette", QVariant::fromValue(list->palette()));
+            list->setProperty("_breeze_ng_rows_margins", QVariant::fromValue(ngViewportMargins(list)));
             list->setItemDelegate(new NgSideRowDelegate(list));
+            // the rows start a little under the card's top (the card is 5 px in from the list's top: the first row's
+            // selection stood out above it, his screenshot of Konsole's settings, 2026-12-18). The viewport's margins
+            // place the rows (the widget's own contents margins did not move them)
+            {
+                const QMargins margins = ngViewportMargins(list);
+                ngSetViewportMargins(list, QMargins(margins.left(), margins.top() + 8, margins.right(), margins.bottom()));
+            }
             // a card on the glass under it, as the other side panels (see drawFramePrimitive)
             list->setFrameShape(QFrame::StyledPanel);
             list->viewport()->setAutoFillBackground(false);
@@ -1585,9 +1611,12 @@ void Style::unpolish(QWidget *widget)
         list->setWordWrap(list->property("_breeze_ng_rows_wrap").toBool());
         list->setFrameShape(QFrame::Shape(list->property("_breeze_ng_rows_frame").toInt()));
         list->setIconSize(list->property("_breeze_ng_rows_icon").toSize());
+        if (const QVariant margins = list->property("_breeze_ng_rows_margins"); margins.isValid()) {
+            ngSetViewportMargins(list, margins.value<QMargins>());
+        }
         list->setPalette(list->property("_breeze_ng_rows_palette").value<QPalette>());
         for (const char *name : {"_breeze_ng_rows", "_breeze_ng_rows_delegate", "_breeze_ng_rows_mode", "_breeze_ng_rows_wrap", "_breeze_ng_rows_frame",
-                                 "_breeze_ng_rows_icon", "_breeze_ng_rows_palette"}) {
+                                 "_breeze_ng_rows_icon", "_breeze_ng_rows_palette", "_breeze_ng_rows_margins"}) {
             list->setProperty(name, QVariant());
         }
     }
