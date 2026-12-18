@@ -386,6 +386,13 @@ bool Decoration::init()
     m_ngWasActive = m_ngWasActive || window()->isActive();
     m_ngActive = window()->isActive() || (!m_ngWasActive && m_ngBorn.elapsed() < 2450);
     m_ngLevel = m_ngActive ? 1.0 : 0.0;
+    m_ngLine = m_ngActive ? 1.0 : 0.35;
+    m_ngLineAnimation = new QVariantAnimation(this);
+    connect(m_ngLineAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        m_ngLine = value.toReal();
+        // (only the band of the line: the rest of the title bar is as it was)
+        update(QRectF(0, 0, size().width(), 12));
+    });
     connect(window(), &KDecoration3::DecoratedWindow::activeChanged, this, [this] {
         // (noted at once: a window that had the focus for less than the wait below was still taken for one that
         // never had it, and kept the active look for its first seconds; a review's finding)
@@ -430,6 +437,27 @@ void Decoration::ngFollowActive()
     if (m_ngActive != now) {
         m_ngActive = now;
         m_ngLevel = now ? 1.0 : 0.0;
+        // the line of light along the top (Aurora's thickness): taking the focus, it grows from the middle to its
+        // length and flares a moment; losing it, it draws back to a short faint line (2026-12-18, asked for: "possiamo
+        // anche animarlo il filo di luce?")
+        if (m_ngLineAnimation && m_ngAurora && m_ngAuroraThickness > 0) {
+            m_ngLineAnimation->stop();
+            m_ngLineAnimation->setKeyValues({});
+            m_ngLineAnimation->setStartValue(m_ngLine);
+            if (now) {
+                m_ngLineAnimation->setDuration(900);
+                m_ngLineAnimation->setEasingCurve(QEasingCurve::Linear);
+                m_ngLineAnimation->setKeyValueAt(0.55, 1.3);
+                m_ngLineAnimation->setEndValue(1.0);
+            } else {
+                m_ngLineAnimation->setDuration(450);
+                m_ngLineAnimation->setEasingCurve(QEasingCurve::OutCubic);
+                m_ngLineAnimation->setEndValue(0.35);
+            }
+            m_ngLineAnimation->start();
+        } else {
+            m_ngLine = now ? 1.0 : 0.35;
+        }
         if (m_shadowAnimation->state() != QAbstractAnimation::Running) {
             updateShadow();
         }
@@ -1096,7 +1124,7 @@ void Decoration::ngPaintAuroraLights(QPainter *painter, const QRectF &rect, cons
         painter->save();
         painter->setClipRect(rect, Qt::IntersectClip);
         BreezeNg::paintAuroraThickness(painter, QRectF(QPointF(0, 0), QSizeF(size())), Qt::TopEdge | Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge, body.top(),
-                                       m_ngAuroraThickness, titleBarColor().lightnessF() < 0.5);
+                                       m_ngAuroraThickness, titleBarColor().lightnessF() < 0.5, m_ngLine);
         painter->restore();
     }
 }

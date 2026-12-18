@@ -213,6 +213,10 @@ private:
     QElapsedTimer m_ngBorn; // since the decoration was made
     void ngFollowActive();
     qreal m_ngLevel = 1.0; // 1: the look of the active window, 0: of one in the background, between: on its way
+    // Aurora's thickness: how far the line of light along the top has come (1: whole; less: an inactive window's,
+    // shorter and fainter; past 1 as it flares when the window takes the focus), and its animation
+    qreal m_ngLine = 1.0;
+    QVariantAnimation *m_ngLineAnimation = nullptr;
 };
 
 bool Decoration::hasBorders() const

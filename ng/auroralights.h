@@ -135,71 +135,69 @@ inline QImage auroraGrainImage(int grain)
     return tile;
 }
 
-// Breeze NG Aurora, the thickness of the glass (AuroraThickness, 0-100; 0: none): the sheet a little lighter where
-// the light falls on it at the top and a little darker towards the bottom, with a soft glow inside its edges, so that
-// a window reads as a slab of glass with a body more than as a film (the mock-up "D, vetro con spessore",
-// 2026-12-18). Laid over what is painted there, inside the painter's clip.
+// Breeze NG Aurora, the thickness of the glass (AuroraThickness, 0-100; 0: none): the edge of the glass catches the
+// light. Mock-up "E, bordo di luce sfumato" (2026-12-18, chosen after the glow inside the edges read as a cushion,
+// "bombato", beside the glossy Plasma panel): the outline itself is light, bright along the top, nearly gone down the
+// sides and a little brighter again at the foot; over the top edge, a line of light in its middle with a small bloom.
+// No sheen and no glow inside: the slab is told by its edge alone. Laid over what is painted there, inside the
+// painter's clip.
 //   frame: the window's outline in the painter's coordinates; edges: which of its sides are an edge of the window in
 //   the part painted (the body of a window under the decoration's title bar has no top edge of its own: the title
-//   bar has it, and the light of the top with it); light: how far down the light of the top reaches (the title bar's
-//   height, so that it ends where the title bar does and leaves no seam over the body); dark: a dark scheme.
-inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edges edges, qreal light, int strength, bool dark)
+//   bar has it); light: unused since the sheen went (kept for the callers); dark: a dark scheme; line: how far the
+//   line of light has come (0: none, 1: the whole of it, more: brighter, as it flares when the window takes the focus)
+inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edges edges, qreal light, int strength, bool dark, qreal line = 1.0)
 {
+    Q_UNUSED(light)
     if (strength <= 0 || frame.width() < 2 || frame.height() < 2) {
         return;
     }
     const qreal k = std::clamp(strength, 0, 100) / 100.0;
     painter->save();
-    painter->setPen(Qt::NoPen);
     painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
     painter->setRenderHint(QPainter::Antialiasing, true);
-    // the light from above
-    // (2026-12-18, after the glossy Plasma panel: "il bordo di dolphin pare bombato, quello del pannello quasi incavato,
-    // ma sempre 3d". The edge is now as the panel's: a crisp line of light along the top that fades out towards the
-    // ends, a sheen that ends before the middle of the title bar, and only a breath of glow inside the edges. The glow
-    // was 22 rings fading inwards and the light reached down the whole title bar: a soft bright band, a cushion)
-    if ((edges & Qt::TopEdge) && light > 0) {
-        const qreal reach = std::min(light * 0.6, frame.height());
-        QLinearGradient top(frame.topLeft(), frame.topLeft() + QPointF(0, reach));
-        top.setColorAt(0, QColor(255, 255, 255, int(255 * (dark ? 0.11 : 0.28) * k)));
-        top.setColorAt(1, QColor(255, 255, 255, 0));
-        painter->fillRect(QRectF(frame.left(), frame.top(), frame.width(), reach), top);
-    }
-    // the shade towards the bottom, from the middle of the window down
-    if (edges & Qt::BottomEdge) {
-        const qreal from = frame.top() + frame.height() * 0.45;
-        QLinearGradient bottom(QPointF(0, from), QPointF(0, frame.bottom()));
-        bottom.setColorAt(0, QColor(0, 0, 0, 0));
-        bottom.setColorAt(1, QColor(0, 0, 0, int(255 * (dark ? 0.16 : 0.07) * k)));
-        painter->fillRect(QRectF(frame.left(), from, frame.width(), frame.bottom() - from), bottom);
-    }
-    // the glow inside the edges: rings one pixel apart, fading inwards, round as the window's corners. A side that is
-    // no edge here is pushed out of the way, past the part painted.
-    const qreal glow = 3;
-    QRectF ring = frame.adjusted(edges & Qt::LeftEdge ? 0.5 : -2 * glow, edges & Qt::TopEdge ? 0.5 : -2 * glow,
-                                 edges & Qt::RightEdge ? -0.5 : 2 * glow, edges & Qt::BottomEdge ? -0.5 : 2 * glow);
-    painter->setBrush(Qt::NoBrush);
-    for (int i = 0; i < int(glow); ++i) {
-        const qreal t = 1.0 - i / glow;
-        const int alpha = int(255 * (dark ? 0.05 : 0.10) * k * t + 0.5);
-        if (alpha <= 0) {
-            break;
-        }
-        painter->setPen(QPen(QColor(255, 255, 255, alpha), 1));
-        const qreal radius = std::max(0.0, 14.0 - i);
-        painter->drawRoundedRect(ring, radius, radius);
-        ring.adjust(1, 1, -1, -1);
-    }
-    // the line of light along the top, a pixel in, fading out before the round corners
+    // the outline: a side that is no edge here is pushed out of the way, past the part painted. Its light by the
+    // distance from the window's top (only where the top is in the part painted: the body under a title bar starts
+    // below the bright band, and its sides go on at the sides' strength without a seam)
+    const qreal top = (dark ? 0.38 : 0.80) * k, side = (dark ? 0.07 : 0.16) * k, foot = (dark ? 0.11 : 0.22) * k;
+    const qreal far = 200;
+    const QRectF outline = frame.adjusted(edges & Qt::LeftEdge ? 0.5 : -far, edges & Qt::TopEdge ? 0.5 : -far,
+                                          edges & Qt::RightEdge ? -0.5 : far, edges & Qt::BottomEdge ? -0.5 : far);
+    const qreal h = outline.height();
+    QLinearGradient down(outline.topLeft(), outline.bottomLeft());
+    const auto white = [](qreal a) {
+        return QColor(255, 255, 255, int(std::clamp(a, 0.0, 1.0) * 255 + 0.5));
+    };
     if (edges & Qt::TopEdge) {
-        const qreal line = (dark ? 0.30 : 0.70) * k;
-        QLinearGradient across(frame.topLeft(), frame.topRight());
-        across.setColorAt(0.0, QColor(255, 255, 255, 0));
-        across.setColorAt(0.18, QColor(255, 255, 255, int(255 * line)));
-        across.setColorAt(0.82, QColor(255, 255, 255, int(255 * line)));
-        across.setColorAt(1.0, QColor(255, 255, 255, 0));
+        down.setColorAt(0, white(top));
+        down.setColorAt(std::min(0.45, 36.0 / h), white(side));
+    } else {
+        down.setColorAt(0, white(side));
+    }
+    down.setColorAt(std::max(0.5, 1.0 - 40.0 / h), white(side));
+    down.setColorAt(1, white(edges & Qt::BottomEdge ? foot : side));
+    painter->setBrush(Qt::NoBrush);
+    painter->setPen(QPen(QBrush(down), 1.0));
+    painter->drawRoundedRect(outline, 14, 14);
+    // the line of light in the middle of the top edge, a pixel in, and its bloom
+    if ((edges & Qt::TopEdge) && line > 0.0) {
+        const qreal reach = 0.20 * std::min(line, 1.0) * frame.width(); // (half its length)
+        const qreal glow = (dark ? 0.90 : 1.0) * k * std::max(line, 0.35);
+        const qreal centre = frame.center().x();
+        QLinearGradient across(QPointF(centre - reach, 0), QPointF(centre + reach, 0));
+        across.setColorAt(0.0, white(0));
+        across.setColorAt(0.5, white(glow));
+        across.setColorAt(1.0, white(0));
         painter->setPen(Qt::NoPen);
-        painter->fillRect(QRectF(frame.left(), frame.top() + 1, frame.width(), 1), across);
+        painter->fillRect(QRectF(centre - reach, frame.top() + 1, 2 * reach, 1), across);
+        QRadialGradient bloom(QPointF(0, 0), 1.0);
+        bloom.setColorAt(0, white(0.28 * glow));
+        bloom.setColorAt(1, white(0));
+        painter->save();
+        painter->translate(centre, frame.top() + 1.5);
+        painter->scale(std::max(1.0, reach * 0.8), 5.0);
+        painter->setBrush(bloom);
+        painter->drawEllipse(QPointF(0, 0), 1.0, 1.0);
+        painter->restore();
     }
     painter->restore();
 }
