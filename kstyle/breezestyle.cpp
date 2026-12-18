@@ -871,6 +871,10 @@ void Style::polish(QWidget *widget)
         addEventFilter(widget);
     } else if (qobject_cast<QDialog *>(widget)) {
         widget->setAttribute(Qt::WA_StyledBackground);
+        if (widget->inherits("KPageDialog")) {
+            // (polished before it has its pages, when the kind of its page view is not known yet: done when shown)
+            addEventFilter(widget);
+        }
     } else if (auto pushButton = qobject_cast<QPushButton *>(widget)) {
         QDialog *dialog = nullptr;
         auto p = pushButton->parentWidget();
@@ -2858,6 +2862,10 @@ bool Style::event(QEvent *e)
 //_____________________________________________________________________
 bool Style::eventFilter(QObject *object, QEvent *event)
 {
+    // (a settings or properties dialog: its margins once it has its pages, see ngInsetPageDialog)
+    if (event->type() == QEvent::Show && object->inherits("KPageDialog")) {
+        ngInsetPageDialog(static_cast<QWidget *>(object));
+    }
     // Breeze NG Aurora: the light inside a button follows the pointer
     if (event->type() == QEvent::HoverMove && _helper->isAurora()) {
         if (auto button = qobject_cast<QAbstractButton *>(object)) {
@@ -3078,6 +3086,42 @@ bool Style::eventFilter(QObject *object, QEvent *event)
 
     // fallback
     return ParentStyleClass::eventFilter(object, event);
+}
+
+//____________________________________________________________________________
+// Breeze NG: a settings or properties dialog of KDE (KPageDialog) lays its content against the window's edges: no
+// margin of its own (to have a list of pages flush with the edge), its buttons 4 px from it. With round corners and
+// pill buttons the text and the buttons touched the edges, OK and Cancel the curve of the corner. With tabs, or one
+// page alone, the content comes in from the sides as in any dialog; the buttons too, with room under them.
+void Style::ngInsetPageDialog(QWidget *dialog)
+{
+    // (the kind of page view: tabs or one page alone are "flat"; the others have the list of pages at the side)
+    bool flat = false;
+    QDialogButtonBox *buttons = nullptr;
+    const auto children = dialog->findChildren<QWidget *>();
+    for (QWidget *child : children) {
+        if (child->inherits("KDEPrivate::KPageTabbedView") || child->inherits("KDEPrivate::KPagePlainView")) {
+            flat = true;
+        } else if (auto box = qobject_cast<QDialogButtonBox *>(child); box && box->parentWidget() && box->parentWidget()->inherits("KPageView")) {
+            buttons = box; // (the buttons, as the page view's footer)
+        }
+    }
+    const int side = Metrics::Layout_TopLevelMarginWidth;
+    if (flat && dialog->layout()) {
+        dialog->layout()->setContentsMargins(side, Metrics::Layout_ChildMarginWidth, side, 0);
+    }
+    if (buttons) {
+        buttons->setContentsMargins(flat ? 0 : side, 8, flat ? 0 : side, side);
+    }
+    // (the dialog comes back at the size it had, made for no margins: a long line was cut at the right. As large as
+    // its content needs now, larger if it was)
+    if (dialog->layout()) {
+        dialog->layout()->activate();
+        const QSize need = dialog->sizeHint();
+        if (dialog->width() < need.width() || dialog->height() < need.height()) {
+            dialog->resize(qMax(dialog->width(), need.width()), qMax(dialog->height(), need.height()));
+        }
+    }
 }
 
 //____________________________________________________________________________
