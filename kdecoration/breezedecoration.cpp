@@ -1382,9 +1382,10 @@ QColor Decoration::ngShadowColor() const
         return chosen;
     }
     // (more of the accent, and lighter: at 0.16 it read as a black shadow with a hint of colour)
-    // (2026-12-18: deeper, 0.20 from 0.32: at 0.32, and lightened again below, it nearly vanished on glass over a
-    // coloured desktop, and the windows looked flat)
-    return QColor::fromHslF(highlight.hslHueF(), qMin(0.85, highlight.hslSaturationF() * 1.15), 0.20);
+    // (2026-12-18: deep, 0.11 from 0.32: at 0.32, and lightened again below, it nearly vanished on glass over a
+    // coloured desktop and the windows looked flat. Nearly black, with the accent's hue: the same as the widget style
+    // gives a window that draws its own frame, ShadowHelper::ngShadowColor)
+    return QColor::fromHslF(highlight.hslHueF(), qMin(0.85, highlight.hslSaturationF() * 1.15), 0.11);
 }
 
 //________________________________________________________________
@@ -1412,7 +1413,8 @@ std::shared_ptr<KDecoration3::DecorationShadow> Decoration::createShadowObject(c
     const QColor shadowColor = ngShadowColor();
     // (the accent's shadow is a glow of colour more than a shade: lighter than the black one)
     const bool tinted = m_internalSettings->shadowColor() == QColor(Qt::black) && shadowColor != QColor(Qt::black);
-    const qreal strength = m_internalSettings->shadowStrength() / 255.0 * strengthScale * (tinted ? 0.90 : 1.0);
+    Q_UNUSED(tinted)
+    const qreal strength = m_internalSettings->shadowStrength() / 255.0 * strengthScale;
     // (over 100 %: denser, up to a full shade; laid twice it came out dark and hard at the foot)
     shadowRenderer.addShadow(params.shadow1.offset, params.shadow1.radius, withOpacity(shadowColor, qMin(1.0, params.shadow1.opacity * strength)));
     shadowRenderer.addShadow(params.shadow2.offset, params.shadow2.radius, withOpacity(shadowColor, qMin(1.0, params.shadow2.opacity * strength)));

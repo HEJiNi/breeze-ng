@@ -229,7 +229,15 @@ TileSet ShadowHelper::shadowTiles(QWidget *widget)
         return c;
     };
 
-    const QColor color = StyleConfigData::shadowColor();
+    // Breeze NG: a window's shadow (one that draws its own frame) in the accent's deep tone, as the decoration gives the
+    // others (Decoration::ngShadowColor); menus and tooltips keep the chosen colour
+    QColor color = StyleConfigData::shadowColor();
+    if (ownRadius > 0 && color == QColor(Qt::black)) {
+        const QColor highlight = QApplication::palette().color(QPalette::Active, QPalette::Highlight);
+        if (highlight.hslSaturationF() >= 0.15) {
+            color = QColor::fromHslF(highlight.hslHueF(), qMin(0.85, highlight.hslSaturationF() * 1.15), 0.11);
+        }
+    }
     const qreal strength = static_cast<qreal>(StyleConfigData::shadowStrength()) / 255.0;
 
     const QSize boxSize =
