@@ -11097,6 +11097,9 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 _helper->renderSliderGroove(painter, leftRect.united(rightRect), grooveColor, palette.color(QPalette::Window));
                 // Fill
                 _helper->renderSliderGroove(painter, upsideDown ? rightRect : leftRect, highlight, palette.color(QPalette::Window));
+                if (_helper->isAurora() && !hasHighlightNeutral(widget, option, mouseOver, hasFocus)) {
+                    ngSliderGradient(painter, upsideDown ? rightRect : leftRect, leftRect.united(rightRect), palette, true, (option->direction == Qt::RightToLeft) != upsideDown);
+                }
 
             } else {
                 auto topRect(grooveRect);
@@ -11108,6 +11111,9 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 _helper->renderSliderGroove(painter, topRect.united(bottomRect), grooveColor, palette.color(QPalette::Window));
                 // Fill
                 _helper->renderSliderGroove(painter, upsideDown ? bottomRect : topRect, highlight, palette.color(QPalette::Window));
+                if (_helper->isAurora() && !hasHighlightNeutral(widget, option, mouseOver, hasFocus)) {
+                    ngSliderGradient(painter, upsideDown ? bottomRect : topRect, topRect.united(bottomRect), palette, false, upsideDown);
+                }
             }
         }
     }
@@ -11822,6 +11828,34 @@ bool Style::hasHighlightNeutral(const QObject *widget, const QStyleOption *optio
     return false;
 }
 
+}
+
+// Breeze NG Aurora: a slider's fill in a gradient from the accent to the second colour of the lights, across the whole
+// groove (half way, half of it shows), as the Kirigami plugin draws the sliders of Qt Quick and Plasma (SliderGradient)
+void Breeze::Style::ngSliderGradient(QPainter *painter, const QRectF &fill, const QRectF &groove, const QPalette &palette, bool horizontal, bool reversed) const
+{
+    if (fill.width() < 1 || fill.height() < 1) {
+        return;
+    }
+    const QColor first = _helper->auroraFill(palette);
+    float h, s, l;
+    first.getHslF(&h, &s, &l);
+    qreal hue = std::fmod((h < 0 ? 0.58 : h) + 0.17, 1.0);
+    if (const QColor chosen(StyleConfigData::auroraSecondAccent()); !StyleConfigData::auroraSecondAccent().isEmpty() && chosen.isValid() && chosen.hslHueF() >= 0) {
+        hue = chosen.hslHueF();
+    }
+    const QColor second = QColor::fromHslF(hue, s, l);
+    QLinearGradient gradient = horizontal ? QLinearGradient(groove.topLeft(), groove.topRight()) : QLinearGradient(groove.bottomLeft(), groove.topLeft());
+    gradient.setColorAt(reversed ? 1 : 0, first);
+    gradient.setColorAt(reversed ? 0 : 1, second);
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(gradient);
+    const QRectF shape = fill.adjusted(0.5, 0.5, -0.5, -0.5);
+    const qreal radius = qMin(shape.width(), shape.height()) / 2.0;
+    painter->drawRoundedRect(shape, radius, radius);
+    painter->restore();
 }
 
 void Breeze::Style::ngPaintSideCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const

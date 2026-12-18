@@ -211,6 +211,10 @@ pressed = 0.18 if GLASS else 0.16
 focus = (HL, 0.85)
 R_BUTTON, R_ITEM, R_POPUP, R_TIP = 9, 7, 14, 9
 popup_rim = 0.22 if AURORA else 0.16 if GLASS else 0.10
+# (Aurora's translucent popups, 2026-12-18: the light line round the glass, over a coloured desktop, read as a see-through
+# border with the shadow beyond it. Their edge is a denser band of the sheet's own colour instead: the glass ends in
+# itself, as a slab does)
+POPUP_EDGE = (BG, 0.55) if AURORA else (INK, popup_rim)
 # (Aurora: 50 % let the wallpaper through, boosted by the contrast effect's saturation: dark text on a strong blue,
 # hard to read. The launcher and the panel popups hold as much sheet as the applications' menus)
 glass_popup = 0.75 if AURORA else 0.62
@@ -236,7 +240,7 @@ KEY_EDGE = (INK, 0.12)
 
 # popups (the panel's, the launcher) and tooltips
 redraw('dialogs/background', [('', R_POPUP, sheet_of(1 if not GLASS else glass_popup), (INK, popup_rim)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP, margins=8)
-redraw('translucent/dialogs/background', [('', R_POPUP, sheet_of(AURORA_POPUP_SVG if AURORA else glass_popup if GLASS else 0.86), (INK, popup_rim)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP, margins=8)
+redraw('translucent/dialogs/background', [('', R_POPUP, sheet_of(AURORA_POPUP_SVG if AURORA else glass_popup if GLASS else 0.86), POPUP_EDGE), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP, margins=8)
 redraw('widgets/tooltip', [('', R_TIP, sheet_of(1), (INK, popup_rim)), ('mask-', R_TIP, None, None, True)], shadow=R_TIP)
 redraw('translucent/widgets/tooltip', [('', R_TIP, sheet_of(0.72 if GLASS else 0.9), (INK, popup_rim)), ('mask-', R_TIP, None, None, True)], shadow=R_TIP)
 

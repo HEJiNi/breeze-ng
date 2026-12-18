@@ -2421,6 +2421,72 @@ private:
 // screenshot of the brightness slider, 2026-12-15). Nothing in a Plasma style can say otherwise. So the filled part's
 // width is laid here, in the place of Plasma's own rule: to the knob's far side, and its opacity by the knob's way.
 // Horizontal sliders, left to right; the others are left as Plasma lays them.
+// Breeze NG Aurora: the filled part of a slider (volume, brightness...) in a gradient from the accent to the second
+// colour of the lights, laid over the Plasma style's one-colour fill. The gradient spans the whole groove: half way,
+// half of it shows (2026-12-18, he asked)
+class SliderGradient : public QQuickPaintedItem
+{
+public:
+    SliderGradient(QQuickItem *fill, QQuickItem *groove, const Look *look, bool horizontal)
+        : QQuickPaintedItem(fill)
+        , m_fill(fill)
+        , m_groove(groove)
+        , m_look(look)
+        , m_horizontal(horizontal)
+    {
+        setZ(1);
+        setAntialiasing(true);
+        setObjectName(QStringLiteral("breeze-ng-slider-gradient"));
+        auto fit = [this] {
+            setPosition(QPointF(0, 0));
+            setSize(QSizeF(m_fill->width(), m_fill->height()));
+            update();
+        };
+        connect(fill, &QQuickItem::widthChanged, this, fit);
+        connect(fill, &QQuickItem::heightChanged, this, fit);
+        connect(fill, &QQuickItem::xChanged, this, [this] {
+            update();
+        });
+        fit();
+    }
+
+    void paint(QPainter *painter) override
+    {
+        if (width() < 1 || height() < 1) {
+            return;
+        }
+        const QPalette palette = QGuiApplication::palette();
+        const QColor highlight = palette.color(QPalette::Active, QPalette::Highlight);
+        const qreal hue = highlight.hslHueF() < 0 ? 0.58 : highlight.hslHueF();
+        const qreal saturation = highlight.hslSaturationF() < 0.15 ? highlight.hslSaturationF() : qBound(0.55, highlight.hslSaturationF() * 1.3, 0.90);
+        const qreal lightness = m_look->dark ? 0.66 : 0.52; // (as Helper::auroraAccent)
+        const QColor first = QColor::fromHslF(hue, saturation, lightness);
+        qreal secondHue = std::fmod(hue + 0.17, 1.0);
+        if (m_look->second.isValid() && m_look->second.hslHueF() >= 0) {
+            secondHue = m_look->second.hslHueF();
+        }
+        const QColor second = QColor::fromHslF(secondHue, saturation, lightness);
+        // (from the groove's start to its end, in this item's own coordinates)
+        const QPointF origin = m_groove ? mapFromItem(m_groove, QPointF(0, 0)) : QPointF(0, 0);
+        const QSizeF length = m_groove ? QSizeF(m_groove->width(), m_groove->height()) : QSizeF(width(), height());
+        QLinearGradient gradient = m_horizontal ? QLinearGradient(origin, origin + QPointF(length.width(), 0))
+                                                : QLinearGradient(origin + QPointF(0, length.height()), origin);
+        gradient.setColorAt(0, first);
+        gradient.setColorAt(1, second);
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(gradient);
+        const qreal radius = qMin(width(), height()) / 2.0;
+        painter->drawRoundedRect(QRectF(0, 0, width(), height()), radius, radius);
+    }
+
+private:
+    QPointer<QQuickItem> m_fill;
+    QPointer<QQuickItem> m_groove;
+    const Look *m_look;
+    bool m_horizontal;
+};
+
 class SliderFill : public QObject
 {
     Q_OBJECT
@@ -2480,6 +2546,12 @@ public Q_SLOTS:
         if (!room.isEmpty() && QSizeF(handle->implicitWidth(), handle->implicitHeight()) != room) {
             QQmlProperty(handle, QStringLiteral("implicitWidth")).write(room.width());
             QQmlProperty(handle, QStringLiteral("implicitHeight")).write(room.height());
+        }
+        if (m_look->aurora && !fill->property("_breeze_ng_gradient").toBool()) {
+            fill->setProperty("_breeze_ng_gradient", true);
+            new SliderGradient(fill, background, m_look, horizontal);
+        } else if (QQuickItem *gradient = fill->findChild<QQuickItem *>(QStringLiteral("breeze-ng-slider-gradient"))) {
+            gradient->update(); // (the colours may have changed: laid again with the rest)
         }
         if (!horizontal || m_slider->property("mirrored").toBool()) {
             return;
