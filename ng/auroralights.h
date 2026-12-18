@@ -154,8 +154,12 @@ inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edg
     painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
     painter->setRenderHint(QPainter::Antialiasing, true);
     // the light from above
+    // (2026-12-18, after the glossy Plasma panel: "il bordo di dolphin pare bombato, quello del pannello quasi incavato,
+    // ma sempre 3d". The edge is now as the panel's: a crisp line of light along the top that fades out towards the
+    // ends, a sheen that ends before the middle of the title bar, and only a breath of glow inside the edges. The glow
+    // was 22 rings fading inwards and the light reached down the whole title bar: a soft bright band, a cushion)
     if ((edges & Qt::TopEdge) && light > 0) {
-        const qreal reach = std::min(light, frame.height());
+        const qreal reach = std::min(light * 0.6, frame.height());
         QLinearGradient top(frame.topLeft(), frame.topLeft() + QPointF(0, reach));
         top.setColorAt(0, QColor(255, 255, 255, int(255 * (dark ? 0.11 : 0.28) * k)));
         top.setColorAt(1, QColor(255, 255, 255, 0));
@@ -171,13 +175,13 @@ inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edg
     }
     // the glow inside the edges: rings one pixel apart, fading inwards, round as the window's corners. A side that is
     // no edge here is pushed out of the way, past the part painted.
-    const qreal glow = 22;
+    const qreal glow = 3;
     QRectF ring = frame.adjusted(edges & Qt::LeftEdge ? 0.5 : -2 * glow, edges & Qt::TopEdge ? 0.5 : -2 * glow,
                                  edges & Qt::RightEdge ? -0.5 : 2 * glow, edges & Qt::BottomEdge ? -0.5 : 2 * glow);
     painter->setBrush(Qt::NoBrush);
     for (int i = 0; i < int(glow); ++i) {
         const qreal t = 1.0 - i / glow;
-        const int alpha = int(255 * (dark ? 0.06 : 0.12) * k * t * t + 0.5);
+        const int alpha = int(255 * (dark ? 0.05 : 0.10) * k * t + 0.5);
         if (alpha <= 0) {
             break;
         }
@@ -185,6 +189,17 @@ inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edg
         const qreal radius = std::max(0.0, 14.0 - i);
         painter->drawRoundedRect(ring, radius, radius);
         ring.adjust(1, 1, -1, -1);
+    }
+    // the line of light along the top, a pixel in, fading out before the round corners
+    if (edges & Qt::TopEdge) {
+        const qreal line = (dark ? 0.30 : 0.70) * k;
+        QLinearGradient across(frame.topLeft(), frame.topRight());
+        across.setColorAt(0.0, QColor(255, 255, 255, 0));
+        across.setColorAt(0.18, QColor(255, 255, 255, int(255 * line)));
+        across.setColorAt(0.82, QColor(255, 255, 255, int(255 * line)));
+        across.setColorAt(1.0, QColor(255, 255, 255, 0));
+        painter->setPen(Qt::NoPen);
+        painter->fillRect(QRectF(frame.left(), frame.top() + 1, frame.width(), 1), across);
     }
     painter->restore();
 }
