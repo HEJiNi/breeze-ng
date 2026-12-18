@@ -503,5 +503,14 @@ if os.path.exists(f'{SRC}/plasmarc') or GLASS:
         # (Aurora: no contrast effect at all. The windows have the blur only, and with it a popup came out whiter and
         # more uniform than a window of the same glass, the wallpaper hardly showing through)
         rc = re.sub(r'(?ms)^(\[ContrastEffect\][^\[]*?)^enabled=true', r'\1enabled=false', rc)
+        # (Aurora: the panel stays glass when a window touches it. With adaptive transparency Plasma laid the style's
+        # solid/widgets/panel-background over it, which this style does not draw: the default's, nearly black on a
+        # dark scheme, without the accent's tinge and without the lights, which the glass frame carries and Plasma
+        # hides then. Asked for 2026-12-18: "sempre vetro", as Aurora's windows stay glass when maximised. Plasma then
+        # treats every panel as translucent and does not offer the choice of opacity in the panel's settings)
+        if re.search(r'(?m)^\[AdaptiveTransparency\]', rc):
+            rc = re.sub(r'(?ms)^(\[AdaptiveTransparency\][^\[]*?)^enabled=true', r'\1enabled=false', rc)
+        else:
+            rc = rc.rstrip('\n') + '\n\n[AdaptiveTransparency]\nenabled=false\n'
     open(f'{DST}/plasmarc', 'w').write(rc)
 print('written', DST)
