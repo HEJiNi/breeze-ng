@@ -357,12 +357,14 @@ if AURORA:
     # ink and the active one the chosen sheet at 58 %, on a panel that is now glass at all times, blue over a blue
     # wallpaper. Twice the ink for the running ones, and the active one a denser sheet of the accent with a light edge
     # of its own, so that it stands out on a glass of the accent's own hue)
+    # (later the same evening: "le applicazioni aperte ma in secondo piano si vedono poco": 22 % of ink and a hairline
+    # of their own; Breeze NG's plugin adds a short mark on the panel's edge side, ChosenGradient)
     TASK_FOCUS = [(INK, 0.10), ('ColorScheme-ButtonHover', 0.80)]
     TASK_FOCUS_EDGE = (HLT, 0.35)
     redraw('widgets/tasks', [(f'{loc}{state}-', R_BUTTON, fill, edge, False, TASK_PAD, TASK_MARGIN)
                              for loc in ('', 'north-', 'east-', 'west-')
-                             for state, fill, edge in (('normal', (INK, 0.15), None), ('focus', TASK_FOCUS, TASK_FOCUS_EDGE),
-                                                      ('hover', (INK, 0.22), None), ('minimized', (INK, 0.06), None))])
+                             for state, fill, edge in (('normal', (INK, 0.22), (INK, 0.14)), ('focus', TASK_FOCUS, TASK_FOCUS_EDGE),
+                                                      ('hover', (INK, 0.30), (INK, 0.18)), ('minimized', (INK, 0.08), None))])
 
 # the header and footer bands of the panel popups (the launcher's user and search row, its tabs and buttons): a
 # lighter band with a line under it. Aurora: nothing, the popup is one sheet of glass

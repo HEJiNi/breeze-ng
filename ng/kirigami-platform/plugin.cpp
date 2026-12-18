@@ -2567,8 +2567,17 @@ public:
         if (prefix.isEmpty()) {
             prefix = m_frame->property("prefix").toStringList().value(0);
         }
-        // (a task: only the active one; the tray's highlight is shown only when an applet is open)
-        if (m_task ? !prefix.endsWith(QLatin1String("focus")) : !prefix.contains(QLatin1String("active-tab"))) {
+        // a task in the background (open, hovered or minimised): a short mark on the panel's edge side, as the open
+        // applications of other desktops have, so that it reads beside a launcher with no window (2026-12-18: "le
+        // applicazioni aperte ma in seconod piano si vedono poco")
+        if (m_task && !prefix.endsWith(QLatin1String("focus"))) {
+            if (prefix.endsWith(QLatin1String("normal")) || prefix.endsWith(QLatin1String("hover")) || prefix.endsWith(QLatin1String("minimized"))) {
+                paintMark(painter, prefix, prefix.endsWith(QLatin1String("minimized")) ? 0.45 : 0.85, 8.0);
+            }
+            return;
+        }
+        // (the tray's highlight is shown only when an applet is open)
+        if (!m_task && !prefix.contains(QLatin1String("active-tab"))) {
             return;
         }
         // the shape the Plasma style draws there: inside its band, with its radius
@@ -2592,11 +2601,31 @@ public:
         painter->setPen(Qt::NoPen);
         painter->setBrush(gradient);
         painter->drawRoundedRect(shape, radius, radius);
-        if (m_task) { // (the light edge of the style's sheet, kept)
+        if (m_task) { // (the light edge of the style's sheet, kept, and a longer mark in white)
             painter->setBrush(Qt::NoBrush);
             painter->setPen(QPen(QColor::fromRgbF(1, 1, 1, 0.35), 1.0));
             painter->drawRoundedRect(shape.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
+            paintMark(painter, prefix, 0.95, 16.0);
         }
+    }
+
+    // the mark of a task, on the side of the panel's edge, inside the style's band
+    void paintMark(QPainter *painter, const QString &prefix, qreal alpha, qreal length)
+    {
+        const QRectF inner = QRectF(0, 0, width(), height()).adjusted(4, 4, -4, -4);
+        const qreal thick = 3.0;
+        QRectF mark;
+        if (prefix.startsWith(QLatin1String("east")) || prefix.startsWith(QLatin1String("west"))) {
+            const qreal x = prefix.startsWith(QLatin1String("east")) ? inner.right() - thick - 2 : inner.left() + 2;
+            mark = QRectF(x, inner.center().y() - length / 2, thick, length);
+        } else {
+            const qreal y = prefix.startsWith(QLatin1String("north")) ? inner.top() + 2 : inner.bottom() - thick - 2;
+            mark = QRectF(inner.center().x() - length / 2, y, length, thick);
+        }
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor::fromRgbF(1, 1, 1, alpha));
+        painter->drawRoundedRect(mark, thick / 2, thick / 2);
     }
 
 private:
