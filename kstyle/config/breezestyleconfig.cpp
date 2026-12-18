@@ -2259,6 +2259,7 @@ enum Extra {
     XEdgeLightAnimated, // [Common] AuroraEdgeLightAnimated: with its moving light (and the lap when a window opens)
     XEdgeLightPulse, // [Common] AuroraEdgeLightPulse: the glow breathes
     XEdgeLightStrength, // [Common] AuroraEdgeLightStrength: how strong the glow and the moving light are, 25-200 %
+    XEdgeLightColours, // [Common] AuroraEdgeLightColours: 0 the accent's gradient ("accent"), 1 the window's own ("window")
     XCount
 };
 const char *const decorationBlurs[] = {"frame", "full", "off"};
@@ -2322,6 +2323,7 @@ QStringList extraSaved(bool defaults = false)
     values << flag(common, "AuroraEdgeLightAnimated", true);
     values << flag(common, "AuroraEdgeLightPulse", true);
     values << QString::number(defaults ? 100 : qBound(25, common.readEntry("AuroraEdgeLightStrength", 100), 200));
+    values << QString::number(!defaults && common.readEntry("AuroraEdgeLightColours", QString()) == QLatin1String("window") ? 1 : 0);
     return values;
 }
 
@@ -2338,6 +2340,7 @@ void extraSave(const QStringList &values)
     common.writeEntry("AuroraEdgeLightAnimated", on(XEdgeLightAnimated));
     common.writeEntry("AuroraEdgeLightPulse", on(XEdgeLightPulse));
     common.writeEntry("AuroraEdgeLightStrength", qBound(25, values.at(XEdgeLightStrength).toInt(), 200));
+    common.writeEntry("AuroraEdgeLightColours", values.at(XEdgeLightColours).toInt() == 1 ? "window" : "accent");
     launch.writeEntry("Feedback", launchFeedbacks[qBound(0, values.at(XFeedback).toInt(), 2)]);
     launch.writeEntry("Kind", launchKinds[qBound(0, values.at(XKind).toInt(), 5)]);
     launch.writeEntry("Style", launchStyles[qBound(0, values.at(XStyle).toInt(), 6)]);
@@ -3143,6 +3146,11 @@ QWidget *StyleConfig::pageWindows()
         m_edgeLightPulse = toggle(s, ngText("Pulse", "Pulsazione"),
                                   ngText("The glow breathes gently, a breath every few seconds.", "Il bagliore respira piano, un respiro ogni pochi secondi."));
         m_edgeLightStrength = sliderIn(s, ngText("Strength of the glow", "Intensità del bagliore"), QString(), 25, 200, &m_edgeLightStrengthValue);
+        m_edgeLightColours = segment(s, ngText("Colours of the glow", "Colori del bagliore"),
+                                     ngText("The window's: the colours along its edges, made livelier; the accent where it has none of its own.",
+                                            "Della finestra: i colori lungo i suoi bordi, ravvivati; l'accento dove non ne ha di propri."),
+                                     {ngText("Accent", "Accento"), ngText("Window", "Finestra")});
+        connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightColours, &QWidget::setEnabled);
         connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightAnimated, &QWidget::setEnabled);
         connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightStrength, &QWidget::setEnabled);
         connect(m_edgeLight, &QCheckBox::toggled, m_edgeLightPulse, &QWidget::setEnabled);
@@ -3473,6 +3481,7 @@ QStringList StyleConfig::extraShown() const
     values << ngFlag(m_edgeLightAnimated->isChecked());
     values << ngFlag(m_edgeLightPulse->isChecked());
     values << QString::number(m_edgeLightStrength->value());
+    values << QString::number(m_edgeLightColours->currentIndex());
     return values;
 }
 
@@ -3510,6 +3519,8 @@ void StyleConfig::showExtra(const QStringList &values)
     m_edgeLightPulse->setEnabled(on(XEdgeLight));
     m_edgeLightStrength->setValue(values.at(XEdgeLightStrength).toInt());
     m_edgeLightStrength->setEnabled(on(XEdgeLight));
+    m_edgeLightColours->setCurrentIndex(values.at(XEdgeLightColours).toInt());
+    m_edgeLightColours->setEnabled(on(XEdgeLight));
 }
 
 int StyleConfig::animationIndex() const
@@ -3625,7 +3636,8 @@ void StyleConfig::save()
                 reconfigureEffect("ng_titletone");
             }
             if (shown.at(XEdgeLight) != saved.at(XEdgeLight) || shown.at(XEdgeLightAnimated) != saved.at(XEdgeLightAnimated)
-                || shown.at(XEdgeLightPulse) != saved.at(XEdgeLightPulse) || shown.at(XEdgeLightStrength) != saved.at(XEdgeLightStrength)) {
+                || shown.at(XEdgeLightPulse) != saved.at(XEdgeLightPulse) || shown.at(XEdgeLightStrength) != saved.at(XEdgeLightStrength)
+                || shown.at(XEdgeLightColours) != saved.at(XEdgeLightColours)) {
                 reconfigureEffect("ng_edgelight");
             }
             if (windowsChanged) {

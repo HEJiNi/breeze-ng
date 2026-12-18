@@ -231,6 +231,7 @@ private:
     QCheckBox *m_edgeLightPulse = nullptr;
     QSlider *m_edgeLightStrength = nullptr;
     QLabel *m_edgeLightStrengthValue = nullptr;
+    NgChoice *m_edgeLightColours = nullptr; // accent, window
     NgChoice *m_drag = nullptr;
 
     // program start (NG Launch)
