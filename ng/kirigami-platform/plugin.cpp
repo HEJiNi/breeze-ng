@@ -2505,6 +2505,106 @@ private:
 // Breeze NG Aurora: the filled part of a slider (volume, brightness...) in a gradient from the accent to the second
 // colour of the lights, laid over the Plasma style's one-colour fill. The gradient spans the filled part only, so its
 // two colours always show, whatever the value (2026-12-18, he asked: not from 0 to 100)
+// The two ends of Aurora's accent gradient (sliders, the chosen items of the panel): the accent and the second colour
+void auroraGradientColours(const Look &look, QColor *first, QColor *second)
+{
+    const QColor highlight = QGuiApplication::palette().color(QPalette::Active, QPalette::Highlight);
+    const qreal hue = highlight.hslHueF() < 0 ? 0.58 : highlight.hslHueF();
+    const qreal saturation = highlight.hslSaturationF() < 0.15 ? highlight.hslSaturationF() : qBound(0.55, highlight.hslSaturationF() * 1.3, 0.90);
+    const qreal lightness = look.dark ? 0.66 : 0.52; // (as Helper::auroraAccent)
+    *first = QColor::fromHslF(hue, saturation, lightness);
+    qreal secondHue = std::fmod(hue + 0.17, 1.0);
+    // (the second colour chosen, unless it is the accent's own hue: a gradient from a colour to itself shows nothing,
+    // and the lights may well have one colour on purpose; then the hue next to it)
+    if (look.second.isValid() && look.second.hslHueF() >= 0) {
+        const qreal chosen = look.second.hslHueF();
+        const qreal apart = std::abs(chosen - hue);
+        if (std::min(apart, 1.0 - apart) > 0.05) {
+            secondHue = chosen;
+        }
+    }
+    *second = QColor::fromHslF(secondHue, saturation, lightness);
+}
+
+// Breeze NG Aurora: what is chosen in a panel (the active window in the task manager, the open applet of the system
+// tray) in the accent's gradient, as the sliders' filled part, laid over the Plasma style's one-colour sheet of the
+// same shape (make-plasma-style.py: widgets/tasks focus, widgets/tabbar active tab). Without this plugin the sheet
+// stays. (2026-12-18, asked for: "sul pannello plasma, puoi utilizzare i gradienti dei colori accent?")
+class ChosenGradient : public QQuickPaintedItem
+{
+public:
+    ChosenGradient(QQuickItem *frame, const Look *look, QObject *notifier, bool task)
+        : QQuickPaintedItem(frame)
+        , m_frame(frame)
+        , m_look(look)
+        , m_task(task)
+    {
+        setAntialiasing(true);
+        setObjectName(QStringLiteral("breeze-ng-chosen-gradient"));
+        auto fit = [this] {
+            setPosition(QPointF(0, 0));
+            setSize(QSizeF(m_frame->width(), m_frame->height()));
+            update();
+        };
+        connect(frame, &QQuickItem::widthChanged, this, fit);
+        connect(frame, &QQuickItem::heightChanged, this, fit);
+        if (frame->metaObject()->indexOfSignal("usedPrefixChanged()") >= 0) {
+            connect(frame, SIGNAL(usedPrefixChanged()), this, SLOT(update()));
+        }
+        if (frame->metaObject()->indexOfSignal("prefixChanged()") >= 0) {
+            connect(frame, SIGNAL(prefixChanged()), this, SLOT(update()));
+        }
+        QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
+        fit();
+    }
+
+    void paint(QPainter *painter) override
+    {
+        if (!m_frame || width() < 4 || height() < 4) {
+            return;
+        }
+        QString prefix = m_frame->property("usedPrefix").toString();
+        if (prefix.isEmpty()) {
+            prefix = m_frame->property("prefix").toStringList().value(0);
+        }
+        // (a task: only the active one; the tray's highlight is shown only when an applet is open)
+        if (m_task ? !prefix.endsWith(QLatin1String("focus")) : !prefix.contains(QLatin1String("active-tab"))) {
+            return;
+        }
+        // the shape the Plasma style draws there: inside its band, with its radius
+        const bool across = prefix.startsWith(QLatin1String("east")) || prefix.startsWith(QLatin1String("west"));
+        const QMarginsF band = m_task ? QMarginsF(4, 4, 4, 4) : across ? QMarginsF(3, 8, 3, 8) : QMarginsF(8, 3, 8, 3);
+        const qreal radius = m_task ? 9.0 : 7.0;
+        const QRectF shape = QRectF(0, 0, width(), height()).marginsRemoved(band);
+        if (shape.width() < 2 || shape.height() < 2) {
+            return;
+        }
+        QColor first;
+        QColor second;
+        auroraGradientColours(*m_look, &first, &second);
+        const qreal alpha = m_task ? 0.88 : 0.66;
+        first.setAlphaF(alpha);
+        second.setAlphaF(alpha);
+        QLinearGradient gradient(shape.topLeft(), shape.bottomRight());
+        gradient.setColorAt(0, first);
+        gradient.setColorAt(1, second);
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(gradient);
+        painter->drawRoundedRect(shape, radius, radius);
+        if (m_task) { // (the light edge of the style's sheet, kept)
+            painter->setBrush(Qt::NoBrush);
+            painter->setPen(QPen(QColor::fromRgbF(1, 1, 1, 0.35), 1.0));
+            painter->drawRoundedRect(shape.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
+        }
+    }
+
+private:
+    QPointer<QQuickItem> m_frame;
+    const Look *m_look;
+    bool m_task;
+};
+
 class SliderGradient : public QQuickPaintedItem
 {
 public:
@@ -2532,23 +2632,9 @@ public:
         if (width() < 1 || height() < 1) {
             return;
         }
-        const QPalette palette = QGuiApplication::palette();
-        const QColor highlight = palette.color(QPalette::Active, QPalette::Highlight);
-        const qreal hue = highlight.hslHueF() < 0 ? 0.58 : highlight.hslHueF();
-        const qreal saturation = highlight.hslSaturationF() < 0.15 ? highlight.hslSaturationF() : qBound(0.55, highlight.hslSaturationF() * 1.3, 0.90);
-        const qreal lightness = m_look->dark ? 0.66 : 0.52; // (as Helper::auroraAccent)
-        const QColor first = QColor::fromHslF(hue, saturation, lightness);
-        qreal secondHue = std::fmod(hue + 0.17, 1.0);
-        // (the second colour chosen, unless it is the accent's own hue: a gradient from a colour to itself shows nothing,
-        // and the lights may well have one colour on purpose; then the hue next to it)
-        if (m_look->second.isValid() && m_look->second.hslHueF() >= 0) {
-            const qreal chosen = m_look->second.hslHueF();
-            const qreal apart = std::abs(chosen - hue);
-            if (std::min(apart, 1.0 - apart) > 0.05) {
-                secondHue = chosen;
-            }
-        }
-        const QColor second = QColor::fromHslF(secondHue, saturation, lightness);
+        QColor first;
+        QColor second;
+        auroraGradientColours(*m_look, &first, &second);
         // (from the filled part's start to its end: the knob's side has the second colour)
         QLinearGradient gradient = m_horizontal ? QLinearGradient(QPointF(0, 0), QPointF(width(), 0)) : QLinearGradient(QPointF(0, height()), QPointF(0, 0));
         gradient.setColorAt(0, first);
@@ -2786,6 +2872,14 @@ public:
         }
         if (theme && m_look.aurora && parent && parent->inherits("QQuickSwitch") && !parent->findChild<SwitchSize *>(QString(), Qt::FindDirectChildrenOnly)) {
             new SwitchSize(parent, &m_look, m_notifier);
+        }
+        // (a frame of the Plasma style asks for a theme too: in a panel, the active task's and the open applet's take the
+        // accent's gradient. Its picture is set after: looked at once the item is in its window)
+        if (theme && m_look.aurora && parent && parent->inherits("KSvg::FrameSvgItem")) {
+            QPointer<QQuickItem> frame = qobject_cast<QQuickItem *>(parent);
+            QTimer::singleShot(0, parent, [this, frame] {
+                chosenGradient(frame);
+            });
         }
         // in Plasma (the shell's panels and popups) only the titles, as the windows have them: the glass and the
         // rest of the colours are the Plasma style's own
@@ -3126,6 +3220,32 @@ private:
     // into the icons beside. In a panel it is drawn smaller, round its centre (the same tab is the launcher's and the
     // calendar's segment, at its full size). Looked for when the panel shows and again a little later (the tray makes
     // its highlight when it is first needed)
+    void chosenGradient(QQuickItem *frame)
+    {
+        if (!frame || frame->findChild<QQuickItem *>(QStringLiteral("breeze-ng-chosen-gradient"), Qt::FindDirectChildrenOnly)) {
+            return;
+        }
+        if (!frame->window() || !frame->window()->inherits("PanelView")) {
+            if (!frame->window()) { // (not in its window yet: asked again when it is)
+                connect(frame, &QQuickItem::windowChanged, frame, [this, guard = QPointer<QQuickItem>(frame)] {
+                    chosenGradient(guard);
+                }, Qt::SingleShotConnection);
+            }
+            return;
+        }
+        const QString path = frame->property("imagePath").toString();
+        const bool task = path.endsWith(QLatin1String("widgets/tasks"));
+        int depth = 0;
+        for (QQuickItem *up = frame->parentItem(); up; up = up->parentItem()) {
+            ++depth;
+        }
+        // (the tab bar's picture inside an applet only: near the root it is the panel's keyboard focus indicator)
+        if (!task && !(path.endsWith(QLatin1String("widgets/tabbar")) && depth > 3)) {
+            return;
+        }
+        new ChosenGradient(frame, &m_look, m_notifier, task);
+    }
+
     static void panelHighlights(QQuickWindow *window)
     {
         QPointer<QQuickWindow> guard(window);
