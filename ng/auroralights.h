@@ -200,7 +200,7 @@ inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edg
     const qreal base = painter->opacity();
     painter->setBrush(Qt::NoBrush);
     // all round, at the sides' strength
-    painter->setOpacity(base * (dark ? 0.50 : 0.60) * k);
+    painter->setOpacity(base * (dark ? 0.42 : 0.50) * k); // ("più sfumato": it was 0.50 / 0.60)
     painter->setPen(QPen(across(0.0), 1.0));
     painter->drawRoundedRect(outline, 14, 14);
     // brighter along the top, fading down over the first 36 px, and a little at the foot (in bands: the line is a
@@ -223,37 +223,26 @@ inline void paintAuroraThickness(QPainter *painter, const QRectF &frame, Qt::Edg
             band(frame.bottom() - (i + 1) * 6, frame.bottom() - i * 6, (dark ? 0.25 : 0.20) * (1.0 - i / 3.0), 0.0);
         }
     }
-    // the sides: a thicker line, two pixels, fading in and out where the round corners begin ("un filo fisso più
-    // spesso ai lati dx e sx"; the line in the middle of the top, with its bloom, went at the same time: "togli il
-    // filo più spesso fisso sopra la finestra")
-    const auto side = [&](bool onLeft) {
-        if (!(edges & (onLeft ? Qt::LeftEdge : Qt::RightEdge))) {
-            return;
+    // a soft light inside the outline, 6 px, fading inwards, all round and round the corners too, at the same width
+    // ("un filo fisso più spesso ai lati dx e sx", then "più sfumato, che stacchi meno con la finestra", then "negli
+    // angoli è meno spesso rispetto al bordo dritto": a band down the straight sides only thinned out at the corners).
+    // Rings a pixel apart, each round as the outline at its depth, in the outline's colours. A side that is no edge here
+    // is pushed out of the way, as the outline's. (The line in the middle of the top, with its bloom, went before:
+    // "togli il filo più spesso fisso sopra la finestra")
+    {
+        const int reach = 6;
+        const qreal a = (dark ? 0.30 : 0.34) * k;
+        QRectF ring = outline;
+        for (int n = 0; n < reach; ++n) {
+            const qreal t = 1.0 - n / qreal(reach);
+            painter->setOpacity(base * a * t * t);
+            painter->setPen(QPen(across(0.0), 1.0));
+            const qreal r = std::max(0.0, 14.0 - n);
+            painter->drawRoundedRect(ring, r, r);
+            ring.adjust(1, 1, -1, -1);
         }
-        const qreal from = (edges & Qt::TopEdge) ? frame.top() + 14 : frame.top() - far;
-        const qreal to = (edges & Qt::BottomEdge) ? frame.bottom() - 14 : frame.bottom() + far;
-        if (to - from < 4) {
-            return;
-        }
-        QColor colour = onLeft ? left : right;
-        QLinearGradient fade(QPointF(0, from), QPointF(0, to));
-        const qreal ramp = std::min(0.45, 24.0 / (to - from));
-        const auto at = [&](qreal a) {
-            QColor c = colour;
-            c.setAlphaF(std::clamp(a, 0.0, 1.0));
-            return c;
-        };
-        const qreal a = (dark ? 0.55 : 0.60) * k;
-        fade.setColorAt(0, at((edges & Qt::TopEdge) ? 0.0 : a));
-        fade.setColorAt(ramp, at(a));
-        fade.setColorAt(1.0 - ramp, at(a));
-        fade.setColorAt(1, at((edges & Qt::BottomEdge) ? 0.0 : a));
         painter->setOpacity(base);
-        painter->setPen(Qt::NoPen);
-        painter->fillRect(QRectF(onLeft ? frame.left() : frame.right() - 2.0, from, 2.0, to - from), fade);
-    };
-    side(true);
-    side(false);
+    }
     painter->setOpacity(base);
     Q_UNUSED(line)
     painter->restore();
