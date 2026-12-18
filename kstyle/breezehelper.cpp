@@ -1135,6 +1135,45 @@ void Helper::cutCorners(QPainter *painter, const QWidget *widget) const
     painter->setPen(Qt::NoPen);
     painter->setBrush(Qt::black);
     painter->drawPath(outside);
+    // where the corners were cut away, the shade of the window's shadow (KWin lays none under the window's rectangle)
+    painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
+    paintCornerShade(painter, frame, radius, window->property("_breeze_ng_corner_shade").toList());
+    painter->restore();
+}
+
+void Helper::paintCornerShade(QPainter *painter, const QRectF &frame, int radius, const QVariantList &shade)
+{
+    // shade: [colour, alpha at 0.5 px from the window's side, at 1.5 px, ...] (ShadowHelper). Each corner's cut-away
+    // part gets the shadow as it would be at that distance from the rounded corner
+    if (shade.size() < 3 || radius <= 0) {
+        return;
+    }
+    const QColor colour = shade.constFirst().value<QColor>();
+    const int count = shade.size() - 1;
+    const qreal reach = radius + count;
+    const QPointF centres[4] = {frame.topLeft() + QPointF(radius, radius), frame.topRight() + QPointF(-radius, radius),
+                                frame.bottomLeft() + QPointF(radius, -radius), frame.bottomRight() + QPointF(-radius, -radius)};
+    const QRectF squares[4] = {QRectF(frame.topLeft(), QSizeF(radius, radius)), QRectF(frame.right() - radius, frame.top(), radius, radius),
+                               QRectF(frame.left(), frame.bottom() - radius, radius, radius), QRectF(frame.right() - radius, frame.bottom() - radius, radius, radius)};
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setPen(Qt::NoPen);
+    for (int i = 0; i < 4; ++i) {
+        QPainterPath wedge;
+        wedge.addRect(squares[i]);
+        QPainterPath disc;
+        disc.addEllipse(centres[i], radius, radius);
+        wedge = wedge.subtracted(disc);
+        QRadialGradient gradient(centres[i], reach);
+        QColor at = colour;
+        at.setAlphaF(shade.at(1).toReal());
+        gradient.setColorAt(radius / reach, at);
+        for (int k = 0; k < count; ++k) {
+            at.setAlphaF(shade.at(k + 1).toReal());
+            gradient.setColorAt(qMin(1.0, (radius + k + 0.5) / reach), at);
+        }
+        painter->fillPath(wedge, gradient);
+    }
     painter->restore();
 }
 

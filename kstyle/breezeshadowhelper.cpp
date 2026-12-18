@@ -20,6 +20,7 @@
 #include <QEvent>
 #include <QMenu>
 #include <QPainter>
+#include <QtMath>
 #include <QPixmap>
 #include <QPlatformSurfaceEvent>
 #include <QTextStream>
@@ -96,6 +97,7 @@ void ShadowHelper::reset()
     _shadowTiles = TileSet();
     _ngRadiusTiles.clear();
     _ngRadiusTileSets.clear();
+    _ngCornerShades.clear();
 }
 
 //_______________________________________________________
@@ -251,6 +253,20 @@ TileSet ShadowHelper::shadowTiles(QWidget *widget)
 
     QRect boxRect(QPoint(0, 0), boxSize);
     boxRect.moveCenter(outerRect.center());
+
+    // (a window that rounds its own corners: how dark the shadow is at each pixel out from its side, the left one at its
+    // middle, for the corners it cuts away; see _ngCornerShades)
+    if (ownRadius > 0) {
+        QVariantList shade{QVariant::fromValue(color)};
+        const int edge = boxRect.left() - Metrics::Shadow_Overlap - params.offset.x();
+        const int row = outerRect.center().y();
+        const int count = qCeil(ownRadius * 0.45) + 2;
+        for (int k = 0; k < count; ++k) {
+            const int x = edge - 1 - qFloor((k + 0.5) * dpr);
+            shade.append(x >= 0 ? qAlpha(shadowTexture.pixel(x, row)) / 255.0 : 0.0);
+        }
+        _ngCornerShades.insert(ownRadius, shade);
+    }
 
     // Mask out inner rect.
     QPainter painter(&shadowTexture);
@@ -478,6 +494,15 @@ void ShadowHelper::installShadows(QWidget *widget)
     const QVector<KWindowShadowTile::Ptr> &tiles = createShadowTiles(widget);
     if (tiles.count() != numTiles) {
         return;
+    }
+
+    // (the shade the window paints in the corners it cuts away: see _ngCornerShades)
+    if (const int ownRadius = ngOwnRadius(widget); ownRadius > 0) {
+        const QVariantList shade = _ngCornerShades.value(ownRadius);
+        if (widget->property("_breeze_ng_corner_shade").toList() != shade) {
+            widget->setProperty("_breeze_ng_corner_shade", shade);
+            widget->update();
+        }
     }
 
     // get the underlying window for the widget

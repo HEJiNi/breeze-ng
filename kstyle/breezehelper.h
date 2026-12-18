@@ -231,6 +231,8 @@ public:
     //* as Dolphin NG sets with its tabs in the title bar): take away what was painted outside the rounded shape.
     //* `widget` is the widget being painted on (the window itself or a child).
     void cutCorners(QPainter *painter, const QWidget *widget) const;
+    /** Breeze NG: the window's shadow painted into the corners it cut away (see ShadowHelper::_ngCornerShades) */
+    static void paintCornerShade(QPainter *painter, const QRectF &frame, int radius, const QVariantList &shade);
     //* Breeze NG: background of text fields
     QColor inputBackground(const QPalette &palette) const;
     //* Breeze NG: background and outline of a menu panel (`alpha`: the menu window has an alpha channel)
