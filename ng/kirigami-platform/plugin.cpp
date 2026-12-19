@@ -94,6 +94,7 @@ struct Look {
     bool fullSelection = false; // selections in the full accent with white text
     bool accentTint = true; // the text tinged by the accent, as the widget style's palette (Breeze NG's AccentTint)
     int plasmaPanel = 85; // the density of Plasma's panel (AuroraPlasmaPanel)
+    int panelCorners = 14; // the radius of the panel's corners (AuroraPanelCorners: 6, 9 or 14; make-plasma-style.py PANEL_RADII)
     int sliderStyle = 0; // [Style] SliderStyle: 0 full, 1 small sliders and switches, 2 slim sliders
     int ring = 1; // how rings are drawn (AuroraRing: 0 plain, 1 gradient, 2 glow, 3 ticks)
     int accentText = 0; // titles in the accent (Breeze NG's AccentText: 1 accent, 2 gradient titles, 3 secondary titles too)
@@ -417,6 +418,10 @@ Look readLook()
     look.accentTint = common.readEntry("AccentTint", true);
     look.accentText = qBound(0, common.readEntry("AccentText", 0), 3);
     look.plasmaPanel = qBound(0, common.readEntry("AuroraPlasmaPanel", 85), 100);
+    {
+        const int corners = common.readEntry("AuroraPanelCorners", 14);
+        look.panelCorners = corners <= 6 ? 6 : corners <= 9 ? 9 : 14;
+    }
     look.ring = qBound(0, common.readEntry("AuroraRing", 1), 3);
     look.sliderStyle = qBound(0, KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Style")).readEntry("SliderStyle", 0), 2);
     const QString secondAccent = common.readEntry("AuroraSecondAccent", QString());
@@ -882,7 +887,11 @@ public:
             const QVariant borders = frame ? frame->property("enabledBorders") : QVariant();
             if (borders.isValid() && borders.toInt() == 15) {
                 QPainterPath round;
-                round.addRoundedRect(rect.adjusted(1, 1, -1, -1), 13, 13);
+                // (the corners of the Plasma style's panel, the ones chosen in the settings: with the 14 px of before for
+                // every panel, the glass of a panel with smaller corners kept round ones inside its square outline, a
+                // different tone in each corner, 2026-12-19)
+                const qreal corner = m_look->panelCorners - 1;
+                round.addRoundedRect(rect.adjusted(1, 1, -1, -1), corner, corner);
                 painter->setRenderHint(QPainter::Antialiasing, true);
                 painter->setClipPath(round);
             }

@@ -6,6 +6,8 @@
  */
 
 #include "breezestyleconfig.h"
+
+#include <cstdio>
 #include "../../ng/ngcatalogue.h"
 
 #include "../breeze.h"
@@ -1986,6 +1988,95 @@ void setEffectEnabled(const char *id, bool on)
 }
 
 //* an effect reads its settings again (KWin's own "reconfigure" does not reach the effects)
+// AuroraPanelCorners: the Plasma style's panel with the corners chosen. make-plasma-style.py keeps the panel drawn for
+// each radius in the style's ng/ folder; the one chosen goes in the place of the style's own file in the user's data
+// folder (Plasma takes each file of a style from the first data folder that has it), and Plasma starts again: it reads
+// its panel's corners only when it starts (a file changed under it, or the style set again, was not seen, 2026-12-19).
+// Not while a copy started from the desktop is running: Plasma itself carries it out, and it would stop; Plasma then
+// uses the corners the next time it starts.
+void applyPanelCorners(int radius)
+{
+    const QString theme = QStringLiteral("plasma/desktoptheme/breeze-ng-aurora/");
+    const QString source = QStandardPaths::locate(QStandardPaths::GenericDataLocation, theme + QStringLiteral("ng/panel-background-%1.svgz").arg(radius));
+    if (source.isEmpty()) {
+        return; // (a Plasma style from before the option)
+    }
+    const QString mine = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QLatin1Char('/') + theme;
+    const QString target = mine + QStringLiteral("translucent/widgets/panel-background.svgz");
+    // (a folder of the style in the user's data folder is taken as the style's own: without its plasmarc and its
+    // metadata, Plasma used its default blur and contrast for the whole style, and the panel came out greyer and
+    // denser than with the style's own corners, 2026-12-19. They go there with the panel)
+    const bool ownStyle = QFileInfo::exists(mine + QStringLiteral("ng")); // (the style installed in the user's folder)
+    const auto put = [](const QString &from, const QString &to) {
+        QDir().mkpath(QFileInfo(to).absolutePath());
+        const QString beside = to + QStringLiteral(".ngnew");
+        QFile::remove(beside);
+        if (!QFile::copy(from, beside) || std::rename(QFile::encodeName(beside).constData(), QFile::encodeName(to).constData()) != 0) {
+            QFile::remove(beside);
+            return false;
+        }
+        return true;
+    };
+    if (radius == 14 && !ownStyle) {
+        // (the style installed for the whole system and its own corners chosen: the user's copies go, and the system's
+        // files are used, with their updates)
+        QFile::remove(target);
+        QFile::remove(mine + QStringLiteral("plasmarc"));
+        QFile::remove(mine + QStringLiteral("metadata.json"));
+        QDir dir(mine);
+        for (const QString &sub : {QStringLiteral("translucent/widgets"), QStringLiteral("translucent"), QString()}) {
+            dir.rmdir(mine + sub); // (only when empty)
+        }
+    } else {
+        if (!ownStyle) {
+            for (const QString &file : {QStringLiteral("plasmarc"), QStringLiteral("metadata.json")}) {
+                const QString theirs = QStandardPaths::locate(QStandardPaths::GenericDataLocation, theme + file);
+                if (!theirs.isEmpty() && theirs != mine + file) {
+                    put(theirs, mine + file);
+                }
+            }
+        }
+        if (!put(source, target)) {
+            return;
+        }
+    }
+    // a copy carried out by Plasma: a file worker whose parent is plasmashell
+    const QStringList pids = QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &pid : pids) {
+        bool number = false;
+        pid.toInt(&number);
+        if (!number) {
+            continue;
+        }
+        QFile cmdline(QStringLiteral("/proc/%1/cmdline").arg(pid));
+        if (!cmdline.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QByteArray command = cmdline.readAll();
+        if (!command.contains("kioworker") || !(command.contains("/file.so") || command.contains("kio_file.so"))) {
+            continue;
+        }
+        QFile status(QStringLiteral("/proc/%1/status").arg(pid));
+        QString parent;
+        if (status.open(QIODevice::ReadOnly)) {
+            const QList<QByteArray> lines = status.readAll().split('\n');
+            for (const QByteArray &line : lines) {
+                if (line.startsWith("PPid:")) {
+                    parent = QString::fromLatin1(line.mid(5).trimmed());
+                }
+            }
+        }
+        QFile parentName(QStringLiteral("/proc/%1/comm").arg(parent));
+        if (!parent.isEmpty() && parentName.open(QIODevice::ReadOnly) && parentName.readAll().trimmed() == "plasmashell") {
+            return;
+        }
+    }
+    QProcess::startDetached(QStringLiteral("sh"),
+                            {QStringLiteral("-c"),
+                             QStringLiteral("if systemctl --user -q is-active plasma-plasmashell.service; then systemctl --user restart plasma-plasmashell.service; "
+                                            "else kquitapp6 plasmashell; sleep 1; setsid kstart plasmashell; fi")});
+}
+
 void reconfigureEffect(const char *id)
 {
 #if HAVE_QTDBUS
@@ -2330,9 +2421,11 @@ enum Extra {
     XEdgeLightStrength, // [Common] AuroraEdgeLightStrength: how strong the glow and the moving light are, 25-200 %
     XEdgeLightColours, // [Common] AuroraEdgeLightColours: 0 the accent's gradient ("accent"), 1 the window's own ("window")
     XEdgeLightSoftness, // [Common] AuroraEdgeLightSoftness: how far the glow spreads and how softly it fades, 0-100 %
+    XPanelCorners, // [Common] AuroraPanelCorners: the corners of Aurora's Plasma panel, 0 14 px, 1 9 px, 2 6 px
     XCount
 };
 const char *const decorationBlurs[] = {"frame", "full", "off"};
+const int panelRadii[] = {14, 9, 6}; // (make-plasma-style.py PANEL_RADII)
 const char *const launchFeedbacks[] = {"prescreen", "bounce", "none"};
 const char *const launchDissolves[] = {"instant", "quick", "soft"};
 const char *const launchKinds[] = {"skeleton", "splash", "tile", "grow", "outline", "discreet"};
@@ -2395,6 +2488,10 @@ QStringList extraSaved(bool defaults = false)
     values << QString::number(defaults ? 100 : qBound(25, common.readEntry("AuroraEdgeLightStrength", 100), 200));
     values << QString::number(!defaults && common.readEntry("AuroraEdgeLightColours", QString()) == QLatin1String("window") ? 1 : 0);
     values << QString::number(defaults ? 50 : qBound(0, common.readEntry("AuroraEdgeLightSoftness", 50), 100));
+    {
+        const int corners = defaults ? 14 : common.readEntry("AuroraPanelCorners", 14);
+        values << QString::number(corners <= 6 ? 2 : corners <= 9 ? 1 : 0);
+    }
     return values;
 }
 
@@ -2413,6 +2510,7 @@ void extraSave(const QStringList &values)
     common.writeEntry("AuroraEdgeLightStrength", qBound(25, values.at(XEdgeLightStrength).toInt(), 200));
     common.writeEntry("AuroraEdgeLightColours", values.at(XEdgeLightColours).toInt() == 1 ? "window" : "accent");
     common.writeEntry("AuroraEdgeLightSoftness", qBound(0, values.at(XEdgeLightSoftness).toInt(), 100));
+    common.writeEntry("AuroraPanelCorners", panelRadii[qBound(0, values.at(XPanelCorners).toInt(), 2)]);
     launch.writeEntry("Feedback", launchFeedbacks[qBound(0, values.at(XFeedback).toInt(), 2)]);
     launch.writeEntry("Kind", launchKinds[qBound(0, values.at(XKind).toInt(), 5)]);
     launch.writeEntry("Style", launchStyles[qBound(0, values.at(XStyle).toInt(), 6)]);
@@ -3417,6 +3515,12 @@ QWidget *StyleConfig::pageDesktop()
         m_auroraFloatingPanel = toggle(s, ngText("Floating panel", "Pannello galleggiante"),
                                        ngText("Apart from the screen edge, with round corners. A panel you then change in Plasma's own settings is left as you set it.",
                                               "Staccato dal bordo dello schermo, con gli angoli arrotondati. Un pannello che poi cambi dalle impostazioni di Plasma resta come lo hai messo."));
+        // (issue #26: Plasma draws no panel thinner than its two corners)
+        m_panelCorners = segment(s, ngText("Corners", "Angoli"),
+                                 ngText("Smaller corners let the panel be thinner: Plasma will not make a panel thinner than its two corners. Plasma starts again to use them.",
+                                        "Angoli più piccoli permettono un pannello più sottile: Plasma non fa un pannello più sottile dei suoi due angoli. Plasma si riavvia per usarli."),
+                                 {ngText("Round (14 px)", "Arrotondati (14 px)"), ngText("Medium (9 px)", "Medi (9 px)"), ngText("Small (6 px)", "Piccoli (6 px)")});
+        watch(m_panelCorners);
         // (the same setting as on the Glass page: the two sliders move together)
         m_plasmaPanelDesktop = slider(40, 100, s->parentWidget());
         m_plasmaPanelDesktopValue = new QLabel(s->parentWidget());
@@ -3569,6 +3673,7 @@ QStringList StyleConfig::extraShown() const
     values << QString::number(m_edgeLightStrength->value());
     values << QString::number(m_edgeLightColours->currentIndex());
     values << QString::number(m_edgeLightSoftness->value());
+    values << QString::number(m_panelCorners->currentIndex());
     return values;
 }
 
@@ -3609,6 +3714,7 @@ void StyleConfig::showExtra(const QStringList &values)
     m_edgeLightColours->setEnabled(on(XEdgeLight));
     m_edgeLightSoftness->setValue(values.at(XEdgeLightSoftness).toInt());
     m_edgeLightSoftness->setEnabled(on(XEdgeLight));
+    m_panelCorners->setCurrentIndex(values.at(XPanelCorners).toInt());
 }
 
 int StyleConfig::animationIndex() const
@@ -3730,6 +3836,9 @@ void StyleConfig::save()
                 || shown.at(XEdgeLightPulse) != saved.at(XEdgeLightPulse) || shown.at(XEdgeLightStrength) != saved.at(XEdgeLightStrength)
                 || shown.at(XEdgeLightColours) != saved.at(XEdgeLightColours) || shown.at(XEdgeLightSoftness) != saved.at(XEdgeLightSoftness)) {
                 reconfigureEffect("ng_edgelight");
+            }
+            if (shown.at(XPanelCorners) != saved.at(XPanelCorners)) {
+                applyPanelCorners(panelRadii[qBound(0, shown.at(XPanelCorners).toInt(), 2)]);
             }
             if (windowsChanged) {
                 decorationChanged = true;

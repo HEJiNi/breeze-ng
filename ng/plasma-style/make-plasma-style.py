@@ -225,6 +225,7 @@ hover = 0.06                                # a little more ink under the pointe
 pressed = 0.18 if GLASS else 0.16
 focus = (HL, 0.85)
 R_BUTTON, R_ITEM, R_POPUP, R_TIP = 9, 7, 14, 9
+PANEL_RADII = (6, 9, 14)  # the panel's corners the settings offer (AuroraPanelCorners); the last one is left in place
 popup_rim = 0.22 if AURORA else 0.16 if GLASS else 0.10
 # (Aurora's translucent popups, 2026-12-18: the light line round the glass, over a coloured desktop, read as a see-through
 # border with the shadow beyond it. Their edge is a denser band of the sheet's own colour instead: the glass ends in
@@ -273,7 +274,14 @@ if AURORA:
     # (the plugin counts this sheet as the floor of the panel's density, and adds the rest up to the settings' density,
     # 85 % by default: 40 %, the least the settings offer, so that every density they offer shows. At 85 % every lower
     # setting painted the same; review. Keep the two in step)
-    redraw('translucent/widgets/panel-background', [('', R_POPUP, (BG, 0.40), (INK, 0.10)), ('mask-', R_POPUP, None, None, True)], shadow=R_POPUP)
+    # (2026-12-19, issue #26: Plasma draws no panel thinner than its background's two corners, and with the popups'
+    # 14 px corners the panel stopped at 55 px. The corners are an option of the settings, AuroraPanelCorners: the panel
+    # is drawn here for each radius, kept in ng/, and the settings put the one chosen in the place of this file, in the
+    # user's own data folder, and restart Plasma. The file in its place is the default, the popups' 14 px.)
+    os.makedirs(f'{DST}/ng', exist_ok=True)
+    for r_panel in PANEL_RADII:
+        redraw('translucent/widgets/panel-background', [('', r_panel, (BG, 0.40), (INK, 0.10)), ('mask-', r_panel, None, None, True)], shadow=r_panel)
+        shutil.copyfile(f'{DST}/translucent/widgets/panel-background.svgz', f'{DST}/ng/panel-background-{r_panel}.svgz')
 
 # buttons: raised ones (normal, pressed, with hover and focus drawn over them) and flat ones (toolbutton-*)
 if AURORA:

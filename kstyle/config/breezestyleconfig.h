@@ -234,6 +234,7 @@ private:
     QSlider *m_edgeLightSoftness = nullptr;
     QLabel *m_edgeLightSoftnessValue = nullptr;
     NgChoice *m_edgeLightColours = nullptr; // accent, window
+    NgChoice *m_panelCorners = nullptr; // Aurora's Plasma panel: 14, 9 or 6 px corners (AuroraPanelCorners)
     NgChoice *m_drag = nullptr;
 
     // program start (NG Launch)
