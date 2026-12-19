@@ -1160,6 +1160,75 @@ private:
     QPointer<QQuickItem> m_button;
 };
 
+// The widget style asks here for a button of Qt Quick under a menu of widgets that opens against it: System Settings'
+// sidebar button (a Qt Quick ToolButton) opens a QMenu right under itself (SettingsBase::showActionMenu), and the
+// style, which links no Qt Quick, found no button there to join the menu to ("per menu unito intendevo pulsante e
+// menu stesso, non è unito nelle app Qt", 2026-12-19). Left on the application as _breeze_ng_quick.
+class QuickBridge : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+
+    // the button of Qt Quick at a point of the screen: [the button, its rectangle on the screen], or nothing
+    Q_INVOKABLE QVariantList ngButtonAt(const QPoint &global) const
+    {
+        const auto windows = QGuiApplication::allWindows();
+        for (QWindow *candidate : windows) {
+            auto *window = qobject_cast<QQuickWindow *>(candidate);
+            if (!window || !window->contentItem()) {
+                continue;
+            }
+            QPoint offset;
+            const QWindow *host = QQuickRenderControl::renderWindowFor(window, &offset);
+            const QPoint origin = host ? host->mapToGlobal(offset) : (window->isVisible() ? window->mapToGlobal(QPoint(0, 0)) : QPoint(-1, -1));
+            if (!host && !window->isVisible()) {
+                continue;
+            }
+            const QPointF local = QPointF(global - origin);
+            if (local.x() < 0 || local.y() < 0 || local.x() >= window->width() || local.y() >= window->height()) {
+                continue;
+            }
+            // the deepest item there, then up to a button
+            QQuickItem *item = window->contentItem();
+            for (int depth = 0; depth < 64; ++depth) {
+                QQuickItem *child = item->childAt(item->mapFromScene(local).x(), item->mapFromScene(local).y());
+                if (!child) {
+                    break;
+                }
+                item = child;
+            }
+            for (QQuickItem *up = item; up; up = up->parentItem()) {
+                if (up->inherits("QQuickAbstractButton") && !up->inherits("QQuickMenuItem")) {
+                    const QRectF scene = up->mapRectToScene(QRectF(0, 0, up->width(), up->height()));
+                    const QRect onScreen(origin + scene.topLeft().toPoint(), scene.size().toSize());
+                    return {QVariant::fromValue<QObject *>(up), onScreen};
+                }
+            }
+        }
+        return {};
+    }
+
+    // the button joined to its menu ("bottom": the menu under it, "top": above it), or let go (empty)
+    // (sheet: the menu's own colour, which the button takes; none for a menu of Qt Quick, which has the menus' solid one)
+    Q_INVOKABLE void ngMarkButton(QObject *button, const QString &side, const QColor &sheet = QColor()) const
+    {
+        auto *item = qobject_cast<QQuickItem *>(button);
+        if (!item || item->property("_breeze_ng_menu_joined").toString() == side) {
+            return;
+        }
+        item->setProperty("_breeze_ng_menu_joined", side);
+        item->setProperty("_breeze_ng_menu_joined_bg", sheet.isValid() ? QVariant(sheet) : QVariant());
+        if (auto *background = item->property("background").value<QQuickItem *>()) {
+            if (background->metaObject()->indexOfMethod("updateItem()") >= 0) {
+                QMetaObject::invokeMethod(background, "updateItem");
+            } else {
+                background->update();
+            }
+        }
+    }
+};
+
 // debugging: BREEZE_NG_DEBUG_QUICK=1 lists the large coloured items of each window a few seconds after it opens
 // debugging (BREEZE_NG_DEBUG_QUICK=3): the tree of a Plasma popup, with the text items' level, weight and colour
 void dumpTree(QQuickItem *item, int depth)
@@ -2938,6 +3007,10 @@ public:
         , m_look(readLook())
         , m_notifier(new LookNotifier(this))
     {
+        // (for the widget style: a button of Qt Quick its menus of widgets can join, see QuickBridge)
+        if (qApp && !qApp->property("_breeze_ng_quick").isValid()) {
+            qApp->setProperty("_breeze_ng_quick", QVariant::fromValue<QObject *>(new QuickBridge(qApp)));
+        }
         // the titles' option (AccentText, the second light, the text's tint) followed while the application runs:
         // the settings' Apply reaches the windows already open, and Plasma. (The signal the widget style listens to;
         // the settings are not written with KConfig's notification)

@@ -3451,6 +3451,8 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         }
         const QPoint topLeft = popup->pos();
         QWidget *button = nullptr;
+        QObject *quickButton = nullptr; // (a button of Qt Quick: see below)
+        QRect quickRect;
         if (popup->inherits("QComboBoxPrivateContainer")) {
             // the combo box itself; an editable one too since 2026-12-03, Aurora's fields being pills as its selects
             // are (it was left out as a field, not a button, and its list hung under it on its own: the cloned MAC
@@ -3476,6 +3478,22 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
             if (!button) {
                 button = buttonAt(QPoint(topLeft.x() + 6, topLeft.y() + popup->height() + 3));
             }
+            // A button of Qt Quick (System Settings' sidebar button opens a QMenu under itself): Breeze NG's Kirigami
+            // plugin finds it (QuickBridge) and is told to draw it joined; the view it is in stands for it here
+            if (!button && _helper->isAurora()) {
+                if (QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>()) {
+                    for (const QPoint &at : {topLeft + QPoint(6, -3), QPoint(topLeft.x() + 6, topLeft.y() + popup->height() + 3)}) {
+                        QVariantList found;
+                        if (QMetaObject::invokeMethod(quick, "ngButtonAt", Qt::DirectConnection, Q_RETURN_ARG(QVariantList, found), Q_ARG(QPoint, at)) && found.size() == 2
+                            && QApplication::widgetAt(at)) {
+                            quickButton = found.at(0).value<QObject *>();
+                            quickRect = found.at(1).toRect();
+                            button = QApplication::widgetAt(at);
+                            break;
+                        }
+                    }
+                }
+            }
             if (debug) {
                 const QWidget *at = QApplication::widgetAt(topLeft + QPoint(6, -3));
                 qWarning("breeze-ng: popup shown at %d,%d size %dx%d; widget above: %s (%s); button: %s", topLeft.x(), topLeft.y(), popup->width(), popup->height(),
@@ -3486,7 +3504,7 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
             return false;
         }
         // the popup must really sit against the button, within a couple of pixels, above or below it
-        QRect buttonRect(button->mapToGlobal(QPoint(0, 0)), button->size());
+        QRect buttonRect = quickButton ? quickRect : QRect(button->mapToGlobal(QPoint(0, 0)), button->size());
         if (auto menuBar = qobject_cast<QMenuBar *>(button)) {
             // a menu of the menu bar joins the open title: its rectangle, down to the bottom edge of the bar
             QAction *active = menuBar->activeAction();
@@ -3530,6 +3548,17 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         ngUpdateJoinSpan(popup);
         QColor outline;
         const QColor sheet = _helper->menuSheet(popup->palette(), _helper->hasAlphaChannel(popup), &outline, true);
+        if (quickButton) {
+            // (the button of Qt Quick is drawn by the style through its style item: told by the plugin, which draws it
+            // again, Style::drawPanelButtonToolPrimitive. Let go when the menu hides)
+            if (QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>()) {
+                QMetaObject::invokeMethod(quick, "ngMarkButton", Qt::DirectConnection, Q_ARG(QObject *, quickButton), Q_ARG(QString, buttonSide), Q_ARG(QColor, sheet));
+            }
+            popup->setProperty("_breeze_ng_quick_button", QVariant::fromValue(QPointer<QObject>(quickButton)));
+            popup->setProperty("_breeze_ng_joins", QVariant());
+            _shadowHelper->updateShadows(popup);
+            return false;
+        }
         button->setProperty(joinedProperty, buttonSide);
         // (a new opening: a release still waiting for the last menu's fade must not let go of this one)
         button->setProperty("_breeze_ng_join_round", button->property("_breeze_ng_join_round").toInt() + 1);
@@ -3586,6 +3615,22 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         _shadowHelper->updateShadows(popup);
         popup->update();
     } else if (event->type() == QEvent::Hide) {
+        if (QObject *quickButton = popup->property("_breeze_ng_quick_button").value<QPointer<QObject>>()) {
+            if (QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>()) {
+                QMetaObject::invokeMethod(quick, "ngMarkButton", Qt::DirectConnection, Q_ARG(QObject *, quickButton), Q_ARG(QString, QString()), Q_ARG(QColor, QColor()));
+            }
+            popup->setProperty("_breeze_ng_quick_button", QVariant());
+            popup->setProperty("_breeze_ng_join_span", QVariant());
+            popup->setProperty("_breeze_ng_join_button", QVariant());
+            popup->setProperty("_breeze_ng_join_top", QVariant());
+            if (QWindow *handle = popup->windowHandle(); handle && handle->property("_breeze_ng_anchored").toBool()) {
+                handle->setProperty("_q_waylandPopupAnchorRect", QVariant());
+                handle->setProperty("_q_waylandPopupAnchor", QVariant());
+                handle->setProperty("_q_waylandPopupGravity", QVariant());
+                handle->setProperty("_breeze_ng_anchored", QVariant());
+            }
+            _shadowHelper->updateShadows(popup);
+        }
         const QVariant joins = popup->property("_breeze_ng_joins");
         if (joins.isValid()) {
             if (QWidget *button = joins.value<QPointer<QWidget>>()) {
@@ -6809,7 +6854,8 @@ bool Style::drawPanelButtonToolPrimitive(const QStyleOption *option, QPainter *p
     // as a select of Qt Quick with its list open (drawComboBoxComplexControl)
     if (_helper->isAurora() && isQtQuickControl(option, widget) && option->styleObject) {
         const QObject *control = option->styleObject->property("control").value<QObject *>();
-        if (control && !control->property("_breeze_ng_menu_joined").toString().isEmpty()) {
+        const QString joinedSide = control ? control->property("_breeze_ng_menu_joined").toString() : QString();
+        if (!joinedSide.isEmpty()) {
             painter->save();
             painter->setRenderHint(QPainter::Antialiasing, true);
             const QRectF r(option->rect);
@@ -6822,7 +6868,14 @@ bool Style::drawPanelButtonToolPrimitive(const QStyleOption *option, QPainter *p
             shape.arcTo(QRectF(r.right() - 2 * radius, r.top(), 2 * radius, 2 * radius), 90, -90);
             shape.lineTo(r.right(), r.bottom() + 1);
             shape.closeSubpath();
-            painter->fillPath(shape, ngMenuSheetColour());
+            if (joinedSide == QLatin1String("top")) { // (the menu above the button: the shape upside down)
+                QTransform flip;
+                flip.translate(0, r.top() + r.bottom());
+                flip.scale(1, -1);
+                shape = flip.map(shape);
+            }
+            const QColor own = control->property("_breeze_ng_menu_joined_bg").value<QColor>(); // (a menu of widgets: its own sheet)
+            painter->fillPath(shape, own.isValid() ? own : ngMenuSheetColour());
             painter->restore();
             return true;
         }
@@ -7285,7 +7338,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(color);
+        // (Aurora: the selected row in the gradient of the two colours, across it, as a slider's filled part: "la
+        // selezione delle voci ... quelle della sidebar", 2026-12-19; the hover stays the veil)
+        const bool gradient = _helper->isAurora() && selected && !slide;
+        const auto selectionBrush = [&](const QRectF &across) {
+            return gradient ? _helper->auroraFillBrush(color, across.topLeft(), across.topRight(), palette) : QBrush(color);
+        };
+        painter->setBrush(selectionBrush(pill));
         // (a pill up to the height of one line: a taller row, a name over its state as the networks of System Settings,
         // keeps that rounding; half its height made an oval that cut into the text, 2026-12-03)
         const qreal rounding = qMin(pill.height() / 2.0, 16.0);
@@ -7309,7 +7368,7 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
                 QPainter own(&sheet);
                 own.setRenderHint(QPainter::Antialiasing, true);
                 own.setPen(Qt::NoPen);
-                own.setBrush(color);
+                own.setBrush(selectionBrush(pill.translated(-option->rect.topLeft())));
                 own.drawRoundedRect(pill.translated(-option->rect.topLeft()), rounding, rounding);
             }
             for (int y = 0; y < sheet.height(); ++y) {
@@ -7354,7 +7413,8 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(color);
+        // (Aurora: the selected row in the gradient of the two colours, as a slider's; see the Qt Quick rows above)
+        painter->setBrush(_helper->isAurora() && selected ? _helper->auroraFillBrush(color, pill.topLeft(), pill.topRight(), palette) : QBrush(color));
         // (a pill up to the height of one line: a taller row, a name over its state as the networks of System Settings,
         // keeps that rounding; half its height made an oval that cut into the text, 2026-12-03)
         painter->drawRoundedRect(pill, qMin(pill.height() / 2.0, 16.0), qMin(pill.height() / 2.0, 16.0));
