@@ -123,27 +123,31 @@ QString ngText(const char *english, const char *italian)
 // After an update (dnf, apt, Discover, pacman, the installer) the title bars keep the decoration KWin loaded when the
 // session started: it loads it only then. So, when a window opens, the file of this plugin is looked at; if it is no
 // longer the one that was loaded, a notification says to log out and in. Once a session; one stat() a window.
+struct NgLoadedFile {
+    QByteArray path;
+    struct stat loaded {};
+    NgLoadedFile()
+    {
+        // (taken when KWin loads the plugin: an update before the first window opens is seen too)
+        Dl_info info{};
+        if (dladdr(static_cast<const void *>(this), &info) && info.dli_fname && stat(info.dli_fname, &loaded) == 0) {
+            path = info.dli_fname;
+        }
+    }
+};
+const NgLoadedFile ngLoadedFile;
+
 void ngNoticeUpdate()
 {
     static bool done = false;
-    static QByteArray path;
-    static struct stat loaded {};
-    if (done) {
+    if (done || ngLoadedFile.path.isEmpty()) {
         return;
     }
     struct stat now {};
-    if (path.isEmpty()) {
-        Dl_info info{};
-        if (!dladdr(reinterpret_cast<void *>(&ngNoticeUpdate), &info) || !info.dli_fname || stat(info.dli_fname, &loaded) != 0) {
-            done = true; // (nothing to compare with)
-            return;
-        }
-        path = info.dli_fname;
-        return;
-    }
-    if (stat(path.constData(), &now) != 0) {
+    if (stat(ngLoadedFile.path.constData(), &now) != 0) {
         return; // (in the middle of the update: the next window)
     }
+    const struct stat &loaded = ngLoadedFile.loaded;
     if (now.st_dev == loaded.st_dev && now.st_ino == loaded.st_ino && now.st_mtim.tv_sec == loaded.st_mtim.tv_sec
         && now.st_mtim.tv_nsec == loaded.st_mtim.tv_nsec) {
         return;
