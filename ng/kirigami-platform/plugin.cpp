@@ -1108,6 +1108,58 @@ public:
     }
 };
 
+// A menu of Qt Quick joined to its button (Menu.qml of org.kde.breezeng says so in ngJoined): the button is told, on a
+// property the widget style reads when it draws it (Style::drawPanelButtonToolPrimitive), and drawn again
+class MenuJoin : public QObject
+{
+    Q_OBJECT
+public:
+    explicit MenuJoin(QObject *menu)
+        : QObject(menu)
+        , m_menu(menu)
+    {
+        const QMetaObject *meta = menu->metaObject();
+        const int signal = meta->indexOfSignal("ngJoinedChanged()");
+        if (signal >= 0) {
+            QObject::connect(menu, meta->method(signal), this, metaObject()->method(metaObject()->indexOfSlot("sync()")));
+        }
+        sync();
+    }
+
+public Q_SLOTS:
+    void sync()
+    {
+        const QString joined = m_menu ? m_menu->property("ngJoined").toString() : QString();
+        QQuickItem *button = m_menu ? m_menu->property("parent").value<QQuickItem *>() : nullptr;
+        if (m_button && m_button != button) {
+            mark(m_button, QString());
+        }
+        if (button) {
+            mark(button, joined);
+        }
+        m_button = button;
+    }
+
+private:
+    static void mark(QQuickItem *button, const QString &joined)
+    {
+        if (button->property("_breeze_ng_menu_joined").toString() == joined) {
+            return;
+        }
+        button->setProperty("_breeze_ng_menu_joined", joined);
+        if (auto *background = button->property("background").value<QQuickItem *>()) {
+            if (background->metaObject()->indexOfMethod("updateItem()") >= 0) {
+                QMetaObject::invokeMethod(background, "updateItem");
+            } else {
+                background->update();
+            }
+        }
+    }
+
+    QPointer<QObject> m_menu;
+    QPointer<QQuickItem> m_button;
+};
+
 // debugging: BREEZE_NG_DEBUG_QUICK=1 lists the large coloured items of each window a few seconds after it opens
 // debugging (BREEZE_NG_DEBUG_QUICK=3): the tree of a Plasma popup, with the text items' level, weight and colour
 void dumpTree(QQuickItem *item, int depth)
@@ -3607,6 +3659,9 @@ private:
                     // menu itself, and a test for it alone never held; the radius of the last commit never reached one)
                     if (!menu->property("_breeze_ng_menu_seen").toBool()) {
                         menu->setProperty("_breeze_ng_menu_seen", true);
+                        if (menu->metaObject()->indexOfProperty("ngJoined") >= 0) {
+                            new MenuJoin(menu); // (its button drawn as the top of the one shape)
+                        }
                         if (auto *background = menu->property("background").value<QQuickItem *>(); background && background->property("radius").isValid()) {
                             background->setProperty("radius", 12.0);
                         }

@@ -13,9 +13,43 @@ import org.kde.kirigami as Kirigami
 import org.kde.qqc2desktopstyle.private as StylePrivate
 import org.kde.desktop as Desktop // (its ScrollBar: this module has none of its own)
 
-// Breeze NG Aurora: qqc2-desktop-style's Menu, as it is: here so that its items are this style's MenuItem.
+// Breeze NG Aurora: qqc2-desktop-style's Menu: here so that its items are this style's MenuItem, and so that a menu
+// opened from a button is joined to it.
 T.Menu {
     id: control
+
+    // Joined to the button it opens from, as the menus of the widgets (Dolphin NG's) and the lists of this style's
+    // ComboBox ("riusciamo ad unire i menu al pulsante anche su queste app?", 2026-12-19, the menu of System Settings'
+    // sidebar): right under the button, square where the two meet, its other top corner as round as the step. The
+    // Kirigami plugin tells the button, which the widget style then draws as the top of the one shape
+    // (Style::drawPanelButtonToolPrimitive). "left": the menu starts at the button's left side; "right": it ends at the
+    // button's right side (no room at the right). Not a submenu (its parent is an item of the menu above), nor where
+    // there is no room under the button: there it opens as it did.
+    property string ngJoined: ""
+    readonly property real ngStep: ngJoined === "" || !parent ? 0 : Math.max(0, width - parent.width)
+
+    function ngPlace() {
+        ngJoined = "";
+        const b = parent;
+        if (!b || !(b instanceof T.AbstractButton) || b instanceof T.MenuItem) {
+            return;
+        }
+        const overlay = b.T.Overlay.overlay;
+        if (!overlay) {
+            return;
+        }
+        const at = b.mapToItem(overlay, 0, 0);
+        const w = Math.max(width, implicitWidth);
+        if (at.y + b.height + implicitHeight > overlay.height) {
+            return;
+        }
+        const right = at.x + w > overlay.width && at.x + b.width - w >= 0;
+        x = right ? b.width - w : 0;
+        y = b.height;
+        ngJoined = right ? "right" : "left";
+    }
+    onAboutToShow: ngPlace()
+    onClosed: ngJoined = ""
 
     z: Kirigami.OverlayZStacking.z
 
@@ -131,13 +165,16 @@ T.Menu {
         radius: Kirigami.Units.cornerRadius
         implicitWidth: Kirigami.Units.gridUnit * 8
         color: Kirigami.Theme.backgroundColor
+        // (joined: square where it meets the button, its other top corner as round as the step)
+        corners.topLeftRadius: control.ngJoined === "left" ? 0 : control.ngJoined === "right" ? Math.min(12, control.ngStep) : -1
+        corners.topRightRadius: control.ngJoined === "right" ? 0 : control.ngJoined === "left" ? Math.min(12, control.ngStep) : -1
 
         border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-        border.width: 1
+        border.width: control.ngJoined === "" ? 1 : 0
 
         shadow.xOffset: 0
         shadow.yOffset: 2
         shadow.color: Qt.rgba(0, 0, 0, 0.3)
-        shadow.size: 8
+        shadow.size: control.ngJoined === "" ? 8 : 0
     }
 }

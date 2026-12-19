@@ -6804,6 +6804,29 @@ bool Style::drawPanelButtonCommandPrimitive(const QStyleOption *option, QPainter
 //______________________________________________________________
 bool Style::drawPanelButtonToolPrimitive(const QStyleOption *option, QPainter *painter, const QWidget *widget) const
 {
+    // a button of Qt Quick with its menu open and joined under it (Menu.qml of org.kde.breezeng places the menu, the
+    // Kirigami plugin marks the button, "left" or "right" as the menu lies): the top of the one shape, the menus' sheet,
+    // as a select of Qt Quick with its list open (drawComboBoxComplexControl)
+    if (_helper->isAurora() && isQtQuickControl(option, widget) && option->styleObject) {
+        const QObject *control = option->styleObject->property("control").value<QObject *>();
+        if (control && !control->property("_breeze_ng_menu_joined").toString().isEmpty()) {
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            const QRectF r(option->rect);
+            const qreal radius = qMin(r.height() / 2.0, 12.0);
+            QPainterPath shape;
+            shape.moveTo(r.left(), r.bottom() + 1);
+            shape.lineTo(r.left(), r.top() + radius);
+            shape.arcTo(QRectF(r.left(), r.top(), 2 * radius, 2 * radius), 180, -90);
+            shape.lineTo(r.right() - radius, r.top());
+            shape.arcTo(QRectF(r.right() - 2 * radius, r.top(), 2 * radius, 2 * radius), 90, -90);
+            shape.lineTo(r.right(), r.bottom() + 1);
+            shape.closeSubpath();
+            painter->fillPath(shape, ngMenuSheetColour());
+            painter->restore();
+            return true;
+        }
+    }
     // button state
     bool enabled = option->state & QStyle::State_Enabled;
     bool activeFocus = option->state & QStyle::State_HasFocus;
