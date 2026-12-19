@@ -447,7 +447,7 @@ Qt::Edges Helper::sideCardEdges(const QWidget *host, const QRectF &rect) const
 {
     Qt::Edges edges;
     const QWidget *window = host ? host->window() : nullptr;
-    if (!StyleConfigData::sidebarFlush() || !window) {
+    if (!sidebarFlush() || !window) {
         return edges;
     }
     // (the top is never one: a sidebar ends under a title bar or a tool bar, and keeps its rounded corners there)
@@ -479,8 +479,15 @@ void Helper::renderAuroraSideCard(QPainter *painter, const QRectF &rect, const Q
     // (SidebarFlush: on the sides that lie on the window's edges the card runs past them, its corners out of sight,
     // as Dolphin NG's panels with PANELS_EDGE=flush)
     painter->setClipRect(rect, Qt::IntersectClip);
+    const int look = _aurora ? panelLook() : 0;
+    if (look) {
+        flush = {}; // (in relief the card stands inside the window, its shadow round it)
+    }
     const QRectF card = rect.adjusted((flush & Qt::LeftEdge) ? -radius : inset, (flush & Qt::TopEdge) ? -radius : inset, (flush & Qt::RightEdge) ? radius : -inset,
                                       (flush & Qt::BottomEdge) ? radius : -inset);
+    if (look && inset > 1) {
+        renderPanelShadow(painter, card, radius, isDark(palette));
+    }
     // The sidebars' own opacity (AuroraSidebarOpacity; -1: the scheme's preset, 50 on a dark one and 40 on a light
     // one), as Dolphin NG's panel has it (DolphinDockWidget::paintEvent): the window's glass under the card is
     // thinned to it, or thickened with the window's colour, before the veil. Only Dolphin NG followed the setting:
@@ -507,6 +514,80 @@ void Helper::renderAuroraSideCard(QPainter *painter, const QRectF &rect, const Q
     }
     painter->setBrush(auroraVeilColor(palette, false));
     painter->drawRoundedRect(card, radius, radius);
+    if (look) {
+        renderPanelRelief(painter, card, radius, isDark(palette), look);
+    }
+    painter->restore();
+}
+
+int Helper::panelLook() const
+{
+    const QString look = StyleConfigData::panelLook();
+    return look == QLatin1String("raised") ? 1 : look == QLatin1String("tinted") ? 2 : 0;
+}
+
+bool Helper::sidebarFlush() const
+{
+    return StyleConfigData::sidebarFlush() && panelLook() == 0;
+}
+
+// The panels in relief (PanelLook, 2026-12-19: "per dare più tridimensionalità alla finestra, possiamo fare i pannelli
+// come quelli dell'immagine?", Windows 11's Photos; "pannelli intendo le sidebar e i contenitori dei menu"; mock-ups A
+// and C of https://claude.ai/artifact/Foi7akqjN5GdAd2QuGihdh). A soft shadow round the card, more below it, drawn only
+// outside it and inside the few pixels the card stands in from its panel's edges.
+void Helper::renderPanelShadow(QPainter *painter, const QRectF &card, qreal radius, bool dark) const
+{
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setPen(Qt::NoPen);
+    QPainterPath outside;
+    outside.addRect(card.adjusted(-12, -12, 12, 12));
+    QPainterPath inside;
+    inside.addRoundedRect(card, radius, radius);
+    painter->setClipPath(outside.subtracted(inside), Qt::IntersectClip);
+    const qreal strength = dark ? 1.0 : 0.5;
+    for (int i = 5; i >= 1; --i) {
+        painter->setBrush(QColor::fromRgbF(0, 0, 0, strength * 0.07 * (6 - i) / 5.0));
+        const qreal side = 0.8 * i;
+        painter->drawRoundedRect(card.adjusted(-side, -0.4 * i, side, 1.2 * i), radius + side, radius + side);
+    }
+    painter->restore();
+}
+
+// over the card: its sheet a little lighter at the top ("tinted": Aurora's second colour towards the foot), a hairline
+// round it, and a faint line along its top edge, fading at the ends (no white sheen: "troppo glossy")
+void Helper::renderPanelRelief(QPainter *painter, const QRectF &card, qreal radius, bool dark, int look) const
+{
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
+    QLinearGradient sheet(card.topLeft(), card.bottomLeft());
+    sheet.setColorAt(0.0, dark ? QColor::fromRgbF(1, 1, 1, 0.065) : QColor::fromRgbF(1, 1, 1, 0.50));
+    if (look == 2) {
+        const QPalette app = QApplication::palette();
+        QColor second = auroraSecondOf(auroraAccent(app, 1.0), app);
+        second.setAlphaF(dark ? 0.16 : 0.13);
+        sheet.setColorAt(0.35, dark ? QColor::fromRgbF(1, 1, 1, 0.05) : QColor::fromRgbF(1, 1, 1, 0.42));
+        sheet.setColorAt(1.0, second);
+    } else {
+        sheet.setColorAt(1.0, dark ? QColor::fromRgbF(1, 1, 1, 0.035) : QColor::fromRgbF(1, 1, 1, 0.30));
+    }
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(sheet);
+    painter->drawRoundedRect(card, radius, radius);
+    painter->setBrush(Qt::NoBrush);
+    painter->setPen(QPen(dark ? QColor(255, 255, 255, 20) : QColor(0, 0, 0, 18), 1));
+    painter->drawRoundedRect(card.adjusted(0.5, 0.5, -0.5, -0.5), qMax(0.0, radius - 0.5), qMax(0.0, radius - 0.5));
+    QLinearGradient top(card.topLeft(), card.topRight());
+    const QColor line = dark ? QColor(255, 255, 255, 18) : QColor(255, 255, 255, 190);
+    QColor clear = line;
+    clear.setAlpha(0);
+    top.setColorAt(0.0, clear);
+    top.setColorAt(0.2, line);
+    top.setColorAt(0.8, line);
+    top.setColorAt(1.0, clear);
+    painter->setPen(QPen(QBrush(top), 1));
+    painter->drawLine(QPointF(card.left() + radius, card.top() + 1.5), QPointF(card.right() - radius, card.top() + 1.5));
     painter->restore();
 }
 
@@ -1785,6 +1866,43 @@ void Helper::renderMenuFrame(QPainter *painter, const QRectF &rect, const QColor
         painter->drawRoundedRect(frameRect, radius, radius);
         if (edgeOnSheet && color.isValid()) {
             painter->setBrush(color); // (for the grain's test below, which only reads it)
+        }
+        // Breeze NG Aurora, panels in relief (PanelLook): the menu is of the same family as the sidebars' cards, its
+        // sheet lighter at the top, a faint line along its top edge
+        if (_aurora && color.isValid()) {
+            if (const int look = panelLook()) {
+                painter->save();
+                QPainterPath shape;
+                shape.addRoundedRect(frameRect, radius, radius);
+                painter->setClipPath(shape, Qt::IntersectClip);
+                painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
+                const bool darkMenu = color.lightnessF() < 0.5;
+                QLinearGradient sheet(frameRect.topLeft(), frameRect.bottomLeft());
+                sheet.setColorAt(0.0, darkMenu ? QColor::fromRgbF(1, 1, 1, 0.06) : QColor::fromRgbF(1, 1, 1, 0.45));
+                if (look == 2) {
+                    const QPalette app = QApplication::palette();
+                    QColor second = auroraSecondOf(auroraAccent(app, 1.0), app);
+                    second.setAlphaF(darkMenu ? 0.15 : 0.12);
+                    sheet.setColorAt(0.4, darkMenu ? QColor::fromRgbF(1, 1, 1, 0.04) : QColor::fromRgbF(1, 1, 1, 0.36));
+                    sheet.setColorAt(1.0, second);
+                } else {
+                    sheet.setColorAt(1.0, darkMenu ? QColor::fromRgbF(1, 1, 1, 0.015) : QColor::fromRgbF(1, 1, 1, 0.20));
+                }
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(sheet);
+                painter->drawRect(frameRect.adjusted(-1, -1, 1, 1));
+                QLinearGradient top(frameRect.topLeft(), frameRect.topRight());
+                const QColor line = darkMenu ? QColor(255, 255, 255, 20) : QColor(255, 255, 255, 190);
+                QColor clear = line;
+                clear.setAlpha(0);
+                top.setColorAt(0.0, clear);
+                top.setColorAt(0.2, line);
+                top.setColorAt(0.8, line);
+                top.setColorAt(1.0, clear);
+                painter->setPen(QPen(QBrush(top), 1));
+                painter->drawLine(QPointF(frameRect.left() + radius, frameRect.top() + 1.5), QPointF(frameRect.right() - radius, frameRect.top() + 1.5));
+                painter->restore();
+            }
         }
         // Breeze NG Aurora: the menu has the windows' grain too (the same tile, so that both look of one material)
         if (_aurora && color.isValid()) {

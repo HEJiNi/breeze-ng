@@ -218,6 +218,14 @@ public:
     /** the sides of a sidebar's card that lie on its window's edges (SidebarFlush; none when the option is off) */
     Qt::Edges sideCardEdges(const QWidget *host, const QRectF &rect) const;
 
+    /** Breeze NG: the panels' relief (PanelLook): 0 flat, 1 raised, 2 tinted */
+    int panelLook() const;
+    /** SidebarFlush as it applies: never with the panels in relief, which stand inside the window */
+    bool sidebarFlush() const;
+    /** the shadow under a panel in relief, outside its card only, and its lighter sheet, hairline and top edge */
+    void renderPanelShadow(QPainter *painter, const QRectF &card, qreal radius, bool dark) const;
+    void renderPanelRelief(QPainter *painter, const QRectF &card, qreal radius, bool dark, int look) const;
+
     //* Breeze NG Aurora: a tab of a page as a segment of a segmented control (\a rect: the tab's own rectangle)
     void renderSegmentTab(QPainter *painter, const QRectF &rect, const QPalette &palette, bool selected, bool first, bool last) const;
     void renderSegmentTrack(QPainter *painter, const QRectF &rect, const QPalette &palette) const;

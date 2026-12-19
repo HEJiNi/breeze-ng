@@ -11968,5 +11968,5 @@ void Breeze::Style::ngPaintJoinedSheet(QPainter *painter, const QRectF &rect, QW
 
 void Breeze::Style::ngPaintSideCardEdges(QPainter *painter, const QRectF &rect, const QPalette &palette, int edges) const
 {
-    _helper->renderAuroraSideCard(painter, rect, palette, StyleConfigData::sidebarFlush() ? Qt::Edges(edges) : Qt::Edges());
+    _helper->renderAuroraSideCard(painter, rect, palette, _helper->sidebarFlush() ? Qt::Edges(edges) : Qt::Edges());
 }
