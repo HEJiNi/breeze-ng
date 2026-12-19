@@ -2246,6 +2246,7 @@ enum Extra {
     XExclude, // the programs' ids, one a line
     XTitleAlignment,
     XButtonSize,
+    XTitleBarPadding,
     XOutlineClose,
     XGradient,
     XOutline,
@@ -2305,6 +2306,7 @@ QStringList extraSaved(bool defaults = false)
     values << (defaults ? QString() : launch.readEntry("Exclude", QStringList()).join(QLatin1Char('\n')));
     values << QString::number(decoration.titleAlignment());
     values << QString::number(decoration.buttonSize());
+    values << QString::number(qBound(0, decoration.titleBarPadding(), 16));
     values << ngFlag(decoration.outlineCloseButton());
     values << ngFlag(decoration.drawBackgroundGradient());
     values << ngFlag(decoration.outlineEnabled());
@@ -2338,6 +2340,7 @@ void extraSave(const QStringList &values)
     decoration.load();
     decoration.setTitleAlignment(values.at(XTitleAlignment).toInt());
     decoration.setButtonSize(values.at(XButtonSize).toInt());
+    decoration.setTitleBarPadding(qBound(0, values.at(XTitleBarPadding).toInt(), 16));
     decoration.setOutlineCloseButton(on(XOutlineClose));
     decoration.setDrawBackgroundGradient(on(XGradient));
     decoration.setOutlineEnabled(on(XOutline));
@@ -3091,6 +3094,13 @@ QWidget *StyleConfig::pageWindows()
                                    {ngText("Left", "Sinistra"), ngText("Centre", "Centro"), ngText("Centre (full width)", "Centro (tutta la larghezza)"), ngText("Right", "Destra")});
         m_buttonSize = segment(s, ngText("Button size", "Dimensione dei pulsanti"), QString(),
                                {ngText("Tiny", "Minuscoli"), ngTextc("size of the buttons", "Small", "Piccoli"), ngTextc("size of the buttons", "Medium", "Medi"), ngTextc("size of the buttons", "Large", "Grandi"), ngTextc("size of the buttons", "Very large", "Molto grandi")});
+        m_titleBarPadding = sliderIn(s,
+                                     ngText("Title bar vertical padding", "Spazio verticale nella barra del titolo"),
+                                     ngText("Space above and below the title and buttons. Standard Breeze is 4 px; Breeze NG default is 9 px.",
+                                            "Spazio sopra e sotto il titolo e i pulsanti. Breeze standard è 4 px; il valore predefinito di Breeze NG è 9 px."),
+                                     0,
+                                     16,
+                                     &m_titleBarPaddingValue);
         m_outlineClose = toggle(s, ngText("A circle around the close button", "Cerchio attorno al pulsante di chiusura"));
         m_backgroundGradient = toggle(s, ngText("Background gradient in the title bar", "Sfumatura di sfondo nella barra"));
     }
@@ -3424,6 +3434,7 @@ QStringList StyleConfig::extraShown() const
     values << excluded.join(QLatin1Char('\n'));
     values << QString::number(m_titleAlignment->currentIndex());
     values << QString::number(m_buttonSize->currentIndex());
+    values << QString::number(m_titleBarPadding->value());
     values << ngFlag(m_outlineClose->isChecked());
     values << ngFlag(m_backgroundGradient->isChecked());
     values << ngFlag(m_outline->isChecked());
@@ -3454,6 +3465,7 @@ void StyleConfig::showExtra(const QStringList &values)
     }
     m_titleAlignment->setCurrentIndex(values.at(XTitleAlignment).toInt());
     m_buttonSize->setCurrentIndex(values.at(XButtonSize).toInt());
+    m_titleBarPadding->setValue(qBound(0, values.at(XTitleBarPadding).toInt(), 16));
     m_outlineClose->setChecked(on(XOutlineClose));
     m_backgroundGradient->setChecked(on(XGradient));
     m_outline->setChecked(on(XOutline));
@@ -3809,6 +3821,7 @@ void StyleConfig::updateChanged()
     m_plasmaPanelDesktopValue->setText(QStringLiteral("%1 %").arg(m_plasmaPanelDesktop->value()));
     m_blurStrengthValue->setText(QString::number(m_blurStrength->value()));
     m_shadowStrengthValue->setText(QStringLiteral("%1 %").arg(qRound(m_shadowStrength->value() * 100.0 / 255.0)));
+    m_titleBarPaddingValue->setText(QStringLiteral("%1 px").arg(m_titleBarPadding->value()));
     m_launchDelayValue->setText(m_launchDelay->value() == 0 ? ngText("At once", "Subito") : QStringLiteral("%1 ms").arg(m_launchDelay->value()));
     const bool aurora = auroraChosen(), glass = glassChosen();
     // what is Aurora's is there to be seen, but not to be set, in the other looks; so is the glass's in Soft

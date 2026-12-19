@@ -344,8 +344,9 @@ bool Decoration::init()
     connect(s.get(), &KDecoration3::DecorationSettings::decorationButtonsRightChanged, this, &Decoration::updateButtonsGeometryDelayed);
 
     // full reconfiguration
-    connect(s.get(), &KDecoration3::DecorationSettings::reconfigured, this, &Decoration::reconfigure);
+    // Breeze NG: reload SettingsProvider before Decoration::reconfigure so bordersFor() sees the new values immediately
     connect(s.get(), &KDecoration3::DecorationSettings::reconfigured, SettingsProvider::self(), &SettingsProvider::reconfigure, Qt::UniqueConnection);
+    connect(s.get(), &KDecoration3::DecorationSettings::reconfigured, this, &Decoration::reconfigure);
     connect(s.get(), &KDecoration3::DecorationSettings::reconfigured, this, &Decoration::updateButtonsGeometryDelayed);
 
     connect(window(), &KDecoration3::DecoratedWindow::activeChanged, this, &Decoration::recalculateBorders);
@@ -440,10 +441,12 @@ void Decoration::updateTitleBar()
     // The titlebar rect has margins around it so the window can be resized by dragging a decoration edge.
     auto s = settings();
     const bool maximized = isMaximized();
+    // Breeze NG: keep a 2..4 px top resize strip even if the user sets very small or very large title bar padding
+    const qreal topResizeMargin = qBound<qreal>(s->smallSpacing(), titleBarVerticalPadding(), s->smallSpacing() * 2);
     const qreal width = maximized ? window()->width() : window()->width() - 2 * s->smallSpacing() * Metrics::TitleBar_SideMargin;
-    const qreal height = (maximized || isTopEdge()) ? borderTop() : borderTop() - s->smallSpacing() * Metrics::TitleBar_TopMargin;
+    const qreal height = (maximized || isTopEdge()) ? borderTop() : borderTop() - topResizeMargin;
     const qreal x = maximized ? 0 : s->smallSpacing() * Metrics::TitleBar_SideMargin;
-    const qreal y = (maximized || isTopEdge()) ? 0 : s->smallSpacing() * Metrics::TitleBar_TopMargin;
+    const qreal y = (maximized || isTopEdge()) ? 0 : topResizeMargin;
     setTitleBar(QRectF(x, y, width, height));
 
     // Breeze NG Glass: ask the compositor to blur what lies behind the translucent frame
@@ -788,6 +791,11 @@ void Decoration::reconfigure()
     // borders
     recalculateBorders();
 
+    // Breeze NG: reposition buttons when padding or button size changed via DBus reconfigure
+    if (m_leftButtons && m_rightButtons) {
+        updateButtonsGeometryDelayed();
+    }
+
     // shadow
     updateShadow();
 }
@@ -805,12 +813,9 @@ QMarginsF Decoration::bordersFor(qreal scale) const
         QFontMetrics fm(settings()->font());
         top += KDecoration3::snapToPixelGrid(std::max(fm.height(), buttonSize()), scale);
 
-        // padding below
-        const int baseSize = settings()->smallSpacing();
-        top += KDecoration3::snapToPixelGrid(baseSize * Metrics::TitleBar_BottomMargin, scale);
-
-        // padding above
-        top += KDecoration3::snapToPixelGrid(baseSize * Metrics::TitleBar_TopMargin, scale);
+        // Breeze NG: configurable vertical padding above and below the title bar contents
+        const qreal vMargin = KDecoration3::snapToPixelGrid(titleBarVerticalPadding(), scale);
+        top += 2 * vMargin;
     }
     return QMarginsF(left, top, right, bottom);
 }
@@ -906,12 +911,15 @@ void Decoration::updateButtonsGeometry()
 {
     const auto s = settings();
 
+    // Breeze NG: use configurable vertical padding and centre buttons vertically when smaller than the title font
+    const int topPad = titleBarVerticalPadding() + qMax(0, qRound((captionHeight() - buttonSize()) / 2.0));
+
     // adjust button position
     const auto buttonList = m_leftButtons->buttons() + m_rightButtons->buttons();
     for (KDecoration3::DecorationButton *button : buttonList) {
         auto btn = static_cast<Button *>(button);
 
-        const int verticalOffset = (isTopEdge() ? s->smallSpacing() * Metrics::TitleBar_TopMargin : 0);
+        const int verticalOffset = (isTopEdge() ? topPad : 0);
 
         const QSizeF preferredSize = btn->preferredSize();
         const int bHeight = preferredSize.height() + verticalOffset;
@@ -927,7 +935,7 @@ void Decoration::updateButtonsGeometry()
         m_leftButtons->setSpacing(s->smallSpacing() * Metrics::TitleBar_ButtonSpacing);
 
         // padding
-        const int vPadding = isTopEdge() ? 0 : s->smallSpacing() * Metrics::TitleBar_TopMargin;
+        const int vPadding = isTopEdge() ? 0 : topPad;
         const int hPadding = s->smallSpacing() * Metrics::TitleBar_SideMargin;
         if (isLeftEdge()) {
             // add offsets on the side buttons, to preserve padding, but satisfy Fitts law
@@ -951,7 +959,7 @@ void Decoration::updateButtonsGeometry()
         m_rightButtons->setSpacing(s->smallSpacing() * Metrics::TitleBar_ButtonSpacing);
 
         // padding
-        const int vPadding = isTopEdge() ? 0 : s->smallSpacing() * Metrics::TitleBar_TopMargin;
+        const int vPadding = isTopEdge() ? 0 : topPad;
         const int hPadding = s->smallSpacing() * Metrics::TitleBar_SideMargin;
         if (isRightEdge()) {
             auto button = static_cast<Button *>(m_rightButtons->buttons().back());
@@ -1257,9 +1265,20 @@ int Decoration::buttonSize() const
 }
 
 //________________________________________________________________
+int Decoration::titleBarVerticalPadding() const
+{
+    // Breeze NG: configurable vertical padding per side (logical pixels)
+    return m_internalSettings ? qBound(0, m_internalSettings->titleBarPadding(), 16) : Metrics::TitleBar_TopMargin * settings()->smallSpacing();
+}
+
+//________________________________________________________________
 qreal Decoration::captionHeight() const
 {
-    return hideTitleBar() ? borderTop() : borderTop() - settings()->smallSpacing() * (Metrics::TitleBar_BottomMargin + Metrics::TitleBar_TopMargin);
+    if (hideTitleBar()) {
+        return borderTop();
+    }
+    const qreal vMargin = KDecoration3::snapToPixelGrid(titleBarVerticalPadding(), window()->scale());
+    return borderTop() - 2 * vMargin;
 }
 
 //________________________________________________________________
@@ -1279,7 +1298,7 @@ QPair<QRectF, Qt::Alignment> Decoration::captionRect() const
                                                                         + Metrics::TitleBar_SideMargin * settings()->smallSpacing(),
                                                                 window()->scale());
 
-        const qreal yOffset = KDecoration3::snapToPixelGrid(settings()->smallSpacing() * Metrics::TitleBar_TopMargin, window()->scale());
+        const qreal yOffset = KDecoration3::snapToPixelGrid(titleBarVerticalPadding(), window()->scale());
         const QRectF maxRect(leftOffset, yOffset, size().width() - leftOffset - rightOffset, captionHeight());
 
         switch (m_internalSettings->titleAlignment()) {

@@ -215,6 +215,8 @@ private:
     NgChoice *m_titleTone = nullptr; // [Common] TitleTone: the bar continues the window (0) or is the theme's (1)
     NgChoice *m_titleAlignment = nullptr; // the window decoration's own options
     NgChoice *m_buttonSize = nullptr;
+    QSlider *m_titleBarPadding = nullptr;
+    QLabel *m_titleBarPaddingValue = nullptr;
     QCheckBox *m_outlineClose = nullptr;
     QCheckBox *m_backgroundGradient = nullptr;
     NgChoice *m_shadowSize = nullptr;
