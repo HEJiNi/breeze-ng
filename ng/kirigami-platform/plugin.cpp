@@ -1243,6 +1243,17 @@ bool compactSide()
     return on;
 }
 
+// Breeze NG's panels in relief (PanelLook, Aurora): the sidebar's card stands inside the window, with its shadow
+bool panelsInRelief()
+{
+    static const bool on = [] {
+        const KConfigGroup common = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common"));
+        const QString look = common.readEntry("PanelLook", QString());
+        return common.readEntry("Variant", QString()) == QLatin1String("Aurora") && (look == QLatin1String("raised") || look == QLatin1String("tinted"));
+    }();
+    return on;
+}
+
 void giveAir(QObject *owner, bool drawer = false)
 {
     owner->setProperty("_breeze_ng_air", true);
@@ -1387,10 +1398,69 @@ static void drawerExtras(QQuickItem *row, QObject *notifier)
             if (!up->property("_breeze_ng_side_carded").toBool()) {
                 up->setProperty("_breeze_ng_side_carded", true);
                 new SideCard(up, notifier);
+                // (in relief the card stands 6 px inside the drawer: its content, the search field of System Settings'
+                // header first, would lie on the card's edge, "c'è bisogno di un po' di margin intorno alla ricerca",
+                // 2026-12-19. The drawer's padding grows by as much)
+                if (panelsInRelief()) {
+                    for (const char *name : {"leftPadding", "rightPadding", "topPadding", "bottomPadding"}) {
+                        QQmlProperty padding(up, QString::fromLatin1(name));
+                        if (padding.isValid()) {
+                            padding.write(padding.read().toReal() + 6.0);
+                        }
+                    }
+                }
             }
             break;
         }
     }
+}
+
+// Panels in relief (PanelLook): the widget style lays the card of a sidebar view 6 px inside the view when the view lies
+// on its window's side, and the view's content ran to its own edges: System Settings' search field lay on the card's
+// edge ("c'è bisogno di un po' di margin intorno alla ricerca in alto nella sidebar", 2026-12-19). The view's root item
+// is kept 6 px in from every side, inside the card.
+static void insetSideRoot(QQuickWindow *window)
+{
+    if (!window || window->property("_breeze_ng_relief_inset").toBool()) {
+        return;
+    }
+    QPoint offset;
+    const QWindow *host = QQuickRenderControl::renderWindowFor(window, &offset);
+    if (!host || host == window || !(offset.x() <= 8 || offset.x() + window->width() >= host->width() - 8)) {
+        return; // (a list inside a page: its card is the whole view, the content already inside it)
+    }
+    QQuickItem *content = window->contentItem();
+    QQuickItem *root = nullptr;
+    const auto children = content ? content->childItems() : QList<QQuickItem *>();
+    for (QQuickItem *child : children) {
+        if (child->width() >= content->width() - 1 && child->height() >= content->height() - 1) {
+            root = child;
+            break;
+        }
+    }
+    if (!root) {
+        return;
+    }
+    window->setProperty("_breeze_ng_relief_inset", true);
+    const QPointer<QQuickItem> rootGuard(root);
+    auto fit = [rootGuard, content] {
+        if (!rootGuard) {
+            return;
+        }
+        const qreal m = 6;
+        const QPointF at(m, m);
+        const QSizeF size(qMax(0.0, content->width() - 2 * m), qMax(0.0, content->height() - 2 * m));
+        if (rootGuard->position() != at || rootGuard->size() != size) {
+            rootGuard->setPosition(at);
+            rootGuard->setSize(size);
+        }
+    };
+    // (the view sizes its root to itself at each resize: taken back in at once)
+    QObject::connect(content, &QQuickItem::widthChanged, root, fit);
+    QObject::connect(content, &QQuickItem::heightChanged, root, fit);
+    QObject::connect(root, &QQuickItem::widthChanged, root, fit);
+    QObject::connect(root, &QQuickItem::heightChanged, root, fit);
+    fit();
 }
 
 void sideRowAir(QObject *owner, QObject *notifier)
@@ -1400,6 +1470,9 @@ void sideRowAir(QObject *owner, QObject *notifier)
     }
     const auto item = qobject_cast<QQuickItem *>(owner);
     QQuickWindow *window = item ? item->window() : nullptr;
+    if (window && panelsInRelief() && sideView(owner)) {
+        insetSideRoot(window);
+    }
     if (!window || hasHook(window, 1)) {
         return;
     }
