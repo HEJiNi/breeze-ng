@@ -42,7 +42,7 @@ override_dh_auto_install:
 		python3 ng/plasma-style/make-plasma-style.py $$v $(PKG)/usr/share/plasma/desktoptheme/breeze-ng-$$v || exit 1; \
 	done
 	install -Dm644 -t $(PKG)/usr/share/color-schemes ng/color-schemes/BreezeNG.colors ng/color-schemes/BreezeNGLight.colors \
-		ng/color-schemes/BreezeNGCode.colors ng/color-schemes/BreezeNGGrey.colors
+		ng/color-schemes/BreezeNGCode.colors ng/color-schemes/BreezeNGGrey.colors ng/color-schemes/BreezeNGBlack.colors
 	install -Dm644 kstyle/breezeng.themerc $(PKG)/usr/share/kstyle/themes/breezeng.themerc
 	mkdir -p $(PKG)/usr/share/plasma/look-and-feel
 	cp -a ng/look-and-feel/org.morzilla.breezeng.* $(PKG)/usr/share/plasma/look-and-feel/
