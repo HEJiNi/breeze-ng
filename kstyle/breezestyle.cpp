@@ -3547,7 +3547,15 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         ngAnchorPopupToButton(popup, button, buttonRect, menuEdge == Qt::TopEdge);
         ngUpdateJoinSpan(popup);
         QColor outline;
-        const QColor sheet = _helper->menuSheet(popup->palette(), _helper->hasAlphaChannel(popup), &outline, true);
+        QColor sheet = _helper->menuSheet(popup->palette(), _helper->hasAlphaChannel(popup), &outline, true);
+        if (_helper->isAurora() && _helper->panelLook() != 0) {
+            // (panels in relief: the menu's sheet is lighter at its top, Helper::renderMenuFrame; the button joined to
+            // it takes that tone, or it read a step darker than the menu under it)
+            const qreal white = sheet.lightnessF() < 0.5 ? 0.06 : 0.45;
+            const qreal a = sheet.alphaF(), out = white + a * (1.0 - white);
+            sheet = QColor::fromRgbF((white + sheet.redF() * a * (1.0 - white)) / out, (white + sheet.greenF() * a * (1.0 - white)) / out,
+                                     (white + sheet.blueF() * a * (1.0 - white)) / out, out);
+        }
         if (quickButton) {
             // (the button of Qt Quick is drawn by the style through its style item: told by the plugin, which draws it
             // again, Style::drawPanelButtonToolPrimitive. Let go when the menu hides)
