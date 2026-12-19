@@ -8694,8 +8694,15 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
         // Breeze NG: the current item sits on the accent, a solid rounded block without outline
         auto color = palette.color(QPalette::Highlight);
         color.setAlphaF(sunken ? 0.40 : 0.26);
+        QBrush brush(color);
         if (_helper->isAurora()) {
             color = _helper->auroraSelection(QApplication::palette(), sunken ? 0.08 : 0.0);
+            // (in the gradient of the two colours, across the entry, as a slider's filled part: "la selezione delle
+            // entry nei menu può essere fatta come gli slider, con un gradiente dei due colori accent?", 2026-12-19.
+            // The menus of Qt Quick too: their entry is drawn here, MenuItem.qml of org.kde.breezeng)
+            const QRectF across(rect);
+            brush = _helper->auroraFillBrush(color, option->direction == Qt::RightToLeft ? across.topRight() : across.topLeft(),
+                                             option->direction == Qt::RightToLeft ? across.topLeft() : across.topRight(), QApplication::palette());
         }
         const QColor outlineColor(0, 0, 0, 0);
 
@@ -8717,7 +8724,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
             }
         }
 
-        _helper->renderFocusRect(painter, rect, color, outlineColor, SideTop | SideBottom | SideLeft | SideRight);
+        _helper->renderFocusRect(painter, rect, brush, outlineColor, SideTop | SideBottom | SideLeft | SideRight);
     }
 
     // get rect available for contents
