@@ -1167,6 +1167,11 @@ QColor Helper::inputBackground(const QPalette &palette) const
     if (qAbs(base.lightnessF() - window.lightnessF()) < 0.045 && window.lightnessF() > 0.5) {
         return window.lightnessF() < 0.95 ? KColorUtils::mix(window, QColor(255, 255, 255), 0.8) : QColor(255, 255, 255);
     }
+    // Breeze NG: on a pure-black scheme where fields and window share the same ground, lift the field slightly so
+    // it stays visible without rims in Soft
+    if (qAbs(base.lightnessF() - window.lightnessF()) < 0.01 && window.lightnessF() < 0.05) {
+        return KColorUtils::mix(window, ink(palette), 0.07);
+    }
     return base;
 }
 
