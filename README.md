@@ -1,3 +1,15 @@
+> **Fork (`HEJiNi/breeze-ng`)**: Personal fork of [Morzilla/breeze-ng](https://github.com/Morzilla/breeze-ng). Both earlier additions (**title bar vertical padding** and **Breeze NG Black**) have been merged upstream (#27, #28).
+>
+> To install this fork directly from source into `~/.local/breeze-ng`:
+> ```sh
+> git clone --branch ng https://github.com/HEJiNi/breeze-ng.git ~/.local/src/breeze-ng
+> ~/.local/src/breeze-ng/ng/breeze-ng build
+> ~/.local/src/breeze-ng/ng/breeze-ng env
+> ```
+> Or use the installer one-liners in [NG.md](NG.md#everything-at-once) (the Fedora COPR and Kubuntu PPA below track upstream `Morzilla/breeze-ng`).
+>
+> ---
+>
 > **Fedora 44 and 45: there are ready-made packages on COPR**, no building needed:
 > 
 > ```

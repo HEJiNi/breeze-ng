@@ -10,7 +10,7 @@
 # this computer for Dolphin NG's "Transcribe".
 #
 #   ng/install-desktop.sh                 from a clone of breeze-ng
-#   bash <(curl -fsSL https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/install-desktop.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/HEJiNi/breeze-ng/ng/ng/install-desktop.sh)
 #
 # Run without options it asks what to install (everything but the optional parts is preselected) and whether to switch
 # the desktop to it. Nothing of your distribution is replaced: its Dolphin and its Breeze stay as they are.
@@ -1217,13 +1217,16 @@ shell_word() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; } # a 
 fetch() { # name branch
     # the sources here are the installer's own copy: brought to the branch's last commit whatever happened to them (a
     # "git pull --ff-only" that failed left the old copy in place, and the old version was built again without a word)
+    local owner="Morzilla"
+    [ "$1" = "breeze-ng" ] && owner="HEJiNi"
+    local url="https://github.com/$owner/$1.git"
     local dir="$SRC/$1" from=",${NG_SOURCES:-},"
     # (another branch, or a clone, for tests: see NG_SOURCES at the top. One that cannot be had is a failure: what was
     # there before is not what was asked for)
     case "$from" in
         *",$1="*)
             from="${from#*",$1="}"; from="${from%%,*}"
-            [ -d "$dir/.git" ] || { git init --quiet "$dir" && git -C "$dir" remote add origin "https://github.com/Morzilla/$1.git"; } || return 1
+            [ -d "$dir/.git" ] || { git init --quiet "$dir" && git -C "$dir" remote add origin "$url"; } || return 1
             case "$from" in
                 /*) git -C "$dir" fetch --quiet --depth 1 "$from" HEAD ;;
                 *) git -C "$dir" fetch --quiet --depth 1 origin "$from" ;;
@@ -1232,6 +1235,7 @@ fetch() { # name branch
             return 0 ;;
     esac
     if [ -d "$dir/.git" ]; then
+        git -C "$dir" remote set-url origin "$url" 2>/dev/null || true
         if git -C "$dir" fetch --quiet --depth 1 origin "$2" && git -C "$dir" reset --quiet --hard FETCH_HEAD; then
             ok "$1 updated to $(git -C "$dir" log -1 --format='%h (%cd)' --date=format:'%Y-%m-%d %H:%M')"
         else
@@ -1239,7 +1243,7 @@ fetch() { # name branch
         fi
     else
         mkdir -p "$SRC"
-        git clone --quiet --depth 1 --branch "$2" "https://github.com/Morzilla/$1.git" "$dir" \
+        git clone --quiet --depth 1 --branch "$2" "$url" "$dir" \
             && ok "$1 downloaded into $dir: $(git -C "$dir" log -1 --format='%h (%cd)' --date=format:'%Y-%m-%d %H:%M')"
     fi
 }

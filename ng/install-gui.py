@@ -29,7 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # --setup: from the package desktop-ng. Everything is installed already; only the page of the look shows, and its
 # button switches the desktop (install-desktop.sh --setup)
 SETUP = "--setup" in sys.argv
-RAW = "https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/"
+RAW = "https://raw.githubusercontent.com/HEJiNi/breeze-ng/ng/ng/"
 
 
 def po_texts(path):

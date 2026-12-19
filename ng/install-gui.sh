@@ -5,12 +5,12 @@
 # Starts the graphical installer of the NG desktop (Dolphin NG, Breeze NG, NeoLine, Dialog NG).
 #
 #   ng/install-gui.sh              from a clone of breeze-ng
-#   bash <(curl -fsSL https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/install-gui.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/HEJiNi/breeze-ng/ng/ng/install-gui.sh)
 #
 # It needs Python 3 with PyQt6 or PySide6. If they are missing it offers to install them, and if that is not
 # possible it falls back to the text installer (install-desktop.sh), which needs nothing but a terminal.
 set -euo pipefail
-RAW="https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng"
+RAW="https://raw.githubusercontent.com/HEJiNi/breeze-ng/ng/ng"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-/nonexistent}")" 2>/dev/null && pwd || true)"
 if [ -n "$HERE" ] && [ -f "$HERE/install-gui.py" ]; then
     DIR="$HERE"

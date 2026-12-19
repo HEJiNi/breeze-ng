@@ -1,5 +1,7 @@
 # Breeze NG
 
+> **Fork note (`HEJiNi/breeze-ng`)**: Personal fork of [Morzilla/breeze-ng](https://github.com/Morzilla/breeze-ng). Both earlier additions (**title bar vertical padding** and **Breeze NG Black**) have been merged upstream (#27, #28).
+
 <img src="ng/logo.png" width="96" align="right" alt="Breeze NG logo">
 
 A fork of KDE's [Breeze](https://invent.kde.org/plasma/breeze) widget style and window decoration with three looks
@@ -29,7 +31,7 @@ desktop (Breeze NG, [Dolphin NG](https://github.com/Morzilla/dolphin-ng), the Ne
 Files, [KWin NG](https://github.com/Morzilla/kwin-ng)), pick a look, and watch it build. Everything goes into your home folder, next to the stock applications, and nothing is replaced:
 
 ```sh
-bash <(curl -fsSL https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/install-gui.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/HEJiNi/breeze-ng/ng/ng/install-gui.sh)
 ```
 
 | | Soft | Glass |
@@ -236,8 +238,8 @@ install and whether to switch the desktop to it; `--yes` runs it without questio
 `--licence` prints the notices (the installer is MIT; Breeze NG and Dolphin NG stay GPL).
 
 ```
-bash <(curl -fsSL https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/install-gui.sh)      # graphical
-bash <(curl -fsSL https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/install-desktop.sh)  # in the terminal
+bash <(curl -fsSL https://raw.githubusercontent.com/HEJiNi/breeze-ng/ng/ng/install-gui.sh)      # graphical
+bash <(curl -fsSL https://raw.githubusercontent.com/HEJiNi/breeze-ng/ng/ng/install-desktop.sh)  # in the terminal
 ```
 
 ### The graphical installer
@@ -372,7 +374,7 @@ the system with sudo: the style and Dolphin NG under `/opt/ng`, icons, colour sc
 is. Nothing of the distribution is overwritten, and `--uninstall` removes it all.
 
 ```sh
-bash <(curl -fsSL https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/install-system.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/HEJiNi/breeze-ng/ng/ng/install-system.sh)
 ```
 
 Both can also install [Better Blur DX](https://github.com/xarblu/kwin-effects-better-blur-dx), the KWin effect the
@@ -397,7 +399,7 @@ Build dependencies are those of Breeze itself (`sudo dnf builddep breeze`, `sudo
 the installers keep them:
 
 ```
-git clone --branch ng https://github.com/Morzilla/breeze-ng.git ~/.local/src/breeze-ng
+git clone --branch ng https://github.com/HEJiNi/breeze-ng.git ~/.local/src/breeze-ng
 ~/.local/src/breeze-ng/ng/breeze-ng build        # cmake + install into ~/.local/breeze-ng, plus the global themes
 ~/.local/src/breeze-ng/ng/breeze-ng env          # QT_PLUGIN_PATH for the session: log out and in once
 ~/.local/src/breeze-ng/ng/breeze-ng use glass    # or: use soft — style, decoration and colours, applied at once

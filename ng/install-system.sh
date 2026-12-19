@@ -5,7 +5,7 @@
 # The NG desktop for every user of this computer: Breeze NG, Dolphin NG and the NeoLine icons, system-wide.
 #
 #   ng/install-system.sh                  from a clone of breeze-ng
-#   bash <(curl -fsSL https://raw.githubusercontent.com/Morzilla/breeze-ng/ng/ng/install-system.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/HEJiNi/breeze-ng/ng/ng/install-system.sh)
 #
 # Everything is built as you, from source; only the copying into the system runs as root (sudo).
 # Nothing of your distribution is overwritten: its Dolphin and its Breeze stay as they are.
@@ -100,16 +100,20 @@ fi
 command -v git >/dev/null || die "git is needed to download the sources (install it, or run without --no-deps on a system with sudo)."
 
 fetch() { # name branch
+    local owner="Morzilla"
+    [ "$1" = "breeze-ng" ] && owner="HEJiNi"
+    local url="https://github.com/$owner/$1.git"
     local dir="$SRC/$1"
     # the sources here are the installer's own copy: brought to the branch's last commit whatever happened to them
     # (another branch checked out, local edits, a pull that could not fast-forward), and the commit built is said
     if [ -d "$dir/.git" ]; then
+        git -C "$dir" remote set-url origin "$url" 2>/dev/null || true
         git -C "$dir" fetch --quiet --depth 1 origin "$2" && git -C "$dir" reset --quiet --hard FETCH_HEAD \
             || die "$1 could not be brought to the last commit of $2 (no network?)"
         ok "$1 updated to $(git -C "$dir" log -1 --format='%h (%cd)' --date=format:'%Y-%m-%d %H:%M')"
     else
         mkdir -p "$SRC"
-        git clone --quiet --depth 1 --branch "$2" "https://github.com/Morzilla/$1.git" "$dir" || die "$1 could not be downloaded"
+        git clone --quiet --depth 1 --branch "$2" "$url" "$dir" || die "$1 could not be downloaded"
         ok "$1 downloaded into $dir: $(git -C "$dir" log -1 --format='%h (%cd)' --date=format:'%Y-%m-%d %H:%M')"
     fi
 }
