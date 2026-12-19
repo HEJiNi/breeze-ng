@@ -526,6 +526,18 @@ int Helper::panelLook() const
     return look == QLatin1String("raised") ? 1 : look == QLatin1String("tinted") ? 2 : 0;
 }
 
+QColor Helper::panelReliefTop(const QColor &sheet) const
+{
+    if (!_aurora || panelLook() == 0 || !sheet.isValid()) {
+        return sheet;
+    }
+    // (the white veil renderMenuFrame lays at a menu's top, over the sheet: 6 % on a dark menu, 45 % on a light one)
+    const qreal white = sheet.lightnessF() < 0.5 ? 0.06 : 0.45;
+    const qreal a = sheet.alphaF(), out = white + a * (1.0 - white);
+    return QColor::fromRgbF((white + sheet.redF() * a * (1.0 - white)) / out, (white + sheet.greenF() * a * (1.0 - white)) / out,
+                            (white + sheet.blueF() * a * (1.0 - white)) / out, out);
+}
+
 bool Helper::sidebarFlush() const
 {
     return StyleConfigData::sidebarFlush() && panelLook() == 0;
