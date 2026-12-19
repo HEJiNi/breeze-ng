@@ -35,7 +35,7 @@ public:
     void paint(QPainter *painter, const QRectF &repaintRegion) override;
 
     //* padding
-    void setPadding(const QMargins &value)
+    void setPadding(const QMarginsF &value)
     {
         m_padding = value;
     }
@@ -105,7 +105,7 @@ private:
     QVariantAnimation *m_animation;
 
     //* padding (for rendering)
-    QMargins m_padding;
+    QMarginsF m_padding;
 
     //* implicit size
     QSizeF m_preferredSize;

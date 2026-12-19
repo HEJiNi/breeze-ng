@@ -99,10 +99,10 @@
       <default>ButtonDefault</default>
     </entry>
 
-    <!-- Breeze NG: vertical padding above and below the title bar contents, in pixels per side (standard Breeze is 4, Breeze NG default is 9) -->
+    <!-- Breeze NG: vertical padding above and below the title bar contents (logical px per side at smallSpacing=2; standard Breeze is 4, Breeze NG default is 9) -->
     <entry name="TitleBarPadding" type="Int">
       <default>9</default>
-      <min>0</min>
+      <min>2</min>
       <max>16</max>
     </entry>
 

@@ -61,7 +61,7 @@ void ConfigWidget::load()
     // assign to ui
     m_ui.titleAlignment->setCurrentIndex(m_internalSettings->titleAlignment());
     m_ui.buttonSize->setCurrentIndex(m_internalSettings->buttonSize());
-    m_ui.titleBarPadding->setValue(qBound(0, m_internalSettings->titleBarPadding(), 16));
+    m_ui.titleBarPadding->setValue(qBound(2, m_internalSettings->titleBarPadding(), 16));
     m_ui.drawBorderOnMaximizedWindows->setChecked(m_internalSettings->drawBorderOnMaximizedWindows());
     m_ui.outlineCloseButton->setChecked(m_internalSettings->outlineCloseButton());
     m_ui.drawBackgroundGradient->setChecked(m_internalSettings->drawBackgroundGradient());

@@ -2306,7 +2306,7 @@ QStringList extraSaved(bool defaults = false)
     values << (defaults ? QString() : launch.readEntry("Exclude", QStringList()).join(QLatin1Char('\n')));
     values << QString::number(decoration.titleAlignment());
     values << QString::number(decoration.buttonSize());
-    values << QString::number(qBound(0, decoration.titleBarPadding(), 16));
+    values << QString::number(qBound(2, decoration.titleBarPadding(), 16));
     values << ngFlag(decoration.outlineCloseButton());
     values << ngFlag(decoration.drawBackgroundGradient());
     values << ngFlag(decoration.outlineEnabled());
@@ -2340,7 +2340,7 @@ void extraSave(const QStringList &values)
     decoration.load();
     decoration.setTitleAlignment(values.at(XTitleAlignment).toInt());
     decoration.setButtonSize(values.at(XButtonSize).toInt());
-    decoration.setTitleBarPadding(qBound(0, values.at(XTitleBarPadding).toInt(), 16));
+    decoration.setTitleBarPadding(qBound(2, values.at(XTitleBarPadding).toInt(), 16));
     decoration.setOutlineCloseButton(on(XOutlineClose));
     decoration.setDrawBackgroundGradient(on(XGradient));
     decoration.setOutlineEnabled(on(XOutline));
@@ -3098,7 +3098,7 @@ QWidget *StyleConfig::pageWindows()
                                      ngText("Title bar vertical padding", "Spazio verticale nella barra del titolo"),
                                      ngText("Space above and below the title and buttons. Standard Breeze is 4 px; Breeze NG default is 9 px.",
                                             "Spazio sopra e sotto il titolo e i pulsanti. Breeze standard è 4 px; il valore predefinito di Breeze NG è 9 px."),
-                                     0,
+                                     2,
                                      16,
                                      &m_titleBarPaddingValue);
         m_outlineClose = toggle(s, ngText("A circle around the close button", "Cerchio attorno al pulsante di chiusura"));
@@ -3465,7 +3465,7 @@ void StyleConfig::showExtra(const QStringList &values)
     }
     m_titleAlignment->setCurrentIndex(values.at(XTitleAlignment).toInt());
     m_buttonSize->setCurrentIndex(values.at(XButtonSize).toInt());
-    m_titleBarPadding->setValue(qBound(0, values.at(XTitleBarPadding).toInt(), 16));
+    m_titleBarPadding->setValue(qBound(2, values.at(XTitleBarPadding).toInt(), 16));
     m_outlineClose->setChecked(on(XOutlineClose));
     m_backgroundGradient->setChecked(on(XGradient));
     m_outline->setChecked(on(XOutline));
