@@ -1189,21 +1189,32 @@ public:
             if (local.x() < 0 || local.y() < 0 || local.x() >= window->width() || local.y() >= window->height()) {
                 continue;
             }
-            // the deepest item there, then up to a button
-            QQuickItem *item = window->contentItem();
-            for (int depth = 0; depth < 64; ++depth) {
-                QQuickItem *child = item->childAt(item->mapFromScene(local).x(), item->mapFromScene(local).y());
-                if (!child) {
-                    break;
+            // every visible button of the view whose rectangle holds the point, the last one drawn (the topmost). Not
+            // QQuickItem::childAt down the tree: it stops at an item of no size that holds others, as layouts and the
+            // header of System Settings' sidebar have, and its button was never reached (2026-12-19)
+            QQuickItem *found = nullptr;
+            std::function<void(QQuickItem *, int)> walk = [&](QQuickItem *node, int depth) {
+                if (!node->isVisible() || node->opacity() <= 0.0 || depth > 80) {
+                    return;
                 }
-                item = child;
+                if (node->inherits("QQuickAbstractButton") && !node->inherits("QQuickMenuItem") && node->width() > 0 && node->height() > 0
+                    && node->mapRectToScene(QRectF(0, 0, node->width(), node->height())).contains(local)) {
+                    found = node;
+                }
+                const auto children = node->childItems();
+                for (QQuickItem *child : children) {
+                    walk(child, depth + 1);
+                }
+            };
+            walk(window->contentItem(), 0);
+            if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG")) {
+                qWarning("breeze-ng quick button at %d,%d: window %dx%d at %d,%d, found %s", global.x(), global.y(), window->width(), window->height(), origin.x(), origin.y(),
+                         found ? found->metaObject()->className() : "none");
             }
-            for (QQuickItem *up = item; up; up = up->parentItem()) {
-                if (up->inherits("QQuickAbstractButton") && !up->inherits("QQuickMenuItem")) {
-                    const QRectF scene = up->mapRectToScene(QRectF(0, 0, up->width(), up->height()));
-                    const QRect onScreen(origin + scene.topLeft().toPoint(), scene.size().toSize());
-                    return {QVariant::fromValue<QObject *>(up), onScreen};
-                }
+            if (found) {
+                const QRectF scene = found->mapRectToScene(QRectF(0, 0, found->width(), found->height()));
+                const QRect onScreen(origin + scene.topLeft().toPoint(), scene.size().toSize());
+                return {QVariant::fromValue<QObject *>(found), onScreen};
             }
         }
         return {};

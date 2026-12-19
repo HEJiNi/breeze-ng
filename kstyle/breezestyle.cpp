@@ -3482,7 +3482,10 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
             // plugin finds it (QuickBridge) and is told to draw it joined; the view it is in stands for it here
             if (!button && _helper->isAurora()) {
                 if (QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>()) {
-                    for (const QPoint &at : {topLeft + QPoint(6, -3), QPoint(topLeft.x() + 6, topLeft.y() + popup->height() + 3)}) {
+                    // (a few points over the menu's top corner, and under its foot for a menu that opens upwards: a round
+                    // button may not reach the menu's very corner, and the menu may stand a pixel or two off)
+                    for (const QPoint &at : {topLeft + QPoint(6, -3), topLeft + QPoint(14, -3), topLeft + QPoint(10, -6), topLeft + QPoint(20, -8),
+                                             QPoint(topLeft.x() + 6, topLeft.y() + popup->height() + 3), QPoint(topLeft.x() + 14, topLeft.y() + popup->height() + 6)}) {
                         QVariantList found;
                         if (QMetaObject::invokeMethod(quick, "ngButtonAt", Qt::DirectConnection, Q_RETURN_ARG(QVariantList, found), Q_ARG(QPoint, at)) && found.size() == 2
                             && QApplication::widgetAt(at)) {
