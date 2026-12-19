@@ -349,7 +349,8 @@ public:
                          const QColor &color,
                          const QColor &outline,
                          bool roundCorners = true,
-                         Qt::Edges seamlessEdges = Qt::Edges(), bool edgeOnSheet = false) const;
+                         Qt::Edges seamlessEdges = Qt::Edges(), bool edgeOnSheet = false,
+                         const QRectF &reliefSpan = QRectF()) const; // (the whole menu, for a piece of it drawn again: its relief's gradient)
 
     QRegion menuFrameRegion(const QWidget *widget); // (a menu, or the list of a select: its window is a menu too)
 

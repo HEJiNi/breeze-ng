@@ -1824,7 +1824,7 @@ void Helper::renderSidePanelFrame(QPainter *painter, const QRectF &rect, const Q
 
 //______________________________________________________________________________
 void Helper::renderMenuFrame(QPainter *painter, const QRectF &rect, const QColor &color, const QColor &outline, bool roundCorners, Qt::Edges seamlessEdges,
-                             bool edgeOnSheet) const
+                             bool edgeOnSheet, const QRectF &reliefSpan) const
 {
     painter->save();
 
@@ -1889,7 +1889,10 @@ void Helper::renderMenuFrame(QPainter *painter, const QRectF &rect, const QColor
                 painter->setClipPath(shape, Qt::IntersectClip);
                 painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
                 const bool darkMenu = color.lightnessF() < 0.5;
-                QLinearGradient sheet(frameRect.topLeft(), frameRect.bottomLeft());
+                // (over the whole menu: a corner drawn again on its own, the square one under a joined button, took the
+                // whole gradient within its few pixels and came out a darker patch, 2026-12-19)
+                const QRectF span = reliefSpan.isValid() ? reliefSpan : frameRect;
+                QLinearGradient sheet(span.topLeft(), span.bottomLeft());
                 sheet.setColorAt(0.0, darkMenu ? QColor::fromRgbF(1, 1, 1, 0.06) : QColor::fromRgbF(1, 1, 1, 0.45));
                 if (look == 2) {
                     const QPalette app = QApplication::palette();

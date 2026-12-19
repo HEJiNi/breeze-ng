@@ -3817,7 +3817,7 @@ void Style::ngRenderPopupPanel(QPainter *painter, const QRect &rect, const QPale
                 painter->setCompositionMode(QPainter::CompositionMode_Source);
                 painter->fillRect(corner, Qt::transparent);
                 painter->setCompositionMode(mode);
-                _helper->renderMenuFrame(painter, corner, background, outline, true, open, true);
+                _helper->renderMenuFrame(painter, corner, background, outline, true, open, true, QRectF(rect));
                 painter->restore();
             };
             const int cornerY = top ? rect.top() : rect.bottom() - radius + 1;
