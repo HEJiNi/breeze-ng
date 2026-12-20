@@ -569,11 +569,15 @@ void Helper::renderPanelShadow(QPainter *painter, const QRectF &card, qreal radi
     QPainterPath inside;
     inside.addRoundedRect(card, radius, radius);
     painter->setClipPath(outside.subtracted(inside), Qt::IntersectClip);
-    const qreal strength = dark ? 1.0 : 0.5;
-    for (int i = 5; i >= 1; --i) {
-        painter->setBrush(QColor::fromRgbF(0, 0, 0, strength * 0.07 * (6 - i) / 5.0));
-        const qreal side = 0.8 * i;
-        painter->drawRoundedRect(card.adjusted(-side, -0.4 * i, side, 1.2 * i), radius + side, radius + side);
+    // (2026-12-20, "un'ombra soft per dare un effetto più morbido": many faint rings falling off smoothly, a little lower
+    // than the card, in the few pixels the card stands in from its panel's edges; it was five rings, a hard edge)
+    const qreal strength = dark ? 1.0 : 0.55;
+    const int reach = 9;
+    for (int i = reach; i >= 1; --i) {
+        const qreal k = 1.0 - qreal(i) / (reach + 1);
+        painter->setBrush(QColor::fromRgbF(0, 0, 0, strength * 0.034 * k * k));
+        const qreal side = 0.66 * i;
+        painter->drawRoundedRect(card.adjusted(-side, -0.5 * side + 1, side, side + 1.5), radius + side, radius + side);
     }
     painter->restore();
 }
