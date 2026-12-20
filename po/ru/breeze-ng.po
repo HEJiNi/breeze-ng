@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: breeze-ng\n"
 "Report-Msgid-Bugs-To: https://github.com/Morzilla/breeze-ng/issues\n"
-"POT-Creation-Date: 2026-12-20 14:55+0100\n"
+"POT-Creation-Date: 2026-12-20 16:31+0100\n"
 "PO-Revision-Date: 2026-12-17 12:02+0100\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -806,8 +806,8 @@ msgid "Panels and menus"
 msgstr "Панели и меню"
 
 #: kstyle/config/breezestyleconfig.cpp:3266
-msgid "Aurora: sidebars and menus flat on the glass, or as cards over it with a soft shadow; tinted takes the second colour towards their foot. Raised or tinted keep sidebars off the window's edges."
-msgstr "Aurora: боковые панели и меню плоские на стекле или карточками над ним с мягкой тенью; «с оттенком» переходит ко второму цвету книзу. С объёмом или оттенком боковые панели не прилегают к краям окна."
+msgid "Aurora: sidebars and menus flat on the glass, or as cards over it with a soft shadow; tinted takes the second colour towards their foot. With sidebars against the window's edges the card runs to them, its shadow on the open side."
+msgstr "Aurora: боковые панели и меню плоские на стекле или карточками над ним с мягкой тенью; «с оттенком» переходит ко второму цвету книзу. Если боковые панели прилегают к краям окна, карточка доходит до них, а тень остаётся со свободной стороны."
 
 #: kstyle/config/breezestyleconfig.cpp:3268
 msgctxt "panels"
@@ -1421,3 +1421,6 @@ msgstr "Не удалось записать некоторые значки. Н
 #: kstyle/config/breezestyleconfig.cpp:4099
 msgid "At once"
 msgstr "Сразу"
+
+#~ msgid "Aurora: sidebars and menus flat on the glass, or as cards over it with a soft shadow; tinted takes the second colour towards their foot. Raised or tinted keep sidebars off the window's edges."
+#~ msgstr "Aurora: боковые панели и меню плоские на стекле или карточками над ним с мягкой тенью; «с оттенком» переходит ко второму цвету книзу. С объёмом или оттенком боковые панели не прилегают к краям окна."

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: breeze-ng\n"
 "Report-Msgid-Bugs-To: https://github.com/Morzilla/breeze-ng/issues\n"
-"POT-Creation-Date: 2026-12-20 14:55+0100\n"
+"POT-Creation-Date: 2026-12-20 16:31+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -807,7 +807,7 @@ msgid "Panels and menus"
 msgstr ""
 
 #: kstyle/config/breezestyleconfig.cpp:3266
-msgid "Aurora: sidebars and menus flat on the glass, or as cards over it with a soft shadow; tinted takes the second colour towards their foot. Raised or tinted keep sidebars off the window's edges."
+msgid "Aurora: sidebars and menus flat on the glass, or as cards over it with a soft shadow; tinted takes the second colour towards their foot. With sidebars against the window's edges the card runs to them, its shadow on the open side."
 msgstr ""
 
 #: kstyle/config/breezestyleconfig.cpp:3268

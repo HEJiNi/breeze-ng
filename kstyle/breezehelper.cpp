@@ -480,9 +480,6 @@ void Helper::renderAuroraSideCard(QPainter *painter, const QRectF &rect, const Q
     // as Dolphin NG's panels with PANELS_EDGE=flush)
     painter->setClipRect(rect, Qt::IntersectClip);
     const int look = _aurora ? panelLook() : 0;
-    if (look) {
-        flush = {}; // (in relief the card stands inside the window, its shadow round it)
-    }
     const QRectF card = rect.adjusted((flush & Qt::LeftEdge) ? -radius : inset, (flush & Qt::TopEdge) ? -radius : inset, (flush & Qt::RightEdge) ? radius : -inset,
                                       (flush & Qt::BottomEdge) ? radius : -inset);
     if (look && inset > 1) {
@@ -515,7 +512,8 @@ void Helper::renderAuroraSideCard(QPainter *painter, const QRectF &rect, const Q
     painter->setBrush(auroraVeilColor(palette, false));
     painter->drawRoundedRect(card, radius, radius);
     if (look) {
-        renderPanelRelief(painter, card, radius, isDark(palette), look);
+        // (the sheet's gradient over what is seen of the card: a flush one runs past the window's foot)
+        renderPanelRelief(painter, card, radius, isDark(palette), look, card.intersected(rect));
     }
     painter->restore();
 }
@@ -552,7 +550,9 @@ QColor Helper::panelReliefTop(const QColor &sheet, bool bottom) const
 
 bool Helper::sidebarFlush() const
 {
-    return StyleConfigData::sidebarFlush() && panelLook() == 0;
+    // (2026-12-20: flush and in relief together, "unire l'effetto pannelli velati con l'unione in basso alla finestra": the
+    // card in relief runs past the window's side and foot as a flush one, its shadow on the open side only)
+    return StyleConfigData::sidebarFlush();
 }
 
 // The panels in relief (PanelLook, 2026-12-19: "per dare più tridimensionalità alla finestra, possiamo fare i pannelli
@@ -584,12 +584,13 @@ void Helper::renderPanelShadow(QPainter *painter, const QRectF &card, qreal radi
 
 // over the card: its sheet a little lighter at the top ("tinted": Aurora's second colour towards the foot), a hairline
 // round it, and a faint line along its top edge, fading at the ends (no white sheen: "troppo glossy")
-void Helper::renderPanelRelief(QPainter *painter, const QRectF &card, qreal radius, bool dark, int look) const
+void Helper::renderPanelRelief(QPainter *painter, const QRectF &card, qreal radius, bool dark, int look, const QRectF &seen) const
 {
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
-    QLinearGradient sheet(card.topLeft(), card.bottomLeft());
+    const QRectF span = seen.isValid() ? seen : card;
+    QLinearGradient sheet(span.topLeft(), span.bottomLeft());
     sheet.setColorAt(0.0, dark ? QColor::fromRgbF(1, 1, 1, 0.065) : QColor::fromRgbF(1, 1, 1, 0.50));
     if (look == 2) {
         const QPalette app = QApplication::palette();

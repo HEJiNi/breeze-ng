@@ -3263,8 +3263,8 @@ QWidget *StyleConfig::pageViews()
                                        "Aurora: la scheda di una barra laterale arriva al lato e al fondo della finestra, invece di stare un po' all'interno."));
         // (2026-12-19, the panels of Windows' Photos: sidebars and menus as cards over the window)
         m_panelLook = segment(s, ngText("Panels and menus", "Pannelli e menu"),
-                              ngText("Aurora: sidebars and menus flat on the glass, or as cards over it with a soft shadow; tinted takes the second colour towards their foot. Raised or tinted keep sidebars off the window's edges.",
-                                     "Aurora: barre laterali e menu piatti sul vetro, oppure schede sopra di esso con un'ombra morbida; velati prendono il secondo colore verso il fondo. In rilievo o velati, le barre laterali restano staccate dai bordi."),
+                              ngText("Aurora: sidebars and menus flat on the glass, or as cards over it with a soft shadow; tinted takes the second colour towards their foot. With sidebars against the window's edges the card runs to them, its shadow on the open side.",
+                                     "Aurora: barre laterali e menu piatti sul vetro, oppure schede sopra di esso con un'ombra morbida; velati prendono il secondo colore verso il fondo. Con le barre contro i bordi della finestra la scheda arriva fino a loro, con l'ombra sul lato libero."),
                               {ngTextc("panels", "Flat", "Piatti"), ngTextc("panels", "Raised", "In rilievo"), ngTextc("panels", "Tinted", "Velati")});
     }
     {
