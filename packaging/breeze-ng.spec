@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      7a0953d22dd053992fb11ce1232feb258d36baf6
+%global commit      ef0f55ff5de1e54939ff4c382ebb1a00c3cdcae6
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612201719
+%global snapdate    202612201907
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -188,6 +188,10 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Sun Dec 20 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612201907gitef0f55f-1
+- Title bar: the space above and below its contents can be set, 2 to 16 px (by HEJiNi)
+- Joined menus: a Qt Quick menu joins the button it is lined up with (Plasma's Bluetooth menu)
+
 * Sun Dec 20 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612201719git7a0953d-1
 - Aurora: dialog margins and shadows, the glass thickness as a line of light, the second accent colour in controls, glass Plasma panel
 - Aurora: panels in relief or tinted (setting "Panels and menus"), menus joined to their button also in Qt Quick programs and Plasma, sidebar and menu selection in the accent gradient, red destructive buttons
