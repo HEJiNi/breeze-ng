@@ -1161,6 +1161,81 @@ private:
     QPointer<QQuickItem> m_button;
 };
 
+// The top of the shape a joined menu and its button make, over a button the widget style does not draw: one of Plasma
+// (its own SVG background, PlasmaComponents3.ToolButton). The ☰ of the Bluetooth popup opens a QMenu under itself and
+// stayed a round hover with the menu hanging under it ("riusciamo a fare i pannelli unify anche su plasma?",
+// 2026-12-20). Laid in the button's background, over what it draws (hidden while joined) and under the icon; the same
+// shape as Style::drawPanelButtonToolPrimitive draws for a button of the style
+class JoinPatch : public QQuickPaintedItem
+{
+public:
+    explicit JoinPatch(QQuickItem *background)
+        : QQuickPaintedItem(background)
+    {
+        setObjectName(QStringLiteral("_breeze_ng_join_patch"));
+        setZ(1000);
+        setAntialiasing(true);
+        fit();
+        QObject::connect(background, &QQuickItem::widthChanged, this, &JoinPatch::fit);
+        QObject::connect(background, &QQuickItem::heightChanged, this, &JoinPatch::fit);
+    }
+
+    // the patch laid in this background, if any
+    static JoinPatch *of(QQuickItem *background)
+    {
+        const auto children = background->childItems();
+        for (QQuickItem *child : children) {
+            if (child->objectName() == QLatin1String("_breeze_ng_join_patch")) {
+                return static_cast<JoinPatch *>(child);
+            }
+        }
+        return nullptr;
+    }
+
+    void set(const QString &side, const QColor &sheet)
+    {
+        m_top = side == QLatin1String("top");
+        m_sheet = sheet;
+        update();
+    }
+
+    void paint(QPainter *painter) override
+    {
+        const QRectF r(0, 0, width(), height());
+        if (r.isEmpty()) {
+            return;
+        }
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        const qreal radius = qMin(r.height() / 2.0, 12.0);
+        QPainterPath shape;
+        shape.moveTo(r.left(), r.bottom() + 1);
+        shape.lineTo(r.left(), r.top() + radius);
+        shape.arcTo(QRectF(r.left(), r.top(), 2 * radius, 2 * radius), 180, -90);
+        shape.lineTo(r.right() - radius, r.top());
+        shape.arcTo(QRectF(r.right() - 2 * radius, r.top(), 2 * radius, 2 * radius), 90, -90);
+        shape.lineTo(r.right(), r.bottom() + 1);
+        shape.closeSubpath();
+        if (m_top) { // (the menu above the button: the shape upside down)
+            QTransform flip;
+            flip.translate(0, r.top() + r.bottom());
+            flip.scale(1, -1);
+            shape = flip.map(shape);
+        }
+        painter->fillPath(shape, m_sheet);
+    }
+
+private:
+    void fit()
+    {
+        if (QQuickItem *background = parentItem()) {
+            setSize(QSizeF(background->width(), background->height()));
+        }
+    }
+
+    bool m_top = false;
+    QColor m_sheet;
+};
+
 // The widget style asks here for a button of Qt Quick under a menu of widgets that opens against it: System Settings'
 // sidebar button (a Qt Quick ToolButton) opens a QMenu right under itself (SettingsBase::showActionMenu), and the
 // style, which links no Qt Quick, found no button there to join the menu to ("per menu unito intendevo pulsante e
@@ -1238,6 +1313,30 @@ public:
         if (auto *background = item->property("background").value<QQuickItem *>()) {
             if (background->metaObject()->indexOfMethod("updateItem()") >= 0) {
                 QMetaObject::invokeMethod(background, "updateItem");
+            } else if (JoinPatch *patch = JoinPatch::of(background); patch || (sheet.isValid() && !side.isEmpty())) {
+                // a button drawn by someone else (Plasma's): the patch over its background, whose own drawing (a round
+                // hover, the pressed frame) is hidden meanwhile and given back after (let go: no sheet then)
+                const bool joined = !side.isEmpty();
+                if (joined && !patch) {
+                    patch = new JoinPatch(background);
+                }
+                const auto children = background->childItems();
+                for (QQuickItem *child : children) {
+                    if (child == patch) {
+                        continue;
+                    }
+                    if (joined && !child->property("_breeze_ng_join_hidden").isValid()) {
+                        child->setProperty("_breeze_ng_join_hidden", child->isVisible());
+                        child->setVisible(false);
+                    } else if (!joined && child->property("_breeze_ng_join_hidden").isValid()) {
+                        child->setVisible(child->property("_breeze_ng_join_hidden").toBool());
+                        child->setProperty("_breeze_ng_join_hidden", QVariant());
+                    }
+                }
+                if (patch) {
+                    patch->set(side, sheet);
+                    patch->setVisible(joined);
+                }
             } else {
                 background->update();
             }

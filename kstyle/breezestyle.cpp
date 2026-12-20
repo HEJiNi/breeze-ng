@@ -3446,8 +3446,14 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         if (!StyleConfigData::menuJoin()) {
             return false; // switched off in the settings
         }
-        if (popup->property(PropertyNames::menuSeamlessEdges).isValid()) {
-            return false; // the application decided the edges itself
+        // the application decided the edges itself. Not when it says none: Plasma's menus (PlasmaExtras.Menu) always
+        // set the property, empty unless the menu stands against a panel, and its ☰ buttons never joined their menu
+        // (2026-12-20)
+        if (const QVariant edges = popup->property(PropertyNames::menuSeamlessEdges); edges.isValid() && edges.value<Qt::Edges>() != Qt::Edges()) {
+            if (debug) {
+                qWarning("breeze-ng: popup with seamless edges %d set by the application: not joined", int(edges.value<Qt::Edges>()));
+            }
+            return false;
         }
         const QPoint topLeft = popup->pos();
         QWidget *button = nullptr;
@@ -3470,13 +3476,15 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
                 }
                 return (widget && widget != popup) ? widget : nullptr;
             };
-            // a button just above the menu, or just below it (a menu that opens upwards)
-            button = buttonAt(topLeft + QPoint(6, -3));
-            if (!button) {
-                button = buttonAt(topLeft + QPoint(6, -8)); // a menu bar may leave a few pixels under its items
-            }
-            if (!button) {
-                button = buttonAt(QPoint(topLeft.x() + 6, topLeft.y() + popup->height() + 3));
+            // a button just above the menu, or just below it (a menu that opens upwards); at its left corner, or at its
+            // right one for a menu lined up on the button's right edge (Plasma's ☰ buttons, 2026-12-20)
+            const int right = topLeft.x() + popup->width() - 1;
+            const int foot = topLeft.y() + popup->height();
+            for (const QPoint &at : {topLeft + QPoint(6, -3), topLeft + QPoint(6, -8) /* a menu bar may leave a few pixels under its items */,
+                                     QPoint(topLeft.x() + 6, foot + 3), QPoint(right - 6, topLeft.y() - 3), QPoint(right - 6, foot + 3)}) {
+                if ((button = buttonAt(at))) {
+                    break;
+                }
             }
             // A button of Qt Quick (System Settings' sidebar button opens a QMenu under itself): Breeze NG's Kirigami
             // plugin finds it (QuickBridge) and is told to draw it joined; the view it is in stands for it here
@@ -3484,14 +3492,17 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
                 if (QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>()) {
                     // (a few points over the menu's top corner, and under its foot for a menu that opens upwards: a round
                     // button may not reach the menu's very corner, and the menu may stand a pixel or two off)
+                    // (and the same at its right corner. The view need not be a widget: in Plasma the popup the button is
+                    // in is a window of Qt Quick, and no widget at all is there)
                     for (const QPoint &at : {topLeft + QPoint(6, -3), topLeft + QPoint(14, -3), topLeft + QPoint(10, -6), topLeft + QPoint(20, -8),
-                                             QPoint(topLeft.x() + 6, topLeft.y() + popup->height() + 3), QPoint(topLeft.x() + 14, topLeft.y() + popup->height() + 6)}) {
+                                             QPoint(topLeft.x() + 6, foot + 3), QPoint(topLeft.x() + 14, foot + 6),
+                                             QPoint(right - 6, topLeft.y() - 3), QPoint(right - 14, topLeft.y() - 3), QPoint(right - 10, topLeft.y() - 6),
+                                             QPoint(right - 20, topLeft.y() - 8), QPoint(right - 6, foot + 3), QPoint(right - 14, foot + 6)}) {
                         QVariantList found;
-                        if (QMetaObject::invokeMethod(quick, "ngButtonAt", Qt::DirectConnection, Q_RETURN_ARG(QVariantList, found), Q_ARG(QPoint, at)) && found.size() == 2
-                            && QApplication::widgetAt(at)) {
+                        if (QMetaObject::invokeMethod(quick, "ngButtonAt", Qt::DirectConnection, Q_RETURN_ARG(QVariantList, found), Q_ARG(QPoint, at)) && found.size() == 2) {
                             quickButton = found.at(0).value<QObject *>();
                             quickRect = found.at(1).toRect();
-                            button = QApplication::widgetAt(at);
+                            button = QApplication::widgetAt(at); // (none in Plasma)
                             break;
                         }
                     }
@@ -3503,7 +3514,7 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
                          at ? at->metaObject()->className() : "none", at ? qPrintable(at->objectName()) : "", button ? button->metaObject()->className() : "none");
             }
         }
-        if (!button) {
+        if (!button && !quickButton) {
             return false;
         }
         // the popup must really sit against the button, within a couple of pixels, above or below it
@@ -3725,15 +3736,17 @@ void Style::ngAnchorPopupToButton(QWidget *popup, QWidget *button, const QRect &
         return;
     }
     QWindow *handle = popup->windowHandle();
-    QWidget *parentWindow = button->window();
+    // (no widget for a button of Qt Quick in a window of Qt Quick, Plasma's popups: that window, the menu's parent)
+    QWidget *parentWidget = button ? button->window() : nullptr;
+    QWindow *parentWindow = parentWidget ? parentWidget->windowHandle() : (handle ? handle->transientParent() : nullptr);
     if (!handle || !parentWindow) {
         return;
     }
-    QRect anchorRect(parentWindow->mapFromGlobal(buttonGlobal.topLeft()), buttonGlobal.size());
+    QRect anchorRect(parentWidget ? parentWidget->mapFromGlobal(buttonGlobal.topLeft()) : parentWindow->mapFromGlobal(buttonGlobal.topLeft()), buttonGlobal.size());
     // with a fractional scale (125%...) the edge of the button falls inside a screen pixel, and the menu placed right
     // under it left a thin line of whatever is behind between the two: the menu overlaps the button by one pixel
     // (the same sheet: the seam is not seen)
-    if (const qreal dpr = parentWindow->devicePixelRatioF(); !qFuzzyCompare(dpr, std::round(dpr)) && anchorRect.height() > 2) {
+    if (const qreal dpr = parentWindow->devicePixelRatio(); !qFuzzyCompare(dpr, std::round(dpr)) && anchorRect.height() > 2) {
         if (below) {
             anchorRect.setBottom(anchorRect.bottom() - 1);
         } else {
