@@ -9,6 +9,7 @@
 
 #include "breezedecoration.h"
 #include "../ng/auroralights.h"
+#include "../ng/ngcatalogue.h"
 
 #include "breezesettingsprovider.h"
 
@@ -45,6 +46,9 @@
 #include <QPainterPath>
 #include <QTextStream>
 #include <QTimer>
+
+#include <dlfcn.h>
+#include <sys/stat.h>
 
 K_PLUGIN_FACTORY_WITH_JSON(BreezeDecoFactory, "breeze.json", registerPlugin<Breeze::Decoration>(); registerPlugin<Breeze::Button>();)
 
@@ -104,6 +108,66 @@ const CompositeShadowParams s_shadowParams[] = {
     // Very large
     CompositeShadowParams(QPoint(0, 2), ShadowParams(QPoint(0, 0), 86, 0.50), ShadowParams(QPoint(0, 0), 30, 0.13)),
 };
+
+// The texts are written here in English and in Italian; the other languages are in po/<language>/breeze-ng.po, as the
+// settings' (see ng/translations/README.md).
+const NgCatalogue &ngCatalogue()
+{
+    static const NgCatalogue catalogue("breeze-ng", BREEZE_NG_LOCALEDIR);
+    return catalogue;
+}
+
+QString ngText(const char *english, const char *italian)
+{
+    return ngCatalogue().text(english, italian);
+}
+
+// After an update (dnf, apt, Discover, pacman, the installer) the title bars keep the decoration KWin loaded when the
+// session started: it loads it only then. So, when a window opens, the file of this plugin is looked at; if it is no
+// longer the one that was loaded, a notification says to log out and in. Once a session; one stat() a window.
+struct NgLoadedFile {
+    QByteArray path;
+    struct stat loaded {};
+    NgLoadedFile()
+    {
+        // (taken when KWin loads the plugin: an update before the first window opens is seen too)
+        Dl_info info{};
+        if (dladdr(static_cast<const void *>(this), &info) && info.dli_fname && stat(info.dli_fname, &loaded) == 0) {
+            path = info.dli_fname;
+        }
+    }
+};
+const NgLoadedFile ngLoadedFile;
+
+void ngNoticeUpdate()
+{
+    static bool done = false;
+    if (done || ngLoadedFile.path.isEmpty()) {
+        return;
+    }
+    struct stat now {};
+    if (stat(ngLoadedFile.path.constData(), &now) != 0) {
+        return; // (in the middle of the update: the next window)
+    }
+    const struct stat &loaded = ngLoadedFile.loaded;
+    if (now.st_dev == loaded.st_dev && now.st_ino == loaded.st_ino && now.st_mtim.tv_sec == loaded.st_mtim.tv_sec
+        && now.st_mtim.tv_nsec == loaded.st_mtim.tv_nsec) {
+        return;
+    }
+    done = true;
+    QDBusMessage message = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
+                                                          QStringLiteral("/org/freedesktop/Notifications"),
+                                                          QStringLiteral("org.freedesktop.Notifications"),
+                                                          QStringLiteral("Notify"));
+    QVariantMap hints;
+    hints.insert(QStringLiteral("urgency"), QVariant::fromValue(uchar(1)));
+    message << QStringLiteral("Breeze NG") << uint(0) << QStringLiteral("system-software-update")
+            << ngText("Breeze NG was updated", "Breeze NG è stato aggiornato")
+            << ngText("Log out and back in to finish: until then the window title bars stay as they were.",
+                      "Esci e rientra per completare: fino ad allora le barre del titolo restano quelle di prima.")
+            << QStringList() << hints << int(-1);
+    QDBusConnection::sessionBus().call(message, QDBus::NoBlock);
+}
 
 inline CompositeShadowParams lookupShadowParams(int size)
 {
@@ -297,6 +361,8 @@ QColor Decoration::ngFontTarget() const
 //________________________________________________________________
 bool Decoration::init()
 {
+    ngNoticeUpdate();
+
     // active state change animation
     // It is important start and end value are of the same type, hence 0.0 and not just 0
     m_animation->setStartValue(0.0);

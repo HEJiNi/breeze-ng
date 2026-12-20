@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: breeze-ng\n"
 "Report-Msgid-Bugs-To: https://github.com/Morzilla/breeze-ng/issues\n"
-"POT-Creation-Date: 2026-12-20 16:31+0100\n"
+"POT-Creation-Date: 2026-12-20 17:19+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,6 +17,14 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: kdecoration/breezedecoration.cpp:165
+msgid "Breeze NG was updated"
+msgstr ""
+
+#: kdecoration/breezedecoration.cpp:166
+msgid "Log out and back in to finish: until then the window title bars stay as they were."
+msgstr ""
 
 #: kstyle/config/breezestyleconfig.cpp:323
 #: kstyle/config/breezestyleconfig.cpp:531

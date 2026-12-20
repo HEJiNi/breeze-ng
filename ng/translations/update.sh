@@ -8,7 +8,7 @@
 #   update.sh --check    changes nothing: tells how much of each language is translated, and checks the files
 set -euo pipefail
 NAME=breeze-ng
-SOURCES=(kstyle)
+SOURCES=(kstyle kdecoration)
 KEYWORDS=(-kngText:1 -kngTextc:1c,2 -kngTextn:2,3 -kNG_TEXT:1)
 cd "$(dirname "$0")/../.."
 POT=ng/translations/$NAME.pot
