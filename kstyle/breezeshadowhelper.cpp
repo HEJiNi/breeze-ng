@@ -211,9 +211,16 @@ TileSet ShadowHelper::shadowTiles(QWidget *widget)
     // cut to its radius. With the shared tiles, cut to the menus' radius, the corner of the hole was tighter than the
     // window's: between the two a crescent with no shadow at all, a light rim round each corner over the desktop
     // (2026-12-04)
-    const int ownRadius = ngOwnRadius(widget);
-    if (ownRadius > 0) {
-        if (const auto known = _ngRadiusTileSets.constFind(ownRadius); known != _ngRadiusTileSets.constEnd()) {
+    // The same for a menu (and a combo box's list): its corners are rounder than the frames' radius the shared tiles
+    // are cut to, and round each corner a light rim of desktop showed, "il menu ha sempre il problema della
+    // trasparenza/ombra sugli angoli" (2026-12-20). Its tiles are cut to the menus' radius (see ngShadowKey); the
+    // corner tiles reach over its corners, nothing more is needed (a shade painted there too doubled the shadow: a dark
+    // square in each corner)
+    const int key = ngShadowKey(widget);
+    const int ownRadius = qMax(0, key);
+    const int cutRadius = qAbs(key);
+    if (key != 0) {
+        if (const auto known = _ngRadiusTileSets.constFind(key); known != _ngRadiusTileSets.constEnd()) {
             return *known;
         }
     } else if (_shadowTiles.isValid()) {
@@ -243,7 +250,7 @@ TileSet ShadowHelper::shadowTiles(QWidget *widget)
     const QSize boxSize =
         BoxShadowRenderer::calculateMinimumBoxSize(params.shadow1.radius).expandedTo(BoxShadowRenderer::calculateMinimumBoxSize(params.shadow2.radius));
 
-    const qreal frameRadius = ownRadius > 0 ? ownRadius * dpr : _helper->frameRadius();
+    const qreal frameRadius = cutRadius > 0 ? cutRadius * dpr : _helper->frameRadius();
 
     BoxShadowRenderer shadowRenderer;
     shadowRenderer.setBorderRadius(frameRadius);
@@ -264,7 +271,7 @@ TileSet ShadowHelper::shadowTiles(QWidget *widget)
 
     // (a window that rounds its own corners: how dark the shadow is at each pixel out from its side, the left one at its
     // middle, for the corners it cuts away; see _ngCornerShades)
-    if (ownRadius > 0) {
+    if (key > 0) {
         QVariantList shade{QVariant::fromValue(color)};
         const int edge = boxRect.left() - Metrics::Shadow_Overlap - params.offset.x();
         const int row = outerRect.center().y();
@@ -273,7 +280,7 @@ TileSet ShadowHelper::shadowTiles(QWidget *widget)
             const int x = edge - 1 - qFloor((k + 0.5) * dpr);
             shade.append(x >= 0 ? qAlpha(shadowTexture.pixel(x, row)) / 255.0 : 0.0);
         }
-        _ngCornerShades.insert(ownRadius, shade);
+        _ngCornerShades.insert(key, shade);
     }
 
     // Mask out inner rect.
@@ -295,8 +302,8 @@ TileSet ShadowHelper::shadowTiles(QWidget *widget)
 
     const QPoint innerRectTopLeft = outerRect.center();
     TileSet made(QPixmap::fromImage(std::move(shadowTexture)), innerRectTopLeft.x(), innerRectTopLeft.y(), 1, 1);
-    if (ownRadius > 0) {
-        _ngRadiusTileSets.insert(ownRadius, made);
+    if (key != 0) {
+        _ngRadiusTileSets.insert(key, made);
         return made;
     }
     _shadowTiles = made;
@@ -403,13 +410,27 @@ int ShadowHelper::ngOwnRadius(const QWidget *widget)
 }
 
 //______________________________________________
+int ShadowHelper::ngShadowKey(const QWidget *widget) const
+{
+    if (const int own = ngOwnRadius(widget); own > 0) {
+        return own;
+    }
+    // (only a see-through one rounds its corners: an opaque menu is a plain rectangle, as the shared tiles expect)
+    if (widget && widget->isWindow() && (qobject_cast<const QMenu *>(widget) || widget->inherits("QComboBoxPrivateContainer"))
+        && _helper->hasAlphaChannel(widget)) {
+        return -Metrics::Menu_Radius;
+    }
+    return 0;
+}
+
+//______________________________________________
 const QVector<KWindowShadowTile::Ptr> &ShadowHelper::createShadowTiles(QWidget *widget)
 {
-    const int ownRadius = ngOwnRadius(widget);
-    if (ownRadius <= 0) {
+    const int key = ngShadowKey(widget);
+    if (key == 0) {
         return createShadowTiles();
     }
-    QVector<KWindowShadowTile::Ptr> &tiles = _ngRadiusTiles[ownRadius];
+    QVector<KWindowShadowTile::Ptr> &tiles = _ngRadiusTiles[key];
     if (tiles.isEmpty()) {
         const TileSet set = shadowTiles(widget);
         if (set.isValid()) {

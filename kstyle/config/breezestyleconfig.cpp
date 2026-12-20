@@ -129,6 +129,12 @@ QString ngTextn(qint64 count, const char *one, const char *many, const char *one
     return ngCatalogue().text(count, one, many, oneItalian, manyItalian);
 }
 
+// the panels' look as the settings show it: 0 flat, 1 raised, 2 tinted ([Common] PanelLook, empty or unknown = flat)
+int panelLookIndex(const QString &look)
+{
+    return look == QLatin1String("raised") ? 1 : look == QLatin1String("tinted") ? 2 : 0;
+}
+
 // how long an animation lasts, from fast to slow: the speed slider picks one
 const int animationDurations[] = {40, 70, 100, 160, 250};
 
@@ -3255,6 +3261,11 @@ QWidget *StyleConfig::pageViews()
         m_sidebarFlush = toggle(s, ngText("Sidebars against the window's edges", "Barre laterali contro i bordi della finestra"),
                                 ngText("Aurora: the card of a sidebar reaches the side and the foot of its window, instead of standing a little inside them.",
                                        "Aurora: la scheda di una barra laterale arriva al lato e al fondo della finestra, invece di stare un po' all'interno."));
+        // (2026-12-19, the panels of Windows' Photos: sidebars and menus as cards over the window)
+        m_panelLook = segment(s, ngText("Panels and menus", "Pannelli e menu"),
+                              ngText("Aurora: sidebars and menus flat on the glass, or as cards over it with a soft shadow; tinted takes the second colour towards their foot. With sidebars against the window's edges the card runs to them, its shadow on the open side.",
+                                     "Aurora: barre laterali e menu piatti sul vetro, oppure schede sopra di esso con un'ombra morbida; velati prendono il secondo colore verso il fondo. Con le barre contro i bordi della finestra la scheda arriva fino a loro, con l'ombra sul lato libero."),
+                              {ngTextc("panels", "Flat", "Piatti"), ngTextc("panels", "Raised", "In rilievo"), ngTextc("panels", "Tinted", "Velati")});
     }
     {
         QVBoxLayout *s = section(body, ngText("Panels and views", "Pannelli e viste"));
@@ -3772,6 +3783,7 @@ void StyleConfig::save()
     StyleConfigData::setAccentText(m_accentText->currentIndex());
     StyleConfigData::setSidebarCompact(m_sidebarCompact->isChecked());
     StyleConfigData::setSidebarFlush(m_sidebarFlush->isChecked());
+    StyleConfigData::setPanelLook(m_panelLook->currentIndex() == 1 ? QStringLiteral("raised") : m_panelLook->currentIndex() == 2 ? QStringLiteral("tinted") : QString());
     StyleConfigData::setAuroraSecondAccent(m_auroraSecond);
     const bool blurChanged = m_blurStrength->value() != blurStrength();
     if (blurChanged) {
@@ -4135,6 +4147,7 @@ void StyleConfig::updateChanged()
         || m_auroraFull->isChecked() != StyleConfigData::auroraFullSelection() || m_auroraCorners->isChecked() != StyleConfigData::auroraCornerLights()
         || m_accentTint->isChecked() != StyleConfigData::accentTint() || m_accentText->currentIndex() != StyleConfigData::accentText()
         || m_sidebarCompact->isChecked() != StyleConfigData::sidebarCompact() || m_sidebarFlush->isChecked() != StyleConfigData::sidebarFlush()
+        || m_panelLook->currentIndex() != panelLookIndex(StyleConfigData::panelLook())
         || m_blurStrength->value() != blurStrength() || m_textShadow->currentIndex() != StyleConfigData::textShadow()
         || m_animations->isChecked() != StyleConfigData::animationsEnabled() || m_animationSpeed->currentIndex() != animationIndex()
         || m_transitions->isChecked() != StyleConfigData::stackedWidgetTransitionsEnabled() || m_mnemonics->currentIndex() != StyleConfigData::mnemonicsMode()
@@ -4191,6 +4204,7 @@ void StyleConfig::load()
     m_accentText->setCurrentIndex(qBound(0, StyleConfigData::accentText(), 3));
     m_sidebarCompact->setChecked(StyleConfigData::sidebarCompact());
     m_sidebarFlush->setChecked(StyleConfigData::sidebarFlush());
+    m_panelLook->setCurrentIndex(panelLookIndex(StyleConfigData::panelLook()));
     // (a colour of one's own, not among the quick ones: the "Other…" button stands for it)
     bool known = m_auroraSecond.isEmpty();
     for (QAbstractButton *b : std::as_const(m_auroraSecondButtons)) {

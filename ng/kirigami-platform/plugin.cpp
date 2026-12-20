@@ -46,6 +46,7 @@
 #include <QPointer>
 #include <QQuickRenderControl>
 #include <QTimer>
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <QElapsedTimer>
@@ -1108,6 +1109,241 @@ public:
     }
 };
 
+// A menu of Qt Quick joined to its button (Menu.qml of org.kde.breezeng says so in ngJoined): the button is told, on a
+// property the widget style reads when it draws it (Style::drawPanelButtonToolPrimitive), and drawn again
+class MenuJoin : public QObject
+{
+    Q_OBJECT
+public:
+    explicit MenuJoin(QObject *menu)
+        : QObject(menu)
+        , m_menu(menu)
+    {
+        const QMetaObject *meta = menu->metaObject();
+        const int signal = meta->indexOfSignal("ngJoinedChanged()");
+        if (signal >= 0) {
+            QObject::connect(menu, meta->method(signal), this, metaObject()->method(metaObject()->indexOfSlot("sync()")));
+        }
+        sync();
+    }
+
+public Q_SLOTS:
+    void sync()
+    {
+        const QString joined = m_menu ? m_menu->property("ngJoined").toString() : QString();
+        QQuickItem *button = m_menu ? m_menu->property("parent").value<QQuickItem *>() : nullptr;
+        if (m_button && m_button != button) {
+            mark(m_button, QString());
+        }
+        if (button) {
+            mark(button, joined);
+        }
+        m_button = button;
+    }
+
+private:
+    static void mark(QQuickItem *button, const QString &joined)
+    {
+        if (button->property("_breeze_ng_menu_joined").toString() == joined) {
+            return;
+        }
+        button->setProperty("_breeze_ng_menu_joined", joined);
+        if (auto *background = button->property("background").value<QQuickItem *>()) {
+            if (background->metaObject()->indexOfMethod("updateItem()") >= 0) {
+                QMetaObject::invokeMethod(background, "updateItem");
+            } else {
+                background->update();
+            }
+        }
+    }
+
+    QPointer<QObject> m_menu;
+    QPointer<QQuickItem> m_button;
+};
+
+// The top of the shape a joined menu and its button make, over a button the widget style does not draw: one of Plasma
+// (its own SVG background, PlasmaComponents3.ToolButton). The ☰ of the Bluetooth popup opens a QMenu under itself and
+// stayed a round hover with the menu hanging under it ("riusciamo a fare i pannelli unify anche su plasma?",
+// 2026-12-20). Laid in the button's background, over what it draws (hidden while joined) and under the icon; the same
+// shape as Style::drawPanelButtonToolPrimitive draws for a button of the style
+class JoinPatch : public QQuickPaintedItem
+{
+public:
+    explicit JoinPatch(QQuickItem *background)
+        : QQuickPaintedItem(background)
+    {
+        setObjectName(QStringLiteral("_breeze_ng_join_patch"));
+        setZ(1000);
+        setAntialiasing(true);
+        fit();
+        QObject::connect(background, &QQuickItem::widthChanged, this, &JoinPatch::fit);
+        QObject::connect(background, &QQuickItem::heightChanged, this, &JoinPatch::fit);
+    }
+
+    // the patch laid in this background, if any
+    static JoinPatch *of(QQuickItem *background)
+    {
+        const auto children = background->childItems();
+        for (QQuickItem *child : children) {
+            if (child->objectName() == QLatin1String("_breeze_ng_join_patch")) {
+                return static_cast<JoinPatch *>(child);
+            }
+        }
+        return nullptr;
+    }
+
+    void set(const QString &side, const QColor &sheet)
+    {
+        m_top = side == QLatin1String("top");
+        m_sheet = sheet;
+        update();
+    }
+
+    void paint(QPainter *painter) override
+    {
+        const QRectF r(0, 0, width(), height());
+        if (r.isEmpty()) {
+            return;
+        }
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        const qreal radius = qMin(r.height() / 2.0, 12.0);
+        QPainterPath shape;
+        shape.moveTo(r.left(), r.bottom() + 1);
+        shape.lineTo(r.left(), r.top() + radius);
+        shape.arcTo(QRectF(r.left(), r.top(), 2 * radius, 2 * radius), 180, -90);
+        shape.lineTo(r.right() - radius, r.top());
+        shape.arcTo(QRectF(r.right() - 2 * radius, r.top(), 2 * radius, 2 * radius), 90, -90);
+        shape.lineTo(r.right(), r.bottom() + 1);
+        shape.closeSubpath();
+        if (m_top) { // (the menu above the button: the shape upside down)
+            QTransform flip;
+            flip.translate(0, r.top() + r.bottom());
+            flip.scale(1, -1);
+            shape = flip.map(shape);
+        }
+        painter->fillPath(shape, m_sheet);
+    }
+
+private:
+    void fit()
+    {
+        if (QQuickItem *background = parentItem()) {
+            setSize(QSizeF(background->width(), background->height()));
+        }
+    }
+
+    bool m_top = false;
+    QColor m_sheet;
+};
+
+// The widget style asks here for a button of Qt Quick under a menu of widgets that opens against it: System Settings'
+// sidebar button (a Qt Quick ToolButton) opens a QMenu right under itself (SettingsBase::showActionMenu), and the
+// style, which links no Qt Quick, found no button there to join the menu to ("per menu unito intendevo pulsante e
+// menu stesso, non è unito nelle app Qt", 2026-12-19). Left on the application as _breeze_ng_quick.
+class QuickBridge : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+
+    // the button of Qt Quick at a point of the screen: [the button, its rectangle on the screen], or nothing
+    Q_INVOKABLE QVariantList ngButtonAt(const QPoint &global) const
+    {
+        const auto windows = QGuiApplication::allWindows();
+        for (QWindow *candidate : windows) {
+            auto *window = qobject_cast<QQuickWindow *>(candidate);
+            if (!window || !window->contentItem()) {
+                continue;
+            }
+            QPoint offset;
+            const QWindow *host = QQuickRenderControl::renderWindowFor(window, &offset);
+            const QPoint origin = host ? host->mapToGlobal(offset) : (window->isVisible() ? window->mapToGlobal(QPoint(0, 0)) : QPoint(-1, -1));
+            if (!host && !window->isVisible()) {
+                continue;
+            }
+            const QPointF local = QPointF(global - origin);
+            if (local.x() < 0 || local.y() < 0 || local.x() >= window->width() || local.y() >= window->height()) {
+                continue;
+            }
+            // every visible button of the view whose rectangle holds the point, the last one drawn (the topmost). Not
+            // QQuickItem::childAt down the tree: it stops at an item of no size that holds others, as layouts and the
+            // header of System Settings' sidebar have, and its button was never reached (2026-12-19)
+            QQuickItem *found = nullptr;
+            std::function<void(QQuickItem *, int)> walk = [&](QQuickItem *node, int depth) {
+                if (!node->isVisible() || node->opacity() <= 0.0 || depth > 80) {
+                    return;
+                }
+                if (node->inherits("QQuickAbstractButton") && !node->inherits("QQuickMenuItem") && node->width() > 0 && node->height() > 0
+                    && node->mapRectToScene(QRectF(0, 0, node->width(), node->height())).contains(local)) {
+                    found = node;
+                }
+                // (in the order they are painted: by z, then as declared; the last one found is the one on top)
+                auto children = node->childItems();
+                std::stable_sort(children.begin(), children.end(), [](const QQuickItem *a, const QQuickItem *b) {
+                    return a->z() < b->z();
+                });
+                for (QQuickItem *child : std::as_const(children)) {
+                    walk(child, depth + 1);
+                }
+            };
+            walk(window->contentItem(), 0);
+            if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG")) {
+                qWarning("breeze-ng quick button at %d,%d: window %dx%d at %d,%d, found %s", global.x(), global.y(), window->width(), window->height(), origin.x(), origin.y(),
+                         found ? found->metaObject()->className() : "none");
+            }
+            if (found) {
+                const QRectF scene = found->mapRectToScene(QRectF(0, 0, found->width(), found->height()));
+                const QRect onScreen(origin + scene.topLeft().toPoint(), scene.size().toSize());
+                return {QVariant::fromValue<QObject *>(found), onScreen};
+            }
+        }
+        return {};
+    }
+
+    // the button joined to its menu ("bottom": the menu under it, "top": above it), or let go (empty)
+    // (sheet: the menu's own colour, which the button takes; none for a menu of Qt Quick, which has the menus' solid one)
+    Q_INVOKABLE void ngMarkButton(QObject *button, const QString &side, const QColor &sheet = QColor()) const
+    {
+        auto *item = qobject_cast<QQuickItem *>(button);
+        if (!item || item->property("_breeze_ng_menu_joined").toString() == side) {
+            return;
+        }
+        item->setProperty("_breeze_ng_menu_joined", side);
+        item->setProperty("_breeze_ng_menu_joined_bg", sheet.isValid() ? QVariant(sheet) : QVariant());
+        if (auto *background = item->property("background").value<QQuickItem *>()) {
+            if (background->metaObject()->indexOfMethod("updateItem()") >= 0) {
+                QMetaObject::invokeMethod(background, "updateItem");
+            } else if (JoinPatch *patch = JoinPatch::of(background); patch || (sheet.isValid() && !side.isEmpty())) {
+                // a button drawn by someone else (Plasma's): the patch over its background, whose own drawing (a round
+                // hover, the pressed frame) is hidden meanwhile and given back after (let go: no sheet then)
+                const bool joined = !side.isEmpty();
+                if (joined && !patch) {
+                    patch = new JoinPatch(background);
+                }
+                const auto children = background->childItems();
+                for (QQuickItem *child : children) {
+                    if (child == patch) {
+                        continue;
+                    }
+                    if (joined && !child->property("_breeze_ng_join_hidden").isValid()) {
+                        child->setProperty("_breeze_ng_join_hidden", child->isVisible());
+                        child->setVisible(false);
+                    } else if (!joined && child->property("_breeze_ng_join_hidden").isValid()) {
+                        child->setVisible(child->property("_breeze_ng_join_hidden").toBool());
+                        child->setProperty("_breeze_ng_join_hidden", QVariant());
+                    }
+                }
+                if (patch) {
+                    patch->set(side, sheet);
+                    patch->setVisible(joined);
+                }
+            } else {
+                background->update();
+            }
+        }
+    }
+};
+
 // debugging: BREEZE_NG_DEBUG_QUICK=1 lists the large coloured items of each window a few seconds after it opens
 // debugging (BREEZE_NG_DEBUG_QUICK=3): the tree of a Plasma popup, with the text items' level, weight and colour
 void dumpTree(QQuickItem *item, int depth)
@@ -1240,6 +1476,28 @@ bool fillsWindow(const QObject *owner)
 bool compactSide()
 {
     static const bool on = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common")).readEntry("SidebarCompact", true);
+    return on;
+}
+
+// Breeze NG's panels in relief (PanelLook, Aurora): the sidebar's card stands inside the window, with its shadow
+bool panelsInRelief()
+{
+    static const bool on = [] {
+        const KConfigGroup common = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common"));
+        const QString look = common.readEntry("PanelLook", QString());
+        // (Aurora as the style decides it, Helper::loadConfig: the decoration's theme first, the Variant key when the
+        // theme says nothing)
+        const QString theme = KSharedConfig::openConfig(QStringLiteral("kwinrc"))->group(QStringLiteral("org.kde.kdecoration2")).readEntry("theme", QString());
+        bool aurora;
+        if (theme.startsWith(QLatin1String("Breeze NG Aurora"), Qt::CaseInsensitive)) {
+            aurora = true;
+        } else if (theme.compare(QLatin1String("Breeze NG Glass"), Qt::CaseInsensitive) == 0 || theme.compare(QLatin1String("Breeze NG Soft"), Qt::CaseInsensitive) == 0) {
+            aurora = false;
+        } else {
+            aurora = common.readEntry("Variant", QString()) == QLatin1String("Aurora");
+        }
+        return aurora && (look == QLatin1String("raised") || look == QLatin1String("tinted"));
+    }();
     return on;
 }
 
@@ -1387,10 +1645,69 @@ static void drawerExtras(QQuickItem *row, QObject *notifier)
             if (!up->property("_breeze_ng_side_carded").toBool()) {
                 up->setProperty("_breeze_ng_side_carded", true);
                 new SideCard(up, notifier);
+                // (in relief the card stands 6 px inside the drawer: its content, the search field of System Settings'
+                // header first, would lie on the card's edge, "c'è bisogno di un po' di margin intorno alla ricerca",
+                // 2026-12-19. The drawer's padding grows by as much)
+                if (panelsInRelief()) {
+                    for (const char *name : {"leftPadding", "rightPadding", "topPadding", "bottomPadding"}) {
+                        QQmlProperty padding(up, QString::fromLatin1(name));
+                        if (padding.isValid()) {
+                            padding.write(padding.read().toReal() + 6.0);
+                        }
+                    }
+                }
             }
             break;
         }
     }
+}
+
+// Panels in relief (PanelLook): the widget style lays the card of a sidebar view 6 px inside the view when the view lies
+// on its window's side, and the view's content ran to its own edges: System Settings' search field lay on the card's
+// edge ("c'è bisogno di un po' di margin intorno alla ricerca in alto nella sidebar", 2026-12-19). The view's root item
+// is kept 6 px in from every side, inside the card.
+static void insetSideRoot(QQuickWindow *window)
+{
+    if (!window || window->property("_breeze_ng_relief_inset").toBool()) {
+        return;
+    }
+    QPoint offset;
+    const QWindow *host = QQuickRenderControl::renderWindowFor(window, &offset);
+    if (!host || host == window || !(offset.x() <= 8 || offset.x() + window->width() >= host->width() - 8)) {
+        return; // (a list inside a page: its card is the whole view, the content already inside it)
+    }
+    QQuickItem *content = window->contentItem();
+    QQuickItem *root = nullptr;
+    const auto children = content ? content->childItems() : QList<QQuickItem *>();
+    for (QQuickItem *child : children) {
+        if (child->width() >= content->width() - 1 && child->height() >= content->height() - 1) {
+            root = child;
+            break;
+        }
+    }
+    if (!root) {
+        return;
+    }
+    window->setProperty("_breeze_ng_relief_inset", true);
+    const QPointer<QQuickItem> rootGuard(root);
+    auto fit = [rootGuard, content] {
+        if (!rootGuard) {
+            return;
+        }
+        const qreal m = 6;
+        const QPointF at(m, m);
+        const QSizeF size(qMax(0.0, content->width() - 2 * m), qMax(0.0, content->height() - 2 * m));
+        if (rootGuard->position() != at || rootGuard->size() != size) {
+            rootGuard->setPosition(at);
+            rootGuard->setSize(size);
+        }
+    };
+    // (the view sizes its root to itself at each resize: taken back in at once)
+    QObject::connect(content, &QQuickItem::widthChanged, root, fit);
+    QObject::connect(content, &QQuickItem::heightChanged, root, fit);
+    QObject::connect(root, &QQuickItem::widthChanged, root, fit);
+    QObject::connect(root, &QQuickItem::heightChanged, root, fit);
+    fit();
 }
 
 void sideRowAir(QObject *owner, QObject *notifier)
@@ -1400,6 +1717,9 @@ void sideRowAir(QObject *owner, QObject *notifier)
     }
     const auto item = qobject_cast<QQuickItem *>(owner);
     QQuickWindow *window = item ? item->window() : nullptr;
+    if (window && panelsInRelief() && sideView(owner)) {
+        insetSideRoot(window);
+    }
     if (!window || hasHook(window, 1)) {
         return;
     }
@@ -2813,6 +3133,10 @@ public:
         , m_look(readLook())
         , m_notifier(new LookNotifier(this))
     {
+        // (for the widget style: a button of Qt Quick its menus of widgets can join, see QuickBridge)
+        if (qApp && !qApp->property("_breeze_ng_quick").isValid()) {
+            qApp->setProperty("_breeze_ng_quick", QVariant::fromValue<QObject *>(new QuickBridge(qApp)));
+        }
         // the titles' option (AccentText, the second light, the text's tint) followed while the application runs:
         // the settings' Apply reaches the windows already open, and Plasma. (The signal the widget style listens to;
         // the settings are not written with KConfig's notification)
@@ -3534,6 +3858,9 @@ private:
                     // menu itself, and a test for it alone never held; the radius of the last commit never reached one)
                     if (!menu->property("_breeze_ng_menu_seen").toBool()) {
                         menu->setProperty("_breeze_ng_menu_seen", true);
+                        if (menu->metaObject()->indexOfProperty("ngJoined") >= 0) {
+                            new MenuJoin(menu); // (its button drawn as the top of the one shape)
+                        }
                         if (auto *background = menu->property("background").value<QQuickItem *>(); background && background->property("radius").isValid()) {
                             background->setProperty("radius", 12.0);
                         }
