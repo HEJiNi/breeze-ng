@@ -42,6 +42,7 @@
 #include <QDial>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QProxyStyle>
 #include <QFormLayout>
 #include <QGraphicsItem>
 #include <QGraphicsProxyWidget>
@@ -276,6 +277,25 @@ ToolButtonMenuArrowStyle toolButtonMenuArrowStyle(const QStyleOption *option)
     return ToolButtonMenuArrowStyle::None;
 }
 
+}
+
+// (setViewportMargins and viewportMargins are protected in QAbstractScrollArea: reached through pointers to the members,
+// taken in a class that derives from it and called on the area itself. Casting the area to that class, which it is not,
+// was undefined behaviour; review)
+namespace
+{
+struct NgScrollAreaMargins : public QAbstractScrollArea {
+    static constexpr void (QAbstractScrollArea::*setter)(const QMargins &) = &NgScrollAreaMargins::setViewportMargins;
+    static constexpr QMargins (QAbstractScrollArea::*getter)() const = &NgScrollAreaMargins::viewportMargins;
+};
+void ngSetViewportMargins(QAbstractScrollArea *area, const QMargins &margins)
+{
+    (area->*NgScrollAreaMargins::setter)(margins);
+}
+QMargins ngViewportMargins(QAbstractScrollArea *area)
+{
+    return (area->*NgScrollAreaMargins::getter)();
+}
 }
 
 namespace Breeze
@@ -871,6 +891,10 @@ void Style::polish(QWidget *widget)
         addEventFilter(widget);
     } else if (qobject_cast<QDialog *>(widget)) {
         widget->setAttribute(Qt::WA_StyledBackground);
+        if (widget->inherits("KPageDialog")) {
+            // (polished before it has its pages, when the kind of its page view is not known yet: done when shown)
+            addEventFilter(widget);
+        }
     } else if (auto pushButton = qobject_cast<QPushButton *>(widget)) {
         QDialog *dialog = nullptr;
         auto p = pushButton->parentWidget();
@@ -1445,7 +1469,15 @@ void Style::polishScrollArea(QAbstractScrollArea *scrollArea)
             list->setProperty("_breeze_ng_rows_frame", int(list->frameShape()));
             list->setProperty("_breeze_ng_rows_icon", list->iconSize());
             list->setProperty("_breeze_ng_rows_palette", QVariant::fromValue(list->palette()));
+            list->setProperty("_breeze_ng_rows_margins", QVariant::fromValue(ngViewportMargins(list)));
             list->setItemDelegate(new NgSideRowDelegate(list));
+            // the rows start a little under the card's top (the card is 5 px in from the list's top: the first row's
+            // selection stood out above it, his screenshot of Konsole's settings, 2026-12-18). The viewport's margins
+            // place the rows (the widget's own contents margins did not move them)
+            {
+                const QMargins margins = ngViewportMargins(list);
+                ngSetViewportMargins(list, QMargins(margins.left(), margins.top() + 8, margins.right(), margins.bottom()));
+            }
             // a card on the glass under it, as the other side panels (see drawFramePrimitive)
             list->setFrameShape(QFrame::StyledPanel);
             list->viewport()->setAutoFillBackground(false);
@@ -1512,6 +1544,22 @@ void Style::polishScrollArea(QAbstractScrollArea *scrollArea)
 //_______________________________________________________________
 void Style::unpolish(QWidget *widget)
 {
+    if (widget && widget->property("_breeze_ng_page_inset").toBool()) {
+        // a settings or properties dialog: its margins and its buttons' as the program set them (see ngInsetPageDialog)
+        if (const QVariant saved = widget->property("_breeze_ng_saved_margins"); saved.isValid() && widget->layout()) {
+            widget->layout()->setContentsMargins(saved.value<QMargins>());
+        }
+        if (QWidget *buttons = widget->property("_breeze_ng_page_buttons").value<QPointer<QWidget>>()) {
+            if (const QVariant saved = buttons->property("_breeze_ng_saved_margins"); saved.isValid()) {
+                buttons->setContentsMargins(saved.value<QMargins>());
+            }
+            buttons->setProperty("_breeze_ng_saved_margins", QVariant());
+        }
+        for (const char *name : {"_breeze_ng_page_inset", "_breeze_ng_saved_margins", "_breeze_ng_page_buttons"}) {
+            widget->setProperty(name, QVariant());
+        }
+        widget->removeEventFilter(this);
+    }
     if (widget && widget->property("_breeze_ng_title").toBool()) {
         widget->setPalette(QPalette());
         widget->setProperty("_breeze_ng_title", QVariant());
@@ -1581,9 +1629,12 @@ void Style::unpolish(QWidget *widget)
         list->setWordWrap(list->property("_breeze_ng_rows_wrap").toBool());
         list->setFrameShape(QFrame::Shape(list->property("_breeze_ng_rows_frame").toInt()));
         list->setIconSize(list->property("_breeze_ng_rows_icon").toSize());
+        if (const QVariant margins = list->property("_breeze_ng_rows_margins"); margins.isValid()) {
+            ngSetViewportMargins(list, margins.value<QMargins>());
+        }
         list->setPalette(list->property("_breeze_ng_rows_palette").value<QPalette>());
         for (const char *name : {"_breeze_ng_rows", "_breeze_ng_rows_delegate", "_breeze_ng_rows_mode", "_breeze_ng_rows_wrap", "_breeze_ng_rows_frame",
-                                 "_breeze_ng_rows_icon", "_breeze_ng_rows_palette"}) {
+                                 "_breeze_ng_rows_icon", "_breeze_ng_rows_palette", "_breeze_ng_rows_margins"}) {
             list->setProperty(name, QVariant());
         }
     }
@@ -2209,8 +2260,51 @@ QStyle::SubControl Style::hitTestComplexControl(ComplexControl control, const QS
 }
 
 //______________________________________________________________
+// Breeze NG: a disabled control of a QML program (Discover's "Update all") gets here with a palette whose normal
+// text colour is already the faded one: the QML style's theme switches the whole item to the disabled colours. The
+// style then dimmed it once more (Aurora: the text at 0.42; an icon: its disabled look), and the label was all but
+// gone on the glass (2026-12-10). While such a control is drawn its palette has the application's own text colours
+// again, as a widget's has, and is dimmed once. Only where the control stands on the tone of the application's
+// window: one on a ground of its own (a selection, a dark band in a light program) keeps what it was given.
+namespace
+{
+class NgQmlDisabledInk
+{
+public:
+    NgQmlDisabledInk(const QStyleOption *option, const QPainter *painter, const QWidget *widget)
+    {
+        if (widget || !option || (option->state & QStyle::State_Enabled) || !painter || !painter->device()
+            || painter->device()->devType() == QInternal::Widget) {
+            return;
+        }
+        const QPalette own = QApplication::palette();
+        if ((own.color(QPalette::Active, QPalette::Window).lightnessF() >= 0.5) != (option->palette.color(QPalette::Active, QPalette::Window).lightnessF() >= 0.5)) {
+            return;
+        }
+        _option = const_cast<QStyleOption *>(option);
+        _saved = option->palette;
+        for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) {
+            _option->palette.setColor(QPalette::Active, role, own.color(QPalette::Active, role));
+            _option->palette.setColor(QPalette::Inactive, role, own.color(QPalette::Inactive, role));
+            _option->palette.setColor(QPalette::Disabled, role, own.color(QPalette::Disabled, role));
+        }
+    }
+    ~NgQmlDisabledInk()
+    {
+        if (_option) {
+            _option->palette = _saved;
+        }
+    }
+
+private:
+    QStyleOption *_option = nullptr;
+    QPalette _saved;
+};
+}
+
 void Style::drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter, const QWidget *widget) const
 {
+    const NgQmlDisabledInk ngInk(option, painter, widget);
     StylePrimitive fcn;
     switch (element) {
     case PE_PanelButtonCommand:
@@ -2527,6 +2621,7 @@ bool Style::drawWidgetPrimitive(const QStyleOption *option, QPainter *painter, c
 //______________________________________________________________
 void Style::drawControl(ControlElement element, const QStyleOption *option, QPainter *painter, const QWidget *widget) const
 {
+    const NgQmlDisabledInk ngInk(option, painter, widget);
     StyleControl fcn;
 
 #if BREEZE_HAVE_KSTYLE
@@ -2652,6 +2747,7 @@ void Style::drawControl(ControlElement element, const QStyleOption *option, QPai
 //______________________________________________________________
 void Style::drawComplexControl(ComplexControl element, const QStyleOptionComplex *option, QPainter *painter, const QWidget *widget) const
 {
+    const NgQmlDisabledInk ngInk(option, painter, widget);
     StyleComplexControl fcn;
     switch (element) {
     case CC_GroupBox:
@@ -2858,6 +2954,12 @@ bool Style::event(QEvent *e)
 //_____________________________________________________________________
 bool Style::eventFilter(QObject *object, QEvent *event)
 {
+    // (a settings or properties dialog: its margins once it has its pages, see ngInsetPageDialog)
+    // (only a dialog drawn by this style: the filter is the application's too, and a dialog in another style was given
+    // Breeze NG's margins; review)
+    if (event->type() == QEvent::Show && object->inherits("KPageDialog") && ngDrawnByThis(static_cast<QWidget *>(object))) {
+        ngInsetPageDialog(static_cast<QWidget *>(object));
+    }
     // Breeze NG Aurora: the light inside a button follows the pointer
     if (event->type() == QEvent::HoverMove && _helper->isAurora()) {
         if (auto button = qobject_cast<QAbstractButton *>(object)) {
@@ -3027,7 +3129,7 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                 now.start();
                 qWarning("breeze-ng FOCUS %lld told %s: %s", static_cast<long long>(now.msecsSinceReference()), event->type() == QEvent::WindowActivate ? "active" : "inactive",
                          qPrintable(widget->windowTitle()));
-                widget->setProperty("_breeze_ng_focus_told", true);
+                widget->setProperty("_breeze_ng_focus_told", now.msecsSinceReference());
             }
             widget->update();
             const auto children = widget->findChildren<QWidget *>();
@@ -3035,11 +3137,15 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                 child->update();
             }
         }
-        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_focus_told").toBool()) {
-            widget->setProperty("_breeze_ng_focus_told", QVariant());
+        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_focus_told").isValid()) {
+            // (every paint of the window for half a second after it was told, and how much of it)
             QElapsedTimer now;
             now.start();
-            qWarning("breeze-ng FOCUS %lld painted: %s", static_cast<long long>(now.msecsSinceReference()), qPrintable(widget->windowTitle()));
+            const QRect part = static_cast<QPaintEvent *>(event)->region().boundingRect();
+            qWarning("breeze-ng FOCUS %lld painted: %dx%d at %d,%d", static_cast<long long>(now.msecsSinceReference()), part.width(), part.height(), part.x(), part.y());
+            if (now.msecsSinceReference() - widget->property("_breeze_ng_focus_told").toLongLong() > 500) {
+                widget->setProperty("_breeze_ng_focus_told", QVariant());
+            }
         }
         if (event->type() == QEvent::Paint && widget->property("_breeze_ng_glass").toBool()) {
             // DestinationOver: the sheet goes under whatever a child may already have painted in this pass,
@@ -3078,6 +3184,68 @@ bool Style::eventFilter(QObject *object, QEvent *event)
 
     // fallback
     return ParentStyleClass::eventFilter(object, event);
+}
+
+//____________________________________________________________________________
+// Breeze NG: whether a widget is drawn by this style, directly or through proxies (Dolphin NG puts one on its window)
+bool Style::ngDrawnByThis(const QWidget *widget) const
+{
+    const QStyle *style = widget ? widget->style() : nullptr;
+    const QStyle *own = this;
+    while (auto proxy = qobject_cast<const QProxyStyle *>(style)) {
+        if (static_cast<const QStyle *>(proxy) == own) {
+            return true;
+        }
+        style = proxy->baseStyle();
+    }
+    return style == own;
+}
+
+//____________________________________________________________________________
+// Breeze NG: a settings or properties dialog of KDE (KPageDialog) lays its content against the window's edges: no
+// margin of its own (to have a list of pages flush with the edge), its buttons 4 px from it. With round corners and
+// pill buttons the text and the buttons touched the edges, OK and Cancel the curve of the corner. With tabs, or one
+// page alone, the content comes in from the sides as in any dialog; the buttons too, with room under them.
+void Style::ngInsetPageDialog(QWidget *dialog)
+{
+    // (the kind of page view: tabs or one page alone are "flat"; the others have the list of pages at the side)
+    bool flat = false;
+    QDialogButtonBox *buttons = nullptr;
+    const auto children = dialog->findChildren<QWidget *>();
+    for (QWidget *child : children) {
+        if (child->inherits("KDEPrivate::KPageTabbedView") || child->inherits("KDEPrivate::KPagePlainView")) {
+            flat = true;
+        } else if (auto box = qobject_cast<QDialogButtonBox *>(child); box && box->parentWidget() && box->parentWidget()->inherits("KPageView")) {
+            buttons = box; // (the buttons, as the page view's footer)
+        }
+    }
+    const int side = Metrics::Layout_TopLevelMarginWidth;
+    // (the margins as the program set them, kept for unpolish(): a dialog that changes style gets them back; review)
+    const bool first = !dialog->property("_breeze_ng_page_inset").toBool();
+    dialog->setProperty("_breeze_ng_page_inset", true);
+    if (flat && dialog->layout()) {
+        if (!dialog->property("_breeze_ng_saved_margins").isValid()) {
+            dialog->setProperty("_breeze_ng_saved_margins", QVariant::fromValue(dialog->layout()->contentsMargins()));
+        }
+        dialog->layout()->setContentsMargins(side, Metrics::Layout_ChildMarginWidth, side, 0);
+    }
+    if (buttons) {
+        if (!buttons->property("_breeze_ng_saved_margins").isValid()) {
+            buttons->setProperty("_breeze_ng_saved_margins", QVariant::fromValue(buttons->contentsMargins()));
+            dialog->setProperty("_breeze_ng_page_buttons", QVariant::fromValue(QPointer<QWidget>(buttons)));
+        }
+        buttons->setContentsMargins(flat ? 0 : side, 8, flat ? 0 : side, side);
+    }
+    // (the dialog comes back at the size it had, made for no margins: a long line was cut at the right. As large as
+    // its content needs now, larger if it was; the first time only: a dialog the user made smaller since, down to its
+    // minimum, keeps that size when it is shown again; review)
+    if (first && dialog->layout()) {
+        dialog->layout()->activate();
+        const QSize need = dialog->sizeHint();
+        if (dialog->width() < need.width() || dialog->height() < need.height()) {
+            dialog->resize(qMax(dialog->width(), need.width()), qMax(dialog->height(), need.height()));
+        }
+    }
 }
 
 //____________________________________________________________________________
@@ -3327,11 +3495,19 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         if (!StyleConfigData::menuJoin()) {
             return false; // switched off in the settings
         }
-        if (popup->property(PropertyNames::menuSeamlessEdges).isValid()) {
-            return false; // the application decided the edges itself
+        // the application decided the edges itself. Not when it says none: Plasma's menus (PlasmaExtras.Menu) always
+        // set the property, empty unless the menu stands against a panel, and its ☰ buttons never joined their menu
+        // (2026-12-20)
+        if (const QVariant edges = popup->property(PropertyNames::menuSeamlessEdges); edges.isValid() && edges.value<Qt::Edges>() != Qt::Edges()) {
+            if (debug) {
+                qWarning("breeze-ng: popup with seamless edges %d set by the application: not joined", int(edges.value<Qt::Edges>()));
+            }
+            return false;
         }
         const QPoint topLeft = popup->pos();
         QWidget *button = nullptr;
+        QObject *quickButton = nullptr; // (a button of Qt Quick: see below)
+        QRect quickRect;
         if (popup->inherits("QComboBoxPrivateContainer")) {
             // the combo box itself; an editable one too since 2026-12-03, Aurora's fields being pills as its selects
             // are (it was left out as a field, not a button, and its list hung under it on its own: the cloned MAC
@@ -3349,13 +3525,37 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
                 }
                 return (widget && widget != popup) ? widget : nullptr;
             };
-            // a button just above the menu, or just below it (a menu that opens upwards)
-            button = buttonAt(topLeft + QPoint(6, -3));
-            if (!button) {
-                button = buttonAt(topLeft + QPoint(6, -8)); // a menu bar may leave a few pixels under its items
+            // a button just above the menu, or just below it (a menu that opens upwards); at its left corner, or at its
+            // right one for a menu lined up on the button's right edge (Plasma's ☰ buttons, 2026-12-20)
+            const int right = topLeft.x() + popup->width() - 1;
+            const int foot = topLeft.y() + popup->height();
+            for (const QPoint &at : {topLeft + QPoint(6, -3), topLeft + QPoint(6, -8) /* a menu bar may leave a few pixels under its items */,
+                                     QPoint(topLeft.x() + 6, foot + 3), QPoint(right - 6, topLeft.y() - 3), QPoint(right - 6, foot + 3)}) {
+                if ((button = buttonAt(at))) {
+                    break;
+                }
             }
-            if (!button) {
-                button = buttonAt(QPoint(topLeft.x() + 6, topLeft.y() + popup->height() + 3));
+            // A button of Qt Quick (System Settings' sidebar button opens a QMenu under itself): Breeze NG's Kirigami
+            // plugin finds it (QuickBridge) and is told to draw it joined; the view it is in stands for it here
+            if (!button && _helper->isAurora()) {
+                if (QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>()) {
+                    // (a few points over the menu's top corner, and under its foot for a menu that opens upwards: a round
+                    // button may not reach the menu's very corner, and the menu may stand a pixel or two off)
+                    // (and the same at its right corner. The view need not be a widget: in Plasma the popup the button is
+                    // in is a window of Qt Quick, and no widget at all is there)
+                    for (const QPoint &at : {topLeft + QPoint(6, -3), topLeft + QPoint(14, -3), topLeft + QPoint(10, -6), topLeft + QPoint(20, -8),
+                                             QPoint(topLeft.x() + 6, foot + 3), QPoint(topLeft.x() + 14, foot + 6),
+                                             QPoint(right - 6, topLeft.y() - 3), QPoint(right - 14, topLeft.y() - 3), QPoint(right - 10, topLeft.y() - 6),
+                                             QPoint(right - 20, topLeft.y() - 8), QPoint(right - 6, foot + 3), QPoint(right - 14, foot + 6)}) {
+                        QVariantList found;
+                        if (QMetaObject::invokeMethod(quick, "ngButtonAt", Qt::DirectConnection, Q_RETURN_ARG(QVariantList, found), Q_ARG(QPoint, at)) && found.size() == 2) {
+                            quickButton = found.at(0).value<QObject *>();
+                            quickRect = found.at(1).toRect();
+                            button = QApplication::widgetAt(at); // (none in Plasma)
+                            break;
+                        }
+                    }
+                }
             }
             if (debug) {
                 const QWidget *at = QApplication::widgetAt(topLeft + QPoint(6, -3));
@@ -3363,11 +3563,11 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
                          at ? at->metaObject()->className() : "none", at ? qPrintable(at->objectName()) : "", button ? button->metaObject()->className() : "none");
             }
         }
-        if (!button) {
+        if (!button && !quickButton) {
             return false;
         }
         // the popup must really sit against the button, within a couple of pixels, above or below it
-        QRect buttonRect(button->mapToGlobal(QPoint(0, 0)), button->size());
+        QRect buttonRect = quickButton ? quickRect : QRect(button->mapToGlobal(QPoint(0, 0)), button->size());
         if (auto menuBar = qobject_cast<QMenuBar *>(button)) {
             // a menu of the menu bar joins the open title: its rectangle, down to the bottom edge of the bar
             QAction *active = menuBar->activeAction();
@@ -3410,7 +3610,20 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         ngAnchorPopupToButton(popup, button, buttonRect, menuEdge == Qt::TopEdge);
         ngUpdateJoinSpan(popup);
         QColor outline;
-        const QColor sheet = _helper->menuSheet(popup->palette(), _helper->hasAlphaChannel(popup), &outline, true);
+        // (panels in relief: the menu's sheet is lighter at its top, Helper::renderMenuFrame; the button joined to it
+        // takes that tone, or it read a step darker than the menu under it)
+        const QColor sheet = _helper->panelReliefTop(_helper->menuSheet(popup->palette(), _helper->hasAlphaChannel(popup), &outline, true), menuEdge == Qt::BottomEdge);
+        if (quickButton) {
+            // (the button of Qt Quick is drawn by the style through its style item: told by the plugin, which draws it
+            // again, Style::drawPanelButtonToolPrimitive. Let go when the menu hides)
+            if (QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>()) {
+                QMetaObject::invokeMethod(quick, "ngMarkButton", Qt::DirectConnection, Q_ARG(QObject *, quickButton), Q_ARG(QString, buttonSide), Q_ARG(QColor, sheet));
+            }
+            popup->setProperty("_breeze_ng_quick_button", QVariant::fromValue(QPointer<QObject>(quickButton)));
+            popup->setProperty("_breeze_ng_joins", QVariant());
+            _shadowHelper->updateShadows(popup);
+            return false;
+        }
         button->setProperty(joinedProperty, buttonSide);
         // (a new opening: a release still waiting for the last menu's fade must not let go of this one)
         button->setProperty("_breeze_ng_join_round", button->property("_breeze_ng_join_round").toInt() + 1);
@@ -3460,13 +3673,32 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         button->setProperty("_breeze_ng_joined_edge", outline);
         button->update();
         _shadowHelper->updateShadows(popup); // no shadow on the joined side
-    } else if (event->type() == QEvent::Move && popup->property("_breeze_ng_joins").isValid()) {
+    } else if (event->type() == QEvent::Move && (popup->property("_breeze_ng_joins").isValid() || popup->property("_breeze_ng_quick_button").isValid())) {
         // on Wayland the compositor has the last word on where a popup goes: it slides a menu that would leave the
         // screen (the menu of a button at the right edge of a window) after Qt placed it. The span follows.
         ngUpdateJoinSpan(popup);
         _shadowHelper->updateShadows(popup);
         popup->update();
     } else if (event->type() == QEvent::Hide) {
+        if (popup->property("_breeze_ng_quick_button").isValid()) {
+            // (the button told to let go if it is still there; the popup's own state cleared either way)
+            QObject *quickButton = popup->property("_breeze_ng_quick_button").value<QPointer<QObject>>();
+            QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>();
+            if (quickButton && quick) {
+                QMetaObject::invokeMethod(quick, "ngMarkButton", Qt::DirectConnection, Q_ARG(QObject *, quickButton), Q_ARG(QString, QString()), Q_ARG(QColor, QColor()));
+            }
+            popup->setProperty("_breeze_ng_quick_button", QVariant());
+            popup->setProperty("_breeze_ng_join_span", QVariant());
+            popup->setProperty("_breeze_ng_join_button", QVariant());
+            popup->setProperty("_breeze_ng_join_top", QVariant());
+            if (QWindow *handle = popup->windowHandle(); handle && handle->property("_breeze_ng_anchored").toBool()) {
+                handle->setProperty("_q_waylandPopupAnchorRect", QVariant());
+                handle->setProperty("_q_waylandPopupAnchor", QVariant());
+                handle->setProperty("_q_waylandPopupGravity", QVariant());
+                handle->setProperty("_breeze_ng_anchored", QVariant());
+            }
+            _shadowHelper->updateShadows(popup);
+        }
         const QVariant joins = popup->property("_breeze_ng_joins");
         if (joins.isValid()) {
             if (QWidget *button = joins.value<QPointer<QWidget>>()) {
@@ -3553,15 +3785,17 @@ void Style::ngAnchorPopupToButton(QWidget *popup, QWidget *button, const QRect &
         return;
     }
     QWindow *handle = popup->windowHandle();
-    QWidget *parentWindow = button->window();
+    // (no widget for a button of Qt Quick in a window of Qt Quick, Plasma's popups: that window, the menu's parent)
+    QWidget *parentWidget = button ? button->window() : nullptr;
+    QWindow *parentWindow = parentWidget ? parentWidget->windowHandle() : (handle ? handle->transientParent() : nullptr);
     if (!handle || !parentWindow) {
         return;
     }
-    QRect anchorRect(parentWindow->mapFromGlobal(buttonGlobal.topLeft()), buttonGlobal.size());
+    QRect anchorRect(parentWidget ? parentWidget->mapFromGlobal(buttonGlobal.topLeft()) : parentWindow->mapFromGlobal(buttonGlobal.topLeft()), buttonGlobal.size());
     // with a fractional scale (125%...) the edge of the button falls inside a screen pixel, and the menu placed right
     // under it left a thin line of whatever is behind between the two: the menu overlaps the button by one pixel
     // (the same sheet: the seam is not seen)
-    if (const qreal dpr = parentWindow->devicePixelRatioF(); !qFuzzyCompare(dpr, std::round(dpr)) && anchorRect.height() > 2) {
+    if (const qreal dpr = parentWindow->devicePixelRatio(); !qFuzzyCompare(dpr, std::round(dpr)) && anchorRect.height() > 2) {
         if (below) {
             anchorRect.setBottom(anchorRect.bottom() - 1);
         } else {
@@ -3628,7 +3862,9 @@ void Style::ngRenderPopupPanel(QPainter *painter, const QRect &rect, const QPale
         const bool top = joinSpan.y() <= 0;
         painter->setRenderHint(QPainter::Antialiasing, false);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(background);
+        // (with the panels in relief, the tone of the menu's top there and of the button: the plain sheet left a darker
+        // band between the two, "si vede un rettangolo più scuro tra pulsante e menu", 2026-12-19)
+        painter->setBrush(_helper->panelReliefTop(background, !top));
         if (background.alpha() < 255) {
             painter->setCompositionMode(QPainter::CompositionMode_Source); // a see-through sheet: replace, do not add to the frame's
         }
@@ -3646,7 +3882,7 @@ void Style::ngRenderPopupPanel(QPainter *painter, const QRect &rect, const QPale
                 painter->setCompositionMode(QPainter::CompositionMode_Source);
                 painter->fillRect(corner, Qt::transparent);
                 painter->setCompositionMode(mode);
-                _helper->renderMenuFrame(painter, corner, background, outline, true, open, true);
+                _helper->renderMenuFrame(painter, corner, background, outline, true, open, true, QRectF(rect));
                 painter->restore();
             };
             const int cornerY = top ? rect.top() : rect.bottom() - radius + 1;
@@ -5901,7 +6137,10 @@ bool Style::drawFramePrimitive(const QStyleOption *option, QPainter *painter, co
                 painter->drawRoundedRect(QRectF(rect).adjusted(inset.x() + half, half, -inset.y() - half, -half), 8, 8);
                 return true;
             }
-            painter->drawRoundedRect(QRectF(rect).adjusted(5, 5, -5, -5), 12, 12);
+            // (as every other sidebar's card: with "sidebar without borders" (SidebarFlush) it runs past the window's
+            // side and foot where the list lies on them; it kept its 5 px of air, the only sidebar that did, his
+            // screenshot of Konsole's settings, 2026-12-18)
+            _helper->renderAuroraSideCard(painter, QRectF(rect), palette, _helper->sideCardEdges(widget, QRectF(rect)), 5);
             return true;
         }
         const auto background(palette.base().color());
@@ -6682,6 +6921,37 @@ bool Style::drawPanelButtonCommandPrimitive(const QStyleOption *option, QPainter
 //______________________________________________________________
 bool Style::drawPanelButtonToolPrimitive(const QStyleOption *option, QPainter *painter, const QWidget *widget) const
 {
+    // a button of Qt Quick with its menu open and joined under it (Menu.qml of org.kde.breezeng places the menu, the
+    // Kirigami plugin marks the button, "left" or "right" as the menu lies): the top of the one shape, the menus' sheet,
+    // as a select of Qt Quick with its list open (drawComboBoxComplexControl)
+    if (_helper->isAurora() && isQtQuickControl(option, widget) && option->styleObject) {
+        const QObject *control = option->styleObject->property("control").value<QObject *>();
+        const QString joinedSide = control ? control->property("_breeze_ng_menu_joined").toString() : QString();
+        if (!joinedSide.isEmpty()) {
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            const QRectF r(option->rect);
+            const qreal radius = qMin(r.height() / 2.0, 12.0);
+            QPainterPath shape;
+            shape.moveTo(r.left(), r.bottom() + 1);
+            shape.lineTo(r.left(), r.top() + radius);
+            shape.arcTo(QRectF(r.left(), r.top(), 2 * radius, 2 * radius), 180, -90);
+            shape.lineTo(r.right() - radius, r.top());
+            shape.arcTo(QRectF(r.right() - 2 * radius, r.top(), 2 * radius, 2 * radius), 90, -90);
+            shape.lineTo(r.right(), r.bottom() + 1);
+            shape.closeSubpath();
+            if (joinedSide == QLatin1String("top")) { // (the menu above the button: the shape upside down)
+                QTransform flip;
+                flip.translate(0, r.top() + r.bottom());
+                flip.scale(1, -1);
+                shape = flip.map(shape);
+            }
+            const QColor own = control->property("_breeze_ng_menu_joined_bg").value<QColor>(); // (a menu of widgets: its own sheet)
+            painter->fillPath(shape, own.isValid() ? own : ngMenuSheetColour());
+            painter->restore();
+            return true;
+        }
+    }
     // button state
     bool enabled = option->state & QStyle::State_Enabled;
     bool activeFocus = option->state & QStyle::State_HasFocus;
@@ -7120,6 +7390,11 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
             painter->setBrush(color);
             _helper->renderViewItemPosition(painter, viewItemPosition, viewItemOption->direction, rect, color, QColor(0, 0, 0, 0));
         }
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_ROWS")) {
+            const QRectF at = slide->current();
+            qWarning("breeze-ng slide: row %d rect %d,%d %dx%d pill %.0f,%.0f %.0fx%.0f colour %s selected %d", viewItemOption->index.row(), option->rect.x(), option->rect.y(), option->rect.width(),
+                     option->rect.height(), at.x(), at.y(), at.width(), at.height(), qPrintable(slideColor.name(QColor::HexArgb)), int(selected));
+        }
         painter->save();
         painter->setClipRect(option->rect, Qt::IntersectClip);
         painter->setBrush(slideColor);
@@ -7140,7 +7415,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(color);
+        // (Aurora: the selected row in the gradient of the two colours, across it, as a slider's filled part: "la
+        // selezione delle voci ... quelle della sidebar", 2026-12-19; the hover stays the veil)
+        const bool gradient = _helper->isAurora() && selected && !slide;
+        const auto selectionBrush = [&](const QRectF &across) {
+            return gradient ? _helper->auroraFillBrush(color, across.topLeft(), across.topRight(), palette) : QBrush(color);
+        };
+        painter->setBrush(selectionBrush(pill));
         // (a pill up to the height of one line: a taller row, a name over its state as the networks of System Settings,
         // keeps that rounding; half its height made an oval that cut into the text, 2026-12-03)
         const qreal rounding = qMin(pill.height() / 2.0, 16.0);
@@ -7164,7 +7445,7 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
                 QPainter own(&sheet);
                 own.setRenderHint(QPainter::Antialiasing, true);
                 own.setPen(Qt::NoPen);
-                own.setBrush(color);
+                own.setBrush(selectionBrush(pill.translated(-option->rect.topLeft())));
                 own.drawRoundedRect(pill.translated(-option->rect.topLeft()), rounding, rounding);
             }
             for (int y = 0; y < sheet.height(); ++y) {
@@ -7209,7 +7490,8 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(color);
+        // (Aurora: the selected row in the gradient of the two colours, as a slider's; see the Qt Quick rows above)
+        painter->setBrush(_helper->isAurora() && selected ? _helper->auroraFillBrush(color, pill.topLeft(), pill.topRight(), palette) : QBrush(color));
         // (a pill up to the height of one line: a taller row, a name over its state as the networks of System Settings,
         // keeps that rounding; half its height made an oval that cut into the text, 2026-12-03)
         painter->drawRoundedRect(pill, qMin(pill.height() / 2.0, 16.0), qMin(pill.height() / 2.0, 16.0));
@@ -7695,8 +7977,10 @@ bool Style::drawPushButtonLabelControl(const QStyleOption *option, QPainter *pai
     const QColor onPrimary = _helper->isAurora() ? QColor(255, 255, 255) : option->palette.color(QPalette::HighlightedText);
     if ((!_helper->isGlass() || _helper->isAurora()) && (option->state & State_Enabled) && (option->state & State_Active) && !(option->state & State_On)
         && option->palette.color(QPalette::ButtonText) != onPrimary) {
+        // (a destructive button, _breeze_ng_destructive: full red under the label, Helper::renderNgButtonFrame; Aurora only)
+        const bool destructive = _helper->isAurora() && widget && widget->property("_breeze_ng_destructive").toBool();
         if (const auto original = qstyleoption_cast<const QStyleOptionButton *>(option);
-            original && (original->features & QStyleOptionButton::DefaultButton) && !(original->features & QStyleOptionButton::Flat)) {
+            original && ((original->features & QStyleOptionButton::DefaultButton) || destructive) && !(original->features & QStyleOptionButton::Flat)) {
             QStyleOptionButton copy(*original);
             for (QPalette::ColorRole role : {QPalette::ButtonText, QPalette::WindowText, QPalette::Text}) {
                 copy.palette.setColor(role, onPrimary);
@@ -8137,7 +8421,10 @@ bool Style::drawToolButtonLabelControl(const QStyleOption *option, QPainter *pai
             const QIcon::State iconState(sunken ? QIcon::On : QIcon::Off);
             QIcon::Mode iconMode;
             if (!enabled) {
-                iconMode = QIcon::Disabled;
+                // Breeze NG: a QML program hands the icon of a disabled button over already in the faded colour (see
+                // NgQmlDisabledInk): drawn as it is. With the disabled look on top it was dimmed twice, and lost
+                const bool fadedAlready = !widget && painter->device() && painter->device()->devType() != QInternal::Widget;
+                iconMode = fadedAlready ? QIcon::Normal : QIcon::Disabled;
             } else if (mouseOver && flat) {
                 iconMode = QIcon::Active;
             } else {
@@ -8549,8 +8836,15 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
         // Breeze NG: the current item sits on the accent, a solid rounded block without outline
         auto color = palette.color(QPalette::Highlight);
         color.setAlphaF(sunken ? 0.40 : 0.26);
+        QBrush brush(color);
         if (_helper->isAurora()) {
             color = _helper->auroraSelection(QApplication::palette(), sunken ? 0.08 : 0.0);
+            // (in the gradient of the two colours, across the entry, as a slider's filled part: "la selezione delle
+            // entry nei menu può essere fatta come gli slider, con un gradiente dei due colori accent?", 2026-12-19.
+            // The menus of Qt Quick too: their entry is drawn here, MenuItem.qml of org.kde.breezeng)
+            const QRectF across(rect);
+            brush = _helper->auroraFillBrush(color, option->direction == Qt::RightToLeft ? across.topRight() : across.topLeft(),
+                                             option->direction == Qt::RightToLeft ? across.topLeft() : across.topRight(), QApplication::palette());
         }
         const QColor outlineColor(0, 0, 0, 0);
 
@@ -8572,7 +8866,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
             }
         }
 
-        _helper->renderFocusRect(painter, rect, color, outlineColor, SideTop | SideBottom | SideLeft | SideRight);
+        _helper->renderFocusRect(painter, rect, brush, outlineColor, SideTop | SideBottom | SideLeft | SideRight);
     }
 
     // get rect available for contents
@@ -8830,6 +9124,13 @@ bool Style::drawProgressBarContentsControl(const QStyleOption *option, QPainter 
             painter->setRenderHint(QPainter::Antialiasing, true);
             painter->setPen(Qt::NoPen);
             painter->setBrush(contentsColor);
+            if (!option->state.testFlag(QStyle::State_Selected) && option->state.testFlag(QStyle::State_Enabled)) {
+                // (in the gradient of the two colours, from where it starts to where it has got: as a slider's)
+                const bool across = horizontal;
+                const QRectF r(rect);
+                painter->setBrush(_helper->auroraFillBrush(contentsColor, across ? (reverse ? r.topRight() : r.topLeft()) : (reverse ? r.topLeft() : r.bottomLeft()),
+                                                           across ? (reverse ? r.topLeft() : r.topRight()) : (reverse ? r.bottomLeft() : r.topLeft()), palette));
+            }
             const qreal radius = 0.5 * qMin(rect.width(), rect.height());
             painter->drawRoundedRect(QRectF(rect), radius, radius);
             painter->restore();
@@ -10872,6 +11173,16 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 }
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(fill);
+                if (enabled && !neutral) {
+                    // (in the gradient of the two colours, over the filled part only: from where it starts to the knob. Its
+                    // direction is the knob's way from the start, not where the middle of the filled part lies: near the
+                    // start, with the filled part cut to the groove, the two disagreed and the colours swapped; review)
+                    const QPointF from = start.center();
+                    const bool forward = horizontal ? knobPlace.center().x() >= from.x() : knobPlace.center().y() >= from.y();
+                    const QPointF begin = horizontal ? QPointF(forward ? part.left() : part.right(), from.y()) : QPointF(from.x(), forward ? part.top() : part.bottom());
+                    const QPointF end = horizontal ? QPointF(forward ? part.right() : part.left(), from.y()) : QPointF(from.x(), forward ? part.bottom() : part.top());
+                    painter->setBrush(_helper->auroraFillBrush(fill, begin, end, palette));
+                }
                 painter->drawRoundedRect(part, radius, radius);
             }
         }
@@ -11021,6 +11332,9 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 _helper->renderSliderGroove(painter, leftRect.united(rightRect), grooveColor, palette.color(QPalette::Window));
                 // Fill
                 _helper->renderSliderGroove(painter, upsideDown ? rightRect : leftRect, highlight, palette.color(QPalette::Window));
+                if (_helper->isAurora() && !hasHighlightNeutral(widget, option, mouseOver, hasFocus)) {
+                    ngSliderGradient(painter, upsideDown ? rightRect : leftRect, leftRect.united(rightRect), palette, true, (option->direction == Qt::RightToLeft) != upsideDown);
+                }
 
             } else {
                 auto topRect(grooveRect);
@@ -11032,6 +11346,10 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 _helper->renderSliderGroove(painter, topRect.united(bottomRect), grooveColor, palette.color(QPalette::Window));
                 // Fill
                 _helper->renderSliderGroove(painter, upsideDown ? bottomRect : topRect, highlight, palette.color(QPalette::Window));
+                if (_helper->isAurora() && !hasHighlightNeutral(widget, option, mouseOver, hasFocus)) {
+                    // (an ordinary vertical slider is upside down: filled from the bottom, where the gradient starts)
+                    ngSliderGradient(painter, upsideDown ? bottomRect : topRect, topRect.united(bottomRect), palette, false, !upsideDown);
+                }
             }
         }
     }
@@ -11748,6 +12066,39 @@ bool Style::hasHighlightNeutral(const QObject *widget, const QStyleOption *optio
 
 }
 
+// Breeze NG Aurora: a slider's fill in a gradient from the accent to the second colour of the lights, across the filled
+// part only (both colours show at any value), as the Kirigami plugin draws the sliders of Qt Quick and Plasma (SliderGradient)
+void Breeze::Style::ngSliderGradient(QPainter *painter, const QRectF &fill, const QRectF &groove, const QPalette &palette, bool horizontal, bool reversed) const
+{
+    if (fill.width() < 1 || fill.height() < 1) {
+        return;
+    }
+    const QColor first = _helper->auroraFill(palette);
+    float h, s, l;
+    first.getHslF(&h, &s, &l);
+    qreal hue = std::fmod((h < 0 ? 0.58 : h) + 0.17, 1.0);
+    // (the second colour chosen, unless it is the accent's own hue: a gradient from a colour to itself shows nothing)
+    if (const QColor chosen(StyleConfigData::auroraSecondAccent()); !StyleConfigData::auroraSecondAccent().isEmpty() && chosen.isValid() && chosen.hslHueF() >= 0) {
+        const qreal apart = std::abs(chosen.hslHueF() - (h < 0 ? 0.58 : h));
+        if (std::min(apart, 1.0 - apart) > 0.05) {
+            hue = chosen.hslHueF();
+        }
+    }
+    const QColor second = QColor::fromHslF(hue, s, l);
+    Q_UNUSED(groove)
+    QLinearGradient gradient = horizontal ? QLinearGradient(fill.topLeft(), fill.topRight()) : QLinearGradient(fill.bottomLeft(), fill.topLeft());
+    gradient.setColorAt(reversed ? 1 : 0, first);
+    gradient.setColorAt(reversed ? 0 : 1, second);
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(gradient);
+    const QRectF shape = fill.adjusted(0.5, 0.5, -0.5, -0.5);
+    const qreal radius = qMin(shape.width(), shape.height()) / 2.0;
+    painter->drawRoundedRect(shape, radius, radius);
+    painter->restore();
+}
+
 void Breeze::Style::ngPaintSideCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const
 {
     _helper->renderAuroraSideCard(painter, rect, palette);
@@ -11789,5 +12140,5 @@ void Breeze::Style::ngPaintJoinedSheet(QPainter *painter, const QRectF &rect, QW
 
 void Breeze::Style::ngPaintSideCardEdges(QPainter *painter, const QRectF &rect, const QPalette &palette, int edges) const
 {
-    _helper->renderAuroraSideCard(painter, rect, palette, StyleConfigData::sidebarFlush() ? Qt::Edges(edges) : Qt::Edges());
+    _helper->renderAuroraSideCard(painter, rect, palette, _helper->sidebarFlush() ? Qt::Edges(edges) : Qt::Edges());
 }

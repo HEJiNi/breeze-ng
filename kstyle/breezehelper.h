@@ -187,6 +187,13 @@ public:
     //* accent, at lightness 0.52 on a light scheme and 0.60 on a dark one
     QColor auroraInk(const QPalette &palette) const;
     QColor auroraFill(const QPalette &palette) const;
+    //* Breeze NG Aurora: the hue of the lights' second colour for the filled controls: the chosen one, or the hue next to
+    //* the accent's when the chosen one is the accent's own (a gradient from a colour to itself shows nothing)
+    qreal auroraSecondHue(const QPalette &palette) const;
+    //* a colour of the accent in the same tone of that second hue
+    QColor auroraSecondOf(const QColor &first, const QPalette &palette) const;
+    //* a brush from the colour to its second, from one point to the other (the filled part of a control, 2026-12-18)
+    QBrush auroraFillBrush(const QColor &first, const QPointF &from, const QPointF &to, const QPalette &palette) const;
     //* Breeze NG Aurora: a card on the glass (a group box, a sidebar's card): the panels' veil (the setting "Sidebar,
     //* cards, lists"), a little denser, and its light hairline
     //* (on a dark scheme a card is darker than the window, set into the glass: a light veil there was a milky grey under
@@ -211,6 +218,16 @@ public:
     /** the sides of a sidebar's card that lie on its window's edges (SidebarFlush; none when the option is off) */
     Qt::Edges sideCardEdges(const QWidget *host, const QRectF &rect) const;
 
+    /** Breeze NG: the panels' relief (PanelLook): 0 flat, 1 raised, 2 tinted */
+    int panelLook() const;
+    /** a menu's sheet as it is at its top with the panels in relief (its lighter veil there): the tone of a button joined to it */
+    QColor panelReliefTop(const QColor &sheet, bool bottom = false) const;
+    /** SidebarFlush as it applies: never with the panels in relief, which stand inside the window */
+    bool sidebarFlush() const;
+    /** the shadow under a panel in relief, outside its card only, and its lighter sheet, hairline and top edge */
+    void renderPanelShadow(QPainter *painter, const QRectF &card, qreal radius, bool dark) const;
+    void renderPanelRelief(QPainter *painter, const QRectF &card, qreal radius, bool dark, int look, const QRectF &seen = QRectF()) const;
+
     //* Breeze NG Aurora: a tab of a page as a segment of a segmented control (\a rect: the tab's own rectangle)
     void renderSegmentTab(QPainter *painter, const QRectF &rect, const QPalette &palette, bool selected, bool first, bool last) const;
     void renderSegmentTrack(QPainter *painter, const QRectF &rect, const QPalette &palette) const;
@@ -231,6 +248,8 @@ public:
     //* as Dolphin NG sets with its tabs in the title bar): take away what was painted outside the rounded shape.
     //* `widget` is the widget being painted on (the window itself or a child).
     void cutCorners(QPainter *painter, const QWidget *widget) const;
+    /** Breeze NG: the window's shadow painted into the corners it cut away (see ShadowHelper::_ngCornerShades) */
+    static void paintCornerShade(QPainter *painter, const QRectF &frame, int radius, const QVariantList &shade);
     //* Breeze NG: background of text fields
     QColor inputBackground(const QPalette &palette) const;
     //* Breeze NG: background and outline of a menu panel (`alpha`: the menu window has an alpha channel)
@@ -330,7 +349,8 @@ public:
                          const QColor &color,
                          const QColor &outline,
                          bool roundCorners = true,
-                         Qt::Edges seamlessEdges = Qt::Edges(), bool edgeOnSheet = false) const;
+                         Qt::Edges seamlessEdges = Qt::Edges(), bool edgeOnSheet = false,
+                         const QRectF &reliefSpan = QRectF()) const; // (the whole menu, for a piece of it drawn again: its relief's gradient)
 
     QRegion menuFrameRegion(const QWidget *widget); // (a menu, or the list of a select: its window is a menu too)
 

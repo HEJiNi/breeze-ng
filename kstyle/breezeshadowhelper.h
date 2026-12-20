@@ -144,6 +144,9 @@ protected:
     const QVector<KWindowShadowTile::Ptr> &createShadowTiles(QWidget *);
     //* the radius of the corners a window without a frame gives itself ("_breeze_ng_radius"), 0 for none
     static int ngOwnRadius(const QWidget *);
+    //* what the tiles of this widget are cut to: its own radius, minus the menus' radius for a see-through menu or combo
+    //* box list (its own tiles: the shared ones are cut to the frames' tighter radius), 0 for the shared tiles
+    int ngShadowKey(const QWidget *) const;
 
     // create shadow tile from pixmap
     KWindowShadowTile::Ptr createTile(const QPixmap &);
@@ -153,6 +156,9 @@ protected:
 
     //* uninstalls shadow on given widget in a platform independent way
     void uninstallShadows(QWidget *);
+
+    //* Breeze NG: the corner shade published for a window that rounds its own corners, taken back
+    void ngClearCornerShade(QWidget *widget);
 
     //* gets the shadow margins for the given widget
     QMargins shadowMargins(QWidget *) const;
@@ -176,8 +182,14 @@ private:
     //* shared shadow tiles
     QVector<KWindowShadowTile::Ptr> _tiles;
 
-    //* Breeze NG: tile sets and tiles of windows with their own radius, by radius
+    //* Breeze NG: tile sets and tiles of windows with their own radius, by radius (by minus the radius for menus, which
+    //* keep the menus' shadow: see ngShadowKey)
     QHash<int, TileSet> _ngRadiusTileSets;
+    // Breeze NG: how dark the shadow is next to a window that rounds its own corners, per radius: [colour, alpha at 0.5 px
+    // from the edge, at 1.5 px, ...]. KWin lays a shadow only round the window's rectangle, never under it: in the corners
+    // the window cuts away there was neither window nor shadow, a light crescent of desktop. The cut paints this instead
+    // (Helper::cutCorners, and Dolphin NG's own), as the window's property "_breeze_ng_corner_shade"
+    QHash<int, QVariantList> _ngCornerShades;
     QHash<int, QVector<KWindowShadowTile::Ptr>> _ngRadiusTiles;
 };
 

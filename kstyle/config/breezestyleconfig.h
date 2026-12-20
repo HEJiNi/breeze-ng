@@ -156,6 +156,7 @@ private:
     QSlider *m_auroraAccentStrength = nullptr; // the accent's lights and the second light, each on its own
     QSlider *m_auroraSecondStrength = nullptr;
     QSlider *m_auroraGrain = nullptr;
+    QSlider *m_auroraThickness = nullptr;
     QCheckBox *m_auroraDim = nullptr;
     QCheckBox *m_accentTint = nullptr; // text and light surfaces tinged by the accent (every look)
     QCheckBox *m_auroraFull = nullptr;
@@ -166,8 +167,10 @@ private:
     QLabel *m_auroraAccentStrengthValue = nullptr;
     QLabel *m_auroraSecondStrengthValue = nullptr;
     QLabel *m_auroraGrainValue = nullptr;
+    QLabel *m_auroraThicknessValue = nullptr;
     QLabel *m_auroraMenuAccentValue = nullptr;
     int m_savedAuroraGrain = 30;
+    int m_savedAuroraThickness = 0;
     int m_savedAuroraBody = 52;
     int m_savedAuroraLights = 100;
     int m_savedAccentStrength = 100, m_savedSecondStrength = 100;
@@ -206,6 +209,7 @@ private:
     NgChoice *m_sidebarTiles = nullptr; // the two switches under them, as pictures
     QCheckBox *m_sidebarCompact = nullptr; // compact rows in every application's sidebar
     QCheckBox *m_sidebarFlush = nullptr; // Aurora: the sidebars' card against the window's edges
+    NgChoice *m_panelLook = nullptr; // Aurora: the panels flat, raised or tinted ([Common] PanelLook)
     QCheckBox *m_dockFrame = nullptr;
     QCheckBox *m_sideFrame = nullptr;
     QCheckBox *m_branchLines = nullptr;
@@ -223,6 +227,15 @@ private:
     QCheckBox *m_outline = nullptr;
     QCheckBox *m_roundedCorners = nullptr;
     QCheckBox *m_borderMaximized = nullptr;
+    NgChoice *m_edgeLightKind = nullptr; // NG Edge Light (KWin's effect): off, still, animated
+    bool m_edgeLightAnimatedKept = true; // (the animation as saved, kept while the glow is off)
+    QCheckBox *m_edgeLightPulse = nullptr;
+    QSlider *m_edgeLightStrength = nullptr;
+    QLabel *m_edgeLightStrengthValue = nullptr;
+    QSlider *m_edgeLightSoftness = nullptr;
+    QLabel *m_edgeLightSoftnessValue = nullptr;
+    NgChoice *m_edgeLightColours = nullptr; // accent, window
+    NgChoice *m_panelCorners = nullptr; // Aurora's Plasma panel: 14, 9 or 6 px corners (AuroraPanelCorners)
     NgChoice *m_drag = nullptr;
 
     // program start (NG Launch)
