@@ -3549,10 +3549,19 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
                                              QPoint(right - 20, topLeft.y() - 8), QPoint(right - 6, foot + 3), QPoint(right - 14, foot + 6)}) {
                         QVariantList found;
                         if (QMetaObject::invokeMethod(quick, "ngButtonAt", Qt::DirectConnection, Q_RETURN_ARG(QVariantList, found), Q_ARG(QPoint, at)) && found.size() == 2) {
-                            quickButton = found.at(0).value<QObject *>();
-                            quickRect = found.at(1).toRect();
-                            button = QApplication::widgetAt(at); // (none in Plasma)
-                            break;
+                            // (the button the menu is lined up with, on its left or right edge, before any other: the
+                            // ☰ menu of Plasma's Bluetooth popup, narrower in English, had its left corner under the
+                            // popup's back button, and joined that one, 2026-12-20)
+                            const QRect rect = found.at(1).toRect();
+                            const bool lined = qAbs(rect.left() - topLeft.x()) <= 2 || qAbs(rect.right() - right) <= 2;
+                            if (!quickButton || lined) {
+                                quickButton = found.at(0).value<QObject *>();
+                                quickRect = rect;
+                                button = QApplication::widgetAt(at); // (none in Plasma)
+                            }
+                            if (lined) {
+                                break;
+                            }
                         }
                     }
                 }
