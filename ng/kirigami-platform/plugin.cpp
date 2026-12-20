@@ -1192,10 +1192,11 @@ public:
         return nullptr;
     }
 
-    void set(const QString &side, const QColor &sheet)
+    void set(const QString &side, const QColor &sheet, const QColor &edge = QColor())
     {
         m_top = side == QLatin1String("top");
         m_sheet = sheet;
+        m_edge = edge;
         update();
     }
 
@@ -1222,6 +1223,27 @@ public:
             shape = flip.map(shape);
         }
         painter->fillPath(shape, m_sheet);
+        // the menu's edge on the sides and top, as Style::drawPanelButtonToolPrimitive draws it
+        if (m_edge.isValid() && m_edge.alpha() > 0) {
+            const QRectF e = r.adjusted(0.5, 0.5, -0.5, 0);
+            const qreal er = qMax(0.0, radius - 0.5);
+            QPainterPath line;
+            line.moveTo(e.left(), e.bottom() + 1);
+            line.lineTo(e.left(), e.top() + er);
+            line.arcTo(QRectF(e.left(), e.top(), 2 * er, 2 * er), 180, -90);
+            line.lineTo(e.right() - er, e.top());
+            line.arcTo(QRectF(e.right() - 2 * er, e.top(), 2 * er, 2 * er), 90, -90);
+            line.lineTo(e.right(), e.bottom() + 1);
+            if (m_top) {
+                QTransform flip;
+                flip.translate(0, r.top() + r.bottom());
+                flip.scale(1, -1);
+                line = flip.map(line);
+            }
+            painter->setPen(QPen(m_edge, 1));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawPath(line);
+        }
     }
 
 private:
@@ -1234,6 +1256,7 @@ private:
 
     bool m_top = false;
     QColor m_sheet;
+    QColor m_edge;
 };
 
 // The widget style asks here for a button of Qt Quick under a menu of widgets that opens against it: System Settings'
@@ -1302,7 +1325,7 @@ public:
 
     // the button joined to its menu ("bottom": the menu under it, "top": above it), or let go (empty)
     // (sheet: the menu's own colour, which the button takes; none for a menu of Qt Quick, which has the menus' solid one)
-    Q_INVOKABLE void ngMarkButton(QObject *button, const QString &side, const QColor &sheet = QColor()) const
+    Q_INVOKABLE void ngMarkButton(QObject *button, const QString &side, const QColor &sheet = QColor(), const QColor &edge = QColor()) const
     {
         auto *item = qobject_cast<QQuickItem *>(button);
         if (!item || item->property("_breeze_ng_menu_joined").toString() == side) {
@@ -1310,6 +1333,7 @@ public:
         }
         item->setProperty("_breeze_ng_menu_joined", side);
         item->setProperty("_breeze_ng_menu_joined_bg", sheet.isValid() ? QVariant(sheet) : QVariant());
+        item->setProperty("_breeze_ng_menu_joined_edge", edge.isValid() ? QVariant(edge) : QVariant());
         if (auto *background = item->property("background").value<QQuickItem *>()) {
             if (background->metaObject()->indexOfMethod("updateItem()") >= 0) {
                 QMetaObject::invokeMethod(background, "updateItem");
@@ -1334,7 +1358,7 @@ public:
                     }
                 }
                 if (patch) {
-                    patch->set(side, sheet);
+                    patch->set(side, sheet, edge);
                     patch->setVisible(joined);
                 }
             } else {

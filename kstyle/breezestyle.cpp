@@ -3626,7 +3626,13 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
             // (the button of Qt Quick is drawn by the style through its style item: told by the plugin, which draws it
             // again, Style::drawPanelButtonToolPrimitive. Let go when the menu hides)
             if (QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>()) {
-                QMetaObject::invokeMethod(quick, "ngMarkButton", Qt::DirectConnection, Q_ARG(QObject *, quickButton), Q_ARG(QString, buttonSide), Q_ARG(QColor, sheet));
+                // (and the menu's edge, which the button carries on its sides and top: without it the menu's edge began
+                // at the join and the menu read one pixel in from the button, on the light theme, 2026-12-20)
+                // (the menu's own edge colour: the darker ink a button of widgets takes, below, read twice as dark as
+                // the menu's edge here, 178 beside 221)
+                const QColor edge = outline;
+                QMetaObject::invokeMethod(quick, "ngMarkButton", Qt::DirectConnection, Q_ARG(QObject *, quickButton), Q_ARG(QString, buttonSide), Q_ARG(QColor, sheet),
+                                          Q_ARG(QColor, edge));
             }
             popup->setProperty("_breeze_ng_quick_button", QVariant::fromValue(QPointer<QObject>(quickButton)));
             popup->setProperty("_breeze_ng_joins", QVariant());
@@ -6957,6 +6963,28 @@ bool Style::drawPanelButtonToolPrimitive(const QStyleOption *option, QPainter *p
             }
             const QColor own = control->property("_breeze_ng_menu_joined_bg").value<QColor>(); // (a menu of widgets: its own sheet)
             painter->fillPath(shape, own.isValid() ? own : ngMenuSheetColour());
+            // the menu's edge along the button's sides and top (the open side left open)
+            const QColor edge = control->property("_breeze_ng_menu_joined_edge").value<QColor>();
+            if (edge.isValid() && edge.alpha() > 0) {
+                const QRectF e = r.adjusted(0.5, 0.5, -0.5, 0);
+                const qreal er = qMax(0.0, radius - 0.5);
+                QPainterPath line;
+                line.moveTo(e.left(), e.bottom() + 1);
+                line.lineTo(e.left(), e.top() + er);
+                line.arcTo(QRectF(e.left(), e.top(), 2 * er, 2 * er), 180, -90);
+                line.lineTo(e.right() - er, e.top());
+                line.arcTo(QRectF(e.right() - 2 * er, e.top(), 2 * er, 2 * er), 90, -90);
+                line.lineTo(e.right(), e.bottom() + 1);
+                if (joinedSide == QLatin1String("top")) {
+                    QTransform flip;
+                    flip.translate(0, r.top() + r.bottom());
+                    flip.scale(1, -1);
+                    line = flip.map(line);
+                }
+                painter->setPen(QPen(edge, 1));
+                painter->setBrush(Qt::NoBrush);
+                painter->drawPath(line);
+            }
             painter->restore();
             return true;
         }
