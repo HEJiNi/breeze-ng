@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      cab4413a440ee697843bb5a9fd9732137d42db51
+%global commit      7a0953d22dd053992fb11ce1232feb258d36baf6
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612182142
+%global snapdate    202612201719
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -188,6 +188,13 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Sun Dec 20 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612201719git7a0953d-1
+- Aurora: dialog margins and shadows, the glass thickness as a line of light, the second accent colour in controls, glass Plasma panel
+- Aurora: panels in relief or tinted (setting "Panels and menus"), menus joined to their button also in Qt Quick programs and Plasma, sidebar and menu selection in the accent gradient, red destructive buttons
+- Disabled controls of QML programs dimmed once, not twice
+- After an update, a notification asks to log out and in
+- New colour scheme: Breeze NG Black (by HEJiNi)
+
 * Fri Dec 18 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612182142gitcab4413-1
 - Location bar: the hover of a path button is a pill on the field, no dark square round it
 - Plasma panel: glass at all times, also with a maximised window
