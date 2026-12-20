@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-%global commit      ef0f55ff5de1e54939ff4c382ebb1a00c3cdcae6
+%global commit      a150b1b7e54d2d8c5082c27b958a801e67e8277a
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
-%global snapdate    202612201907
+%global snapdate    202612202214
 # snapdate: date and time of the commit (YYYYMMDDHHMM), so that two snapshots of one day sort in order
 # installed apart from the system, next to Fedora's own Breeze
 %global ngprefix    /opt/ng/breeze-ng
@@ -188,6 +188,10 @@ fi
 %{_qt6_plugindir}/org.kde.kdecoration3.kcm/kcm_breezengdecoration.so
 
 %changelog
+* Sun Dec 20 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612202214gita150b1b-1
+- Joined menus: the button carries the menu's edge on its sides and top (Qt Quick and Plasma buttons)
+- Installer: paru and yay ask for the password through the graphical prompt
+
 * Sun Dec 20 2026 Morzilla <3956663+Morzilla@users.noreply.github.com> - 6.7.5^202612201907gitef0f55f-1
 - Title bar: the space above and below its contents can be set, 2 to 16 px (by HEJiNi)
 - Joined menus: a Qt Quick menu joins the button it is lined up with (Plasma's Bluetooth menu)
