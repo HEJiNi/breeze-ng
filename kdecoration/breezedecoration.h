@@ -55,6 +55,9 @@ public:
     //* button size
     int buttonSize() const;
 
+    //* Breeze NG: vertical padding above and below title bar contents (scaled with smallSpacing)
+    qreal titleBarVerticalPadding() const;
+
     //*@name active state change animation
     //@{
     void setOpacity(qreal);
