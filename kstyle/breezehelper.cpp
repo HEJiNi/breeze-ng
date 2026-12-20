@@ -2215,6 +2215,17 @@ void Helper::renderNgButtonFrame(QPainter *painter,
     } else if (hasNeutralHighlight) {
         bg = alphaColor(neutralText(palette), 0.25);
     }
+    // Aurora: a button whose action destroys (a property the program sets, _breeze_ng_destructive: Dolphin NG's "Delete
+    // for good"): full red with a white label, as the primary action is the full accent. ("bisognerebbe fare il tasto
+    // rosso, non il testo", 2026-12-20: the red label on a pill that took a reddish tinge read badly)
+    const QWidget *ownWidget = (painter->device() && painter->device()->devType() == QInternal::Widget) ? static_cast<const QWidget *>(painter->device()) : nullptr;
+    if (_aurora && enabled && !checked && !flat && ownWidget && ownWidget->property("_breeze_ng_destructive").toBool()) {
+        const QColor red = negativeText(palette);
+        const qreal lift = (penAnimation != AnimationData::OpacityInvalid ? penAnimation : hovered ? 1.0 : 0.0);
+        const qreal press = (bgAnimation != AnimationData::OpacityInvalid ? bgAnimation : down ? 1.0 : 0.0);
+        const qreal hue = red.hslHueF() < 0 ? 0.99 : red.hslHueF();
+        bg = QColor::fromHslF(hue, qBound(0.55, red.hslSaturationF(), 0.80), qBound(0.0, (dark ? 0.50 : 0.47) + 0.04 * lift - 0.06 * press, 1.0));
+    }
 
     QColor edge(0, 0, 0, 0);
     const bool rims = hasRims(); // Aurora: the fills of Glass, without its rims
