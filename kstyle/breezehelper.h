@@ -221,7 +221,7 @@ public:
     /** Breeze NG: the panels' relief (PanelLook): 0 flat, 1 raised, 2 tinted */
     int panelLook() const;
     /** a menu's sheet as it is at its top with the panels in relief (its lighter veil there): the tone of a button joined to it */
-    QColor panelReliefTop(const QColor &sheet) const;
+    QColor panelReliefTop(const QColor &sheet, bool bottom = false) const;
     /** SidebarFlush as it applies: never with the panels in relief, which stand inside the window */
     bool sidebarFlush() const;
     /** the shadow under a panel in relief, outside its card only, and its lighter sheet, hairline and top edge */

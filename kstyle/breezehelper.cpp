@@ -526,16 +526,28 @@ int Helper::panelLook() const
     return look == QLatin1String("raised") ? 1 : look == QLatin1String("tinted") ? 2 : 0;
 }
 
-QColor Helper::panelReliefTop(const QColor &sheet) const
+QColor Helper::panelReliefTop(const QColor &sheet, bool bottom) const
 {
-    if (!_aurora || panelLook() == 0 || !sheet.isValid()) {
+    const int look = panelLook();
+    if (!_aurora || look == 0 || !sheet.isValid()) {
         return sheet;
     }
-    // (the white veil renderMenuFrame lays at a menu's top, over the sheet: 6 % on a dark menu, 45 % on a light one)
-    const qreal white = sheet.lightnessF() < 0.5 ? 0.06 : 0.45;
-    const qreal a = sheet.alphaF(), out = white + a * (1.0 - white);
-    return QColor::fromRgbF((white + sheet.redF() * a * (1.0 - white)) / out, (white + sheet.greenF() * a * (1.0 - white)) / out,
-                            (white + sheet.blueF() * a * (1.0 - white)) / out, out);
+    // what renderMenuFrame lays over the sheet at the menu's top (a white veil: 6 % on a dark menu, 45 % on a light
+    // one) or, for a menu that opens upwards, at its foot (raised: 1.5 % / 20 % of white; tinted: the second colour)
+    const bool dark = sheet.lightnessF() < 0.5;
+    QColor veil = QColor::fromRgbF(1, 1, 1, dark ? 0.06 : 0.45);
+    if (bottom) {
+        if (look == 2) {
+            const QPalette app = QApplication::palette();
+            veil = auroraSecondOf(auroraAccent(app, 1.0), app);
+            veil.setAlphaF(dark ? 0.15 : 0.12);
+        } else {
+            veil = QColor::fromRgbF(1, 1, 1, dark ? 0.015 : 0.20);
+        }
+    }
+    const qreal w = veil.alphaF(), a = sheet.alphaF(), out = w + a * (1.0 - w);
+    return QColor::fromRgbF((veil.redF() * w + sheet.redF() * a * (1.0 - w)) / out, (veil.greenF() * w + sheet.greenF() * a * (1.0 - w)) / out,
+                            (veil.blueF() * w + sheet.blueF() * a * (1.0 - w)) / out, out);
 }
 
 bool Helper::sidebarFlush() const
@@ -1155,7 +1167,27 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
         if (_aurora && parent->inherits("QDockWidget") && !static_cast<const QDockWidget *>(parent)->isFloating()) {
             // the card a docked panel lays under its content (Style::eventFilterDockWidget)
             const qreal y = widget->mapTo(parent, QPoint(0, widget->height() / 2)).y();
-            panels->prepend(auroraCardColorAt(parent->palette(), parent->height() > 0 ? y / qreal(parent->height()) : 0.5));
+            const qreal t = parent->height() > 0 ? y / qreal(parent->height()) : 0.5;
+            panels->prepend(auroraCardColorAt(parent->palette(), t));
+            // (in relief, the card's lighter sheet over it: a control repainting its own place laid the flat card there,
+            // a patch without the relief, CodeRabbit on PR #30)
+            if (const int look = panelLook()) {
+                const bool dark = isDark(parent->palette());
+                QColor relief;
+                if (look == 2 && t > 0.35) {
+                    const QPalette app = QApplication::palette();
+                    QColor second = auroraSecondOf(auroraAccent(app, 1.0), app);
+                    const qreal k = (t - 0.35) / 0.65;
+                    const qreal from = dark ? 0.05 : 0.42, to = dark ? 0.16 : 0.13;
+                    relief = KColorUtils::mix(QColor(Qt::white), second, k);
+                    relief.setAlphaF(from + (to - from) * k);
+                } else if (look == 2) {
+                    relief = QColor::fromRgbF(1, 1, 1, dark ? 0.065 - 0.015 * t / 0.35 : 0.50 - 0.08 * t / 0.35);
+                } else {
+                    relief = QColor::fromRgbF(1, 1, 1, dark ? 0.065 - 0.03 * t : 0.50 - 0.20 * t);
+                }
+                panels->insert(1, relief);
+            }
             continue;
         }
         if (parent->inherits("QTabWidget") && child->inherits("QTabBar")) {
@@ -2219,7 +2251,8 @@ void Helper::renderNgButtonFrame(QPainter *painter,
     // for good"): full red with a white label, as the primary action is the full accent. ("bisognerebbe fare il tasto
     // rosso, non il testo", 2026-12-20: the red label on a pill that took a reddish tinge read badly)
     const QWidget *ownWidget = (painter->device() && painter->device()->devType() == QInternal::Widget) ? static_cast<const QWidget *>(painter->device()) : nullptr;
-    if (_aurora && enabled && !checked && !flat && ownWidget && ownWidget->property("_breeze_ng_destructive").toBool()) {
+    const bool destructive = _aurora && enabled && !checked && !flat && ownWidget && ownWidget->property("_breeze_ng_destructive").toBool();
+    if (destructive) {
         const QColor red = negativeText(palette);
         const qreal lift = (penAnimation != AnimationData::OpacityInvalid ? penAnimation : hovered ? 1.0 : 0.0);
         const qreal press = (bgAnimation != AnimationData::OpacityInvalid ? bgAnimation : down ? 1.0 : 0.0);
@@ -2360,7 +2393,7 @@ void Helper::renderNgButtonFrame(QPainter *painter,
         painter->setBrush(sheet);
     } else {
         painter->setBrush(bg);
-        if (_aurora && joined.isEmpty() && ((defaultButton && !checked && enabled) || checked)) {
+        if (_aurora && joined.isEmpty() && !destructive && ((defaultButton && !checked && enabled) || checked)) {
             // (Aurora: the primary action, and a button that is on, in the gradient of the two colours, 2026-12-18)
             painter->setBrush(auroraFillBrush(bg, frameRect.topLeft(), frameRect.topRight(), palette));
         }

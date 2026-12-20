@@ -3552,7 +3552,7 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         QColor outline;
         // (panels in relief: the menu's sheet is lighter at its top, Helper::renderMenuFrame; the button joined to it
         // takes that tone, or it read a step darker than the menu under it)
-        const QColor sheet = _helper->panelReliefTop(_helper->menuSheet(popup->palette(), _helper->hasAlphaChannel(popup), &outline, true));
+        const QColor sheet = _helper->panelReliefTop(_helper->menuSheet(popup->palette(), _helper->hasAlphaChannel(popup), &outline, true), menuEdge == Qt::BottomEdge);
         if (quickButton) {
             // (the button of Qt Quick is drawn by the style through its style item: told by the plugin, which draws it
             // again, Style::drawPanelButtonToolPrimitive. Let go when the menu hides)
@@ -3613,15 +3613,18 @@ bool Style::eventFilterNgPopup(QWidget *popup, QEvent *event)
         button->setProperty("_breeze_ng_joined_edge", outline);
         button->update();
         _shadowHelper->updateShadows(popup); // no shadow on the joined side
-    } else if (event->type() == QEvent::Move && popup->property("_breeze_ng_joins").isValid()) {
+    } else if (event->type() == QEvent::Move && (popup->property("_breeze_ng_joins").isValid() || popup->property("_breeze_ng_quick_button").isValid())) {
         // on Wayland the compositor has the last word on where a popup goes: it slides a menu that would leave the
         // screen (the menu of a button at the right edge of a window) after Qt placed it. The span follows.
         ngUpdateJoinSpan(popup);
         _shadowHelper->updateShadows(popup);
         popup->update();
     } else if (event->type() == QEvent::Hide) {
-        if (QObject *quickButton = popup->property("_breeze_ng_quick_button").value<QPointer<QObject>>()) {
-            if (QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>()) {
+        if (popup->property("_breeze_ng_quick_button").isValid()) {
+            // (the button told to let go if it is still there; the popup's own state cleared either way)
+            QObject *quickButton = popup->property("_breeze_ng_quick_button").value<QPointer<QObject>>();
+            QObject *quick = qApp->property("_breeze_ng_quick").value<QObject *>();
+            if (quickButton && quick) {
                 QMetaObject::invokeMethod(quick, "ngMarkButton", Qt::DirectConnection, Q_ARG(QObject *, quickButton), Q_ARG(QString, QString()), Q_ARG(QColor, QColor()));
             }
             popup->setProperty("_breeze_ng_quick_button", QVariant());
@@ -3799,7 +3802,7 @@ void Style::ngRenderPopupPanel(QPainter *painter, const QRect &rect, const QPale
         painter->setPen(Qt::NoPen);
         // (with the panels in relief, the tone of the menu's top there and of the button: the plain sheet left a darker
         // band between the two, "si vede un rettangolo più scuro tra pulsante e menu", 2026-12-19)
-        painter->setBrush(_helper->panelReliefTop(background));
+        painter->setBrush(_helper->panelReliefTop(background, !top));
         if (background.alpha() < 255) {
             painter->setCompositionMode(QPainter::CompositionMode_Source); // a see-through sheet: replace, do not add to the frame's
         }
@@ -7907,8 +7910,10 @@ bool Style::drawPushButtonLabelControl(const QStyleOption *option, QPainter *pai
     const QColor onPrimary = _helper->isAurora() ? QColor(255, 255, 255) : option->palette.color(QPalette::HighlightedText);
     if ((!_helper->isGlass() || _helper->isAurora()) && (option->state & State_Enabled) && (option->state & State_Active) && !(option->state & State_On)
         && option->palette.color(QPalette::ButtonText) != onPrimary) {
+        // (a destructive button, _breeze_ng_destructive: full red under the label, Helper::renderNgButtonFrame; Aurora only)
+        const bool destructive = _helper->isAurora() && widget && widget->property("_breeze_ng_destructive").toBool();
         if (const auto original = qstyleoption_cast<const QStyleOptionButton *>(option);
-            original && (original->features & QStyleOptionButton::DefaultButton) && !(original->features & QStyleOptionButton::Flat)) {
+            original && ((original->features & QStyleOptionButton::DefaultButton) || destructive) && !(original->features & QStyleOptionButton::Flat)) {
             QStyleOptionButton copy(*original);
             for (QPalette::ColorRole role : {QPalette::ButtonText, QPalette::WindowText, QPalette::Text}) {
                 copy.palette.setColor(role, onPrimary);

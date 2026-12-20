@@ -46,6 +46,7 @@
 #include <QPointer>
 #include <QQuickRenderControl>
 #include <QTimer>
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <QElapsedTimer>
@@ -1201,8 +1202,12 @@ public:
                     && node->mapRectToScene(QRectF(0, 0, node->width(), node->height())).contains(local)) {
                     found = node;
                 }
-                const auto children = node->childItems();
-                for (QQuickItem *child : children) {
+                // (in the order they are painted: by z, then as declared; the last one found is the one on top)
+                auto children = node->childItems();
+                std::stable_sort(children.begin(), children.end(), [](const QQuickItem *a, const QQuickItem *b) {
+                    return a->z() < b->z();
+                });
+                for (QQuickItem *child : std::as_const(children)) {
                     walk(child, depth + 1);
                 }
             };
@@ -1381,7 +1386,18 @@ bool panelsInRelief()
     static const bool on = [] {
         const KConfigGroup common = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common"));
         const QString look = common.readEntry("PanelLook", QString());
-        return common.readEntry("Variant", QString()) == QLatin1String("Aurora") && (look == QLatin1String("raised") || look == QLatin1String("tinted"));
+        // (Aurora as the style decides it, Helper::loadConfig: the decoration's theme first, the Variant key when the
+        // theme says nothing)
+        const QString theme = KSharedConfig::openConfig(QStringLiteral("kwinrc"))->group(QStringLiteral("org.kde.kdecoration2")).readEntry("theme", QString());
+        bool aurora;
+        if (theme.startsWith(QLatin1String("Breeze NG Aurora"), Qt::CaseInsensitive)) {
+            aurora = true;
+        } else if (theme.compare(QLatin1String("Breeze NG Glass"), Qt::CaseInsensitive) == 0 || theme.compare(QLatin1String("Breeze NG Soft"), Qt::CaseInsensitive) == 0) {
+            aurora = false;
+        } else {
+            aurora = common.readEntry("Variant", QString()) == QLatin1String("Aurora");
+        }
+        return aurora && (look == QLatin1String("raised") || look == QLatin1String("tinted"));
     }();
     return on;
 }

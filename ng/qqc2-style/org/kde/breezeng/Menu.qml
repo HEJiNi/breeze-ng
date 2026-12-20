@@ -40,13 +40,20 @@ T.Menu {
         }
         const at = b.mapToItem(overlay, 0, 0);
         const w = Math.max(width, implicitWidth);
-        if (at.y + b.height + implicitHeight > overlay.height) {
+        // (the height it will have: an application may set it apart from the implicit one)
+        const h = height > 0 ? height : implicitHeight;
+        if (at.y + b.height + h > overlay.height) {
             return;
         }
-        const right = at.x + w > overlay.width && at.x + b.width - w >= 0;
-        x = right ? b.width - w : 0;
+        // (from the button's left side, else ending at its right side; neither fits: as it was, not joined)
+        const fromLeft = at.x + w <= overlay.width;
+        const fromRight = at.x + b.width - w >= 0;
+        if (!fromLeft && !fromRight) {
+            return;
+        }
+        x = fromLeft ? 0 : b.width - w;
         y = b.height;
-        ngJoined = right ? "right" : "left";
+        ngJoined = fromLeft ? "left" : "right";
     }
     onAboutToShow: ngPlace()
     onClosed: ngJoined = ""

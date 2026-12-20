@@ -209,6 +209,7 @@ private:
     NgChoice *m_sidebarTiles = nullptr; // the two switches under them, as pictures
     QCheckBox *m_sidebarCompact = nullptr; // compact rows in every application's sidebar
     QCheckBox *m_sidebarFlush = nullptr; // Aurora: the sidebars' card against the window's edges
+    NgChoice *m_panelLook = nullptr; // Aurora: the panels flat, raised or tinted ([Common] PanelLook)
     QCheckBox *m_dockFrame = nullptr;
     QCheckBox *m_sideFrame = nullptr;
     QCheckBox *m_branchLines = nullptr;
