@@ -1277,9 +1277,14 @@ effect_from_package() {
             EFFECT_FROM="the package $pkg"
             return 0
         fi
+        # (from the graphical installer, with no terminal of its own, the helper's sudo asked for the password on the
+        # terminal the installer was started from, unseen behind its window: ten minutes of a stalled "Sources are
+        # ready" for a tester on CachyOS, 2026-12-20. There it asks through the graphical prompt, as as_root does)
+        local elevate=()
+        if [ -n "$SUDO" ] && [ ! -t 0 ] && command -v pkexec >/dev/null; then elevate=(--sudo pkexec); fi
         for helper in paru yay; do
             command -v "$helper" >/dev/null || continue
-            "$helper" -S --needed --noconfirm --overwrite '*' "$pkg" || return 1
+            "$helper" -S --needed --noconfirm --overwrite '*' "${elevate[@]}" "$pkg" || return 1
             EFFECT_FROM="the AUR package $pkg (built here by $helper: after a KWin update, build it again with $helper -S $pkg)"
             return 0
         done
