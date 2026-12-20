@@ -2260,8 +2260,51 @@ QStyle::SubControl Style::hitTestComplexControl(ComplexControl control, const QS
 }
 
 //______________________________________________________________
+// Breeze NG: a disabled control of a QML program (Discover's "Update all") gets here with a palette whose normal
+// text colour is already the faded one: the QML style's theme switches the whole item to the disabled colours. The
+// style then dimmed it once more (Aurora: the text at 0.42; an icon: its disabled look), and the label was all but
+// gone on the glass (2026-12-10). While such a control is drawn its palette has the application's own text colours
+// again, as a widget's has, and is dimmed once. Only where the control stands on the tone of the application's
+// window: one on a ground of its own (a selection, a dark band in a light program) keeps what it was given.
+namespace
+{
+class NgQmlDisabledInk
+{
+public:
+    NgQmlDisabledInk(const QStyleOption *option, const QPainter *painter, const QWidget *widget)
+    {
+        if (widget || !option || (option->state & QStyle::State_Enabled) || !painter || !painter->device()
+            || painter->device()->devType() == QInternal::Widget) {
+            return;
+        }
+        const QPalette own = QApplication::palette();
+        if ((own.color(QPalette::Active, QPalette::Window).lightnessF() >= 0.5) != (option->palette.color(QPalette::Active, QPalette::Window).lightnessF() >= 0.5)) {
+            return;
+        }
+        _option = const_cast<QStyleOption *>(option);
+        _saved = option->palette;
+        for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) {
+            _option->palette.setColor(QPalette::Active, role, own.color(QPalette::Active, role));
+            _option->palette.setColor(QPalette::Inactive, role, own.color(QPalette::Inactive, role));
+            _option->palette.setColor(QPalette::Disabled, role, own.color(QPalette::Disabled, role));
+        }
+    }
+    ~NgQmlDisabledInk()
+    {
+        if (_option) {
+            _option->palette = _saved;
+        }
+    }
+
+private:
+    QStyleOption *_option = nullptr;
+    QPalette _saved;
+};
+}
+
 void Style::drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter, const QWidget *widget) const
 {
+    const NgQmlDisabledInk ngInk(option, painter, widget);
     StylePrimitive fcn;
     switch (element) {
     case PE_PanelButtonCommand:
@@ -2578,6 +2621,7 @@ bool Style::drawWidgetPrimitive(const QStyleOption *option, QPainter *painter, c
 //______________________________________________________________
 void Style::drawControl(ControlElement element, const QStyleOption *option, QPainter *painter, const QWidget *widget) const
 {
+    const NgQmlDisabledInk ngInk(option, painter, widget);
     StyleControl fcn;
 
 #if BREEZE_HAVE_KSTYLE
@@ -2703,6 +2747,7 @@ void Style::drawControl(ControlElement element, const QStyleOption *option, QPai
 //______________________________________________________________
 void Style::drawComplexControl(ComplexControl element, const QStyleOptionComplex *option, QPainter *painter, const QWidget *widget) const
 {
+    const NgQmlDisabledInk ngInk(option, painter, widget);
     StyleComplexControl fcn;
     switch (element) {
     case CC_GroupBox:
@@ -3084,7 +3129,7 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                 now.start();
                 qWarning("breeze-ng FOCUS %lld told %s: %s", static_cast<long long>(now.msecsSinceReference()), event->type() == QEvent::WindowActivate ? "active" : "inactive",
                          qPrintable(widget->windowTitle()));
-                widget->setProperty("_breeze_ng_focus_told", true);
+                widget->setProperty("_breeze_ng_focus_told", now.msecsSinceReference());
             }
             widget->update();
             const auto children = widget->findChildren<QWidget *>();
@@ -3092,11 +3137,15 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                 child->update();
             }
         }
-        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_focus_told").toBool()) {
-            widget->setProperty("_breeze_ng_focus_told", QVariant());
+        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_focus_told").isValid()) {
+            // (every paint of the window for half a second after it was told, and how much of it)
             QElapsedTimer now;
             now.start();
-            qWarning("breeze-ng FOCUS %lld painted: %s", static_cast<long long>(now.msecsSinceReference()), qPrintable(widget->windowTitle()));
+            const QRect part = static_cast<QPaintEvent *>(event)->region().boundingRect();
+            qWarning("breeze-ng FOCUS %lld painted: %dx%d at %d,%d", static_cast<long long>(now.msecsSinceReference()), part.width(), part.height(), part.x(), part.y());
+            if (now.msecsSinceReference() - widget->property("_breeze_ng_focus_told").toLongLong() > 500) {
+                widget->setProperty("_breeze_ng_focus_told", QVariant());
+            }
         }
         if (event->type() == QEvent::Paint && widget->property("_breeze_ng_glass").toBool()) {
             // DestinationOver: the sheet goes under whatever a child may already have painted in this pass,
@@ -7341,6 +7390,11 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
             painter->setBrush(color);
             _helper->renderViewItemPosition(painter, viewItemPosition, viewItemOption->direction, rect, color, QColor(0, 0, 0, 0));
         }
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_ROWS")) {
+            const QRectF at = slide->current();
+            qWarning("breeze-ng slide: row %d rect %d,%d %dx%d pill %.0f,%.0f %.0fx%.0f colour %s selected %d", viewItemOption->index.row(), option->rect.x(), option->rect.y(), option->rect.width(),
+                     option->rect.height(), at.x(), at.y(), at.width(), at.height(), qPrintable(slideColor.name(QColor::HexArgb)), int(selected));
+        }
         painter->save();
         painter->setClipRect(option->rect, Qt::IntersectClip);
         painter->setBrush(slideColor);
@@ -8367,7 +8421,10 @@ bool Style::drawToolButtonLabelControl(const QStyleOption *option, QPainter *pai
             const QIcon::State iconState(sunken ? QIcon::On : QIcon::Off);
             QIcon::Mode iconMode;
             if (!enabled) {
-                iconMode = QIcon::Disabled;
+                // Breeze NG: a QML program hands the icon of a disabled button over already in the faded colour (see
+                // NgQmlDisabledInk): drawn as it is. With the disabled look on top it was dimmed twice, and lost
+                const bool fadedAlready = !widget && painter->device() && painter->device()->devType() != QInternal::Widget;
+                iconMode = fadedAlready ? QIcon::Normal : QIcon::Disabled;
             } else if (mouseOver && flat) {
                 iconMode = QIcon::Active;
             } else {
