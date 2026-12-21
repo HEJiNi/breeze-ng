@@ -15,8 +15,9 @@ KT.NavigationTabBar {
 
     // ensure that by default, we do not have unintended padding and spacing from the style
     spacing: 0
-    topPadding: (root.position === QQC.ToolBar.Header && parent) ? parent.SafeArea.margins.top : 0
-    bottomPadding: (root.position === QQC.ToolBar.Footer && parent) ? parent.SafeArea.margins.bottom : 0
+    // Breeze NG: a little air above and below the tabs, off the header's line and off the card under them (2026-12-22)
+    topPadding: ((root.position === QQC.ToolBar.Header && parent) ? parent.SafeArea.margins.top : 0) + 6
+    bottomPadding: ((root.position === QQC.ToolBar.Footer && parent) ? parent.SafeArea.margins.bottom : 0) + 6
     // Using Math.round() on horizontalPadding can cause the contentItem to jitter left and right when resizing the window.
     leftPadding: Math.floor(Math.max(0, width - root.maximumContentWidth) / 2) + (parent ? parent.SafeArea.margins.left : 0)
     rightPadding: Math.floor(Math.max(0, width - root.maximumContentWidth) / 2) + (parent ? parent.SafeArea.margins.right : 0)

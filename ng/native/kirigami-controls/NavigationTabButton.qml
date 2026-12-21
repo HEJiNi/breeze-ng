@@ -18,10 +18,14 @@ KT.NavigationTabButton {
     // FIXME: all those internal properties should go, and the button should style itself in a more standard way
     // probably similar to view items
     readonly property color __foregroundColor: Platform.Theme.textColor
-    readonly property color __highlightForegroundColor: Platform.Theme.textColor
+    // Breeze NG: the current tab as the current tab of a page's tabs everywhere else, a veil of the accent with its
+    // icon and label in the accent, no outline; the one under the pointer a fainter veil (KDE: a square block with a
+    // border, 2026-12-22)
+    readonly property color __highlightForegroundColor: Platform.Theme.highlightColor
 
-    readonly property color __pressedColor: Qt.alpha(Platform.Theme.highlightColor, 0.3)
-    readonly property color __hoverSelectColor: Qt.alpha(Platform.Theme.highlightColor, 0.2)
+    readonly property color __pressedColor: Qt.alpha(Platform.Theme.highlightColor, 0.24)
+    readonly property color __hoverSelectColor: Qt.alpha(Platform.Theme.highlightColor, 0.08)
+    readonly property color __checkedColor: Qt.alpha(Platform.Theme.highlightColor, 0.16)
     readonly property color __borderColor: Platform.Theme.highlightColor
     readonly property color __selectedOutlineBorderColor: Qt.alpha(__borderColor, 0.5)
 
@@ -63,7 +67,7 @@ KT.NavigationTabButton {
             anchors.fill: buttonBackground
             anchors.margins: -2 // Needs to lie outside of the button border, and not overlap into the button
 
-            radius: Platform.Units.cornerRadius
+            radius: 14
             color: 'transparent'
 
             border.color: control.visualFocus ? control.__selectedOutlineBorderColor : "transparent"
@@ -74,11 +78,11 @@ KT.NavigationTabButton {
             id: buttonBackground
             anchors.fill: parent
 
-            radius: Platform.Units.cornerRadius
-            color: control.down ? control.__pressedColor : (control.checked || control.hovered ? control.__hoverSelectColor : "transparent")
+            radius: 12
+            color: control.down ? control.__pressedColor : control.checked ? control.__checkedColor : control.hovered ? control.__hoverSelectColor : "transparent"
 
-            border.color: (control.checked || control.down) ? control.__borderColor : color
-            border.width: 1
+            border.color: color
+            border.width: 0
 
             Behavior on color { ColorAnimation { duration: Platform.Units.shortDuration } }
             Behavior on border.color { ColorAnimation { duration: Platform.Units.shortDuration } }

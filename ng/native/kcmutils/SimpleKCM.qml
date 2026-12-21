@@ -48,6 +48,7 @@ Kirigami.ScrollablePage {
     property var __ngCards: []
     property var __ngWatched: []
     property var __ngTextCards: []
+    property var __ngPaddedLabels: []
 
     Component {
         id: __ngCardComponent
@@ -122,7 +123,8 @@ Kirigami.ScrollablePage {
             const near = __ngNeighbours(forms[rects[i].index], host);
             const above = Math.max(i > 0 ? rects[i - 1].bottom : -Infinity, near.above);
             const below = Math.min(i + 1 < rects.length ? rects[i + 1].top : Infinity, near.below);
-            const top = Math.max(rects[i].top - 12, (above + rects[i].top) / 2 + 4, 1);
+            // (never closer than 6 px to the top of the content, under the header's line)
+            const top = Math.max(rects[i].top - 12, (above + rects[i].top) / 2 + 4, 6);
             const bottom = Math.min(rects[i].bottom + 12, (rects[i].bottom + below) / 2 - 4);
             const card = __ngCards[i];
             card.x = origin.x + 12;
@@ -132,8 +134,9 @@ Kirigami.ScrollablePage {
         }
     }
     // A page of text with a scrolling area of its own (Info Center's pages of a command's output: the page's content
-    // is a Loader with a ScrollView, outside the page's own flickable): its card is put in the text's own scrolling
-    // content, right behind the text, and scrolls with it
+    // is a Loader with a ScrollView, outside the page's own flickable): its card is a child of the text itself, under
+    // its letters (z -1), and scrolls with it. Not beside the text: a ScrollView measures its content only when it
+    // holds one item, and with the card beside the text it no longer scrolled (2026-12-22)
     function __ngTextLabels(item, depth, host, out) {
         if (!item || depth > 10 || !item.visible || item === host || __ngCards.includes(item) || __ngTextCards.includes(item)) {
             return;
@@ -157,18 +160,26 @@ Kirigami.ScrollablePage {
         for (let i = 0; i < labels.length; ++i) {
             const label = labels[i];
             let card = __ngTextCards[i];
-            if (!card || card.parent !== label.parent) {
+            if (!card || card.parent !== label) {
                 if (card) {
                     card.destroy();
                 }
-                card = __ngCardComponent.createObject(label.parent);
+                card = __ngCardComponent.createObject(label);
                 __ngTextCards[i] = card;
             }
-            // (the text has its own padding: the card's edge a little inside it)
-            card.x = label.x + 2;
-            card.y = label.y + 2;
-            card.width = Math.max(0, label.width - 4);
-            card.height = Math.max(0, label.height - 4);
+            // (more room round the text, once, so that the card stands off the header's line and the text off the
+            // card's edge: "c'è un hr attaccato alla card", 2026-12-22)
+            if (!__ngPaddedLabels.includes(label)) {
+                __ngPaddedLabels.push(label);
+                label.topPadding = 20;
+                label.bottomPadding = 20;
+                label.leftPadding = 22;
+                label.rightPadding = 22;
+            }
+            card.x = 8;
+            card.y = 8;
+            card.width = Math.max(0, label.width - 16);
+            card.height = Math.max(0, label.height - 16);
         }
     }
 

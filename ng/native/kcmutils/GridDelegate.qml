@@ -83,25 +83,31 @@ T.ItemDelegate {
         width: Math.min(delegate.GridView.view.implicitCellWidth, delegate.width - Kirigami.Units.gridUnit)
         height: Math.min(delegate.GridView.view.implicitCellHeight - Kirigami.Units.gridUnit * 3,
                          delegate.height - Kirigami.Units.gridUnit)
-        radius: Kirigami.Units.cornerRadius
+        // Breeze NG: rounder, as the cards; the current item a veil of the accent inside an outline of it, its title in
+        // the accent, the one under the pointer a fainter veil (KDE fills the current one with the accent: a solid
+        // block, "abbastanza brutto", 2026-12-22)
+        radius: 10
         Kirigami.Theme.inherit: false
         Kirigami.Theme.colorSet: Kirigami.Theme.View
 
+        readonly property color ngAccent: delegate.enabled && delegate.GridView.view.neutralHighlight ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.highlightColor
+
         shadow.xOffset: 0
         shadow.yOffset: 2
-        shadow.size: 10
-        shadow.color: Qt.rgba(0, 0, 0, 0.3)
+        shadow.size: delegate.GridView.isCurrentItem ? 14 : 8
+        shadow.color: delegate.GridView.isCurrentItem ? Qt.alpha(ngAccent, 0.30) : Qt.rgba(0, 0, 0, 0.16)
+
+        border.width: delegate.GridView.isCurrentItem ? 2 : 1
+        border.color: delegate.GridView.isCurrentItem ? ngAccent
+                    : delegate.enabled && delegate.hovered ? Qt.alpha(ngAccent, 0.45)
+                    : Qt.alpha(Kirigami.Theme.textColor, 0.10)
 
         color: {
             if (delegate.GridView.isCurrentItem) {
-                if (delegate.enabled && delegate.GridView.view.neutralHighlight) {
-                    return Kirigami.Theme.neutralTextColor;
-                }
-                return Kirigami.Theme.highlightColor;
+                return Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(ngAccent, 0.16));
             }
             if (delegate.enabled && delegate.hovered) {
-                // Match appearance of hovered list items
-                return Qt.alpha(Kirigami.Theme.highlightColor, 0.5);
+                return Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(ngAccent, 0.07));
             }
             return Kirigami.Theme.backgroundColor;
         }
@@ -123,7 +129,7 @@ T.ItemDelegate {
         Rectangle {
             id: thumbnailArea
 
-            radius: Math.round(Kirigami.Units.cornerRadius / 2)
+            radius: 6
             anchors {
                 fill: parent
                 margins: Kirigami.Units.smallSpacing
@@ -198,7 +204,7 @@ T.ItemDelegate {
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignTop
             text: delegate.text
-            color: enabled ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+            color: !enabled ? Kirigami.Theme.disabledTextColor : delegate.GridView.isCurrentItem ? thumbnail.ngAccent : Kirigami.Theme.textColor
             maximumLineCount: 1
             elide: Text.ElideRight
             font.bold: delegate.GridView.isCurrentItem
