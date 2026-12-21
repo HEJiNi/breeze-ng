@@ -210,6 +210,11 @@ public:
     QColor auroraCardColorAt(const QPalette &palette, qreal t) const;
     //* paint a card of the glass in \a rect (radius \a radius): its gradient and its edge, lighter along the top
     void renderAuroraCard(QPainter *painter, const QRectF &rect, const QPalette &palette, qreal radius) const;
+    //* Breeze NG Aurora: the card of a part of a settings page (the mockup of 2026-12-21): one flat sheet of frost with a
+    //* tinge of the accent, no gradient (a gradient of a few levels of alpha showed bands), a light hairline and the
+    //* panels' soft shadow, radius 14. \a shadow false: the card alone (the caller lays the shadows first)
+    void renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow = true) const;
+    void renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, const QPalette &palette) const;
     bool auroraFullSelection() const;
 
     //* Breeze NG Aurora: the card of a sidebar on the glass, as the sidebar of Dolphin NG (6 px in from \a rect, round

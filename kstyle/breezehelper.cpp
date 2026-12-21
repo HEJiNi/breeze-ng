@@ -443,6 +443,38 @@ void Helper::renderAuroraCard(QPainter *painter, const QRectF &rect, const QPale
     painter->restore();
 }
 
+void Helper::renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, const QPalette &palette) const
+{
+    renderPanelShadow(painter, rect, 14, isDark(palette));
+}
+
+void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow) const
+{
+    if (shadow) {
+        renderAuroraPageCardShadow(painter, rect, palette);
+    }
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    QColor fill, edge;
+    const QColor accent = palette.color(QPalette::Active, QPalette::Highlight);
+    const qreal tint = accent.hslSaturationF() < 0.15 ? 0.0 : 0.07;
+    if (isDark(palette)) {
+        // (set into the glass, a little darker than it, as the dark cards of the panels; one colour, no gradient)
+        fill = QColor::fromRgbF(14 / 255.0 + tint * accent.redF() * 0.3, 16 / 255.0 + tint * accent.greenF() * 0.3, 28 / 255.0 + tint * accent.blueF() * 0.3,
+                                qBound(0.30, auroraVeil(palette, false) * 4.5, 0.62));
+        edge = QColor(255, 255, 255, 24);
+    } else {
+        // (frost over the glass, see-through: the lights still show through it, as in the mockup's 60 % white)
+        fill = QColor::fromRgbF(1.0 - tint + tint * accent.redF(), 1.0 - tint + tint * accent.greenF(), 1.0 - tint + tint * accent.blueF(),
+                                qBound(0.40, auroraVeil(palette, false) * 8.0, 0.62));
+        edge = QColor(255, 255, 255, 150);
+    }
+    painter->setBrush(fill);
+    painter->setPen(QPen(edge, 1));
+    painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 13.5, 13.5);
+    painter->restore();
+}
+
 Qt::Edges Helper::sideCardEdges(const QWidget *host, const QRectF &rect) const
 {
     Qt::Edges edges;

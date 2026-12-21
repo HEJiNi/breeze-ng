@@ -3148,21 +3148,32 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                 QPainter painter(widget);
                 painter.setClipRegion(static_cast<QPaintEvent *>(event)->region());
                 painter.setClipRect(child->geometry(), Qt::IntersectClip);
+                // each: the whole card and the part of it shown, both in the view (cut where the view that scrolls
+                // it ends). First the bare glass under every card and its shadow, then the shadows, then the cards:
+                // a card's clearing would wipe its neighbour's shadow, and laying over what was there piled it up
+                QList<QPair<QRectF, QRectF>> cards;
+                const QPointF at = child->geometry().topLeft();
                 for (const QVariant &entry : rects) {
-                    // (each: the whole card and the part of it shown, both in the view; cut where the view that
-                    // scrolls it ends)
                     const QVariantList pair = entry.toList();
-                    if (pair.size() != 2) {
-                        continue;
+                    if (pair.size() == 2) {
+                        cards.append({pair.at(0).toRectF().translated(at), pair.at(1).toRectF().translated(at)});
                     }
-                    const QPointF at = child->geometry().topLeft();
-                    const QRectF card = pair.at(0).toRectF().translated(at);
-                    const QRectF shown = pair.at(1).toRectF().translated(at);
+                }
+                for (const auto &card : std::as_const(cards)) {
+                    _helper->clearUnder(&painter, card.second.adjusted(-12, -12, 12, 12) & QRectF(child->geometry()));
+                }
+                for (const auto &card : std::as_const(cards)) {
                     painter.save();
-                    painter.setClipRect(shown, Qt::IntersectClip);
-                    // from the bare glass every time (laid over what was there, the veil would pile up at each repaint)
-                    _helper->clearUnder(&painter, shown);
-                    _helper->renderAuroraCard(&painter, card, widget->palette(), _helper->frameRadius(PenWidth::Frame));
+                    painter.setClipRect(card.second.adjusted(-12, -12, 12, 12), Qt::IntersectClip);
+                    if (card.second == card.first) {
+                        _helper->renderAuroraPageCardShadow(&painter, card.first, widget->palette());
+                    }
+                    painter.restore();
+                }
+                for (const auto &card : std::as_const(cards)) {
+                    painter.save();
+                    painter.setClipRect(card.second, Qt::IntersectClip);
+                    _helper->renderAuroraPageCard(&painter, card.first, widget->palette(), false);
                     painter.restore();
                 }
             }
@@ -12238,7 +12249,7 @@ void Breeze::Style::ngQuickCardsChanged(QObject *window)
 void Breeze::Style::ngPaintCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const
 {
     if (_helper->isAurora()) {
-        _helper->renderAuroraCard(painter, rect, palette, _helper->frameRadius(PenWidth::Frame));
+        _helper->renderAuroraPageCard(painter, rect, palette, false); // (a Qt Quick item cannot paint out of itself: no shadow)
     }
 }
 

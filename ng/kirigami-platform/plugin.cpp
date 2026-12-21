@@ -1139,29 +1139,45 @@ private:
 
     // the cards of a view inside a window of widgets, in the view's coordinates, on its offscreen window; the widget
     // style is told when they change
-    static void publish(QQuickWindow *shown)
+    static void publish(QQuickWindow *window)
     {
-        if (!shown->inherits("QQuickWidgetOffscreenWindow")) {
+                if (!window->inherits("QQuickWidgetOffscreenWindow")) {
             return;
         }
         QList<QPair<QRectF, QRectF>> found; // (the whole card, the part of it shown)
         for (KcmCard *card : std::as_const(cards())) {
-            if (card->window() != shown || !card->isVisible() || !card->parentItem() || !card->parentItem()->isVisible()) {
+            if (card->window() != window || !card->isVisible() || !card->parentItem() || !card->parentItem()->isVisible()) {
                 continue;
             }
-            const QRectF rect = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()));
+            QRectF rect = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()));
             if (rect.width() < 16 || rect.height() < 16) {
                 continue;
             }
             // (a card that scrolls with a page is cut where the view that scrolls it ends: the item that clips)
-            QRectF shown = rect;
+            QRectF limit(0, 0, window->width(), window->height());
             bool shownAll = true;
             for (QQuickItem *up = card->parentItem(); up; up = up->parentItem()) {
                 shownAll = shownAll && up->isVisible() && up->opacity() > 0;
                 if (up->clip()) {
-                    shown &= up->mapRectToScene(QRectF(0, 0, up->width(), up->height()));
+                    limit &= up->mapRectToScene(QRectF(0, 0, up->width(), up->height()));
                 }
             }
+            // (out of it by no more than its own margin, at rest: the card is drawn whole inside it, its corners round;
+            // the first card of a page reached past the top of its view and lost the top of its corners)
+            constexpr qreal reach = 20;
+            if (rect.top() < limit.top() && limit.top() - rect.top() <= reach) {
+                rect.setTop(limit.top() + 1);
+            }
+            if (rect.bottom() > limit.bottom() && rect.bottom() - limit.bottom() <= reach) {
+                rect.setBottom(limit.bottom() - 1);
+            }
+            if (rect.left() < limit.left() && limit.left() - rect.left() <= reach) {
+                rect.setLeft(limit.left() + 1);
+            }
+            if (rect.right() > limit.right() && rect.right() - limit.right() <= reach) {
+                rect.setRight(limit.right() - 1);
+            }
+            const QRectF shown = rect & limit;
             if (shownAll && !shown.isEmpty()) {
                 // (the whole card and the part of it to show: its corners stay round where it is cut)
                 found.append({rect, shown});
@@ -1191,14 +1207,14 @@ private:
             }
         }
         if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
-            qWarning("breeze-ng kcm: %d cards published on %s %dx%d", int(rects.size()), shown->metaObject()->className(), shown->width(), shown->height());
+            qWarning("breeze-ng kcm: %d cards published on %s %dx%d", int(rects.size()), window->metaObject()->className(), window->width(), window->height());
         }
-        if (shown->property("_breeze_ng_quick_cards").toList() == rects) {
+        if (window->property("_breeze_ng_quick_cards").toList() == rects) {
             return;
         }
-        shown->setProperty("_breeze_ng_quick_cards", rects);
+        window->setProperty("_breeze_ng_quick_cards", rects);
         if (QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>()) {
-            QMetaObject::invokeMethod(style, "ngQuickCardsChanged", Qt::QueuedConnection, Q_ARG(QObject *, shown));
+            QMetaObject::invokeMethod(style, "ngQuickCardsChanged", Qt::QueuedConnection, Q_ARG(QObject *, window));
         }
     }
 
@@ -3953,6 +3969,13 @@ private:
                 band->setVisible(false);
             }
             new TitleLine(guard, m_notifier);
+            // (the title in semibold, as the mockup's: a heading of level 2 in the plain weight read as a label)
+            const auto parts = guard->findChildren<QQuickItem *>();
+            for (QQuickItem *part : parts) {
+                if (isHeading(part)) {
+                    QQmlProperty(part, QStringLiteral("font.weight")).write(int(QFont::DemiBold));
+                }
+            }
             QQuickItem *content = guard->parentItem();
             QQuickItem *view = content ? content->parentItem() : nullptr;
             if (!view || view->property("headerItem").value<QQuickItem *>() != guard.data()) {
@@ -4009,7 +4032,7 @@ private:
                 }
                 if (form && node->width() > 40 && node->height() > 20) {
                     node->setProperty("_breeze_ng_kcm_card", true);
-                    new KcmCard(node, QMarginsF(-10, -8, -10, -8), m_notifier);
+                    new KcmCard(node, QMarginsF(-16, -12, -16, -12), m_notifier);
                     return;
                 }
                 if (node->inherits("QQuickScrollView")) {
@@ -4067,10 +4090,10 @@ private:
                         continue;
                     }
                     child->setProperty("_breeze_ng_kcm_card", true);
-                    child->setProperty("leftPadding", side + 12);
-                    child->setProperty("rightPadding", side + 12);
-                    child->setProperty("topPadding", gap + 8);
-                    child->setProperty("bottomPadding", gap + 8);
+                    child->setProperty("leftPadding", side + 18);
+                    child->setProperty("rightPadding", side + 18);
+                    child->setProperty("topPadding", gap + 12);
+                    child->setProperty("bottomPadding", gap + 12);
                     new KcmCard(child, QMarginsF(side, gap, side, gap), m_notifier);
                 }
             }
