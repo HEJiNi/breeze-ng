@@ -7600,7 +7600,10 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
         // sidebar gave 156,164,173 on screen where 169,172,192 was due). The pill keeps its colour and gives up as
         // much of its opacity as the glass under it already has: the sum is then what a blend would have made.
         const QObject *control = option->styleObject ? option->styleObject->property("control").value<QObject *>() : nullptr;
-        if (_helper->isAurora() && control && control->property("_breeze_ng_in_widgets").toBool() && color.alpha() > 0 && color.alpha() < 255 && painter->device()) {
+        // (dark schemes only, where it was measured: on a light one it took so much of the pill's opacity that the
+        // selection of System Settings' sidebar came out a white pill beside the gradient of the lists in its pages,
+        // "le selezioni degli elementi nelle sidebar/panel sono differenti", 2026-12-21)
+        if (_helper->isAurora() && _helper->isDark(palette) && control && control->property("_breeze_ng_in_widgets").toBool() && color.alpha() > 0 && color.alpha() < 255 && painter->device()) {
             const bool dark = _helper->isDark(palette);
             const int set = StyleConfigData::auroraSidebarOpacity();
             const qreal card = (set < 0 ? (dark ? 50 : 40) : qBound(0, set, 100)) / 100.0;
@@ -9446,20 +9449,14 @@ bool Style::drawScrollBarSliderControl(const QStyleOption *option, QPainter *pai
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setPen(Qt::NoPen);
-        const bool dark = _helper->isDark(palette);
-        QColor ink = dark ? QColor(255, 255, 255) : _helper->auroraInk(palette);
-        ink.setAlphaF(enabled ? (dark ? 0.32 : 0.30) : 0.12);
-        painter->setBrush(ink);
+        // (in the accent's two colours at rest too, slim: "la scrollbar falla con i colori accent sottile", 2026-12-21;
+        // a little see-through at rest, whole under the pointer or held)
+        const qreal lit = enabled ? (pressed ? 1.0 : qMax(grown, (mouseOver && handleActive) ? 1.0 : 0.0)) : 0.0;
+        painter->setOpacity(enabled ? 0.72 + 0.28 * lit : 0.25);
+        const QPointF from = pill.topLeft();
+        const QPointF to = horizontal ? pill.topRight() : pill.bottomLeft();
+        painter->setBrush(_helper->auroraFillBrush(_helper->auroraAccent(palette, 1.0), from, to, palette));
         painter->drawRoundedRect(pill, radius, radius);
-        // under the pointer (or held): the accent's gradient, fading in with the groove's animation
-        const qreal lit = enabled ? (pressed ? 1.0 : qMax(grown * 0.85, (mouseOver && handleActive) ? 1.0 : 0.0)) : 0.0;
-        if (lit > 0.0) {
-            painter->setOpacity(lit);
-            const QPointF from = horizontal ? pill.topLeft() : pill.topLeft();
-            const QPointF to = horizontal ? pill.topRight() : pill.bottomLeft();
-            painter->setBrush(_helper->auroraFillBrush(_helper->auroraAccent(palette, 1.0), from, to, palette));
-            painter->drawRoundedRect(pill, radius, radius);
-        }
         painter->restore();
         return true;
     }
