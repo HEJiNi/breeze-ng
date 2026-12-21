@@ -171,26 +171,29 @@ T.Menu {
     background: Item {
         implicitWidth: Kirigami.Units.gridUnit * 8
 
-        // (a soft shadow, on a menu joined to its button too: cut along the top, where the menu meets the button and
-        // a shadow would darken it. "un po' di ombra sui menu", 2026-12-21)
-        Item {
-            clip: control.ngJoined !== ""
-            x: -24
-            width: parent.width + 48
-            y: control.ngJoined !== "" ? 0 : -24
-            height: parent.height + (control.ngJoined !== "" ? 24 : 48)
-            Kirigami.ShadowedRectangle {
-                x: 24
-                y: control.ngJoined !== "" ? 0 : 24
-                width: parent.width - 48
-                height: control.ngJoined !== "" ? parent.height - 24 : parent.height - 48
-                color: "transparent"
-                radius: 12
-                corners.topLeftRadius: control.ngJoined !== "" ? 0 : -1
-                corners.topRightRadius: control.ngJoined !== "" ? 0 : -1
-                shadow.size: 14
-                shadow.yOffset: 4
-                shadow.color: Qt.rgba(0, 0, 0, Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark ? 0.45 : 0.22)
+        // a free menu: a soft shadow all round
+        Kirigami.ShadowedRectangle {
+            visible: control.ngJoined === ""
+            anchors.fill: parent
+            color: "transparent"
+            radius: 12
+            shadow.size: 14
+            shadow.yOffset: 4
+            shadow.color: Qt.rgba(0, 0, 0, Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark ? 0.45 : 0.22)
+        }
+        // joined to its button: one shadow round the button and the menu, as one shape (see NgJoinedShadow)
+        Loader {
+            anchors.fill: parent
+            active: control.ngJoined !== "" && !!control.parent
+            sourceComponent: NgJoinedShadow {
+                head: Qt.rect(-control.x, -control.parent.height, control.parent.width, control.parent.height)
+                headRadius: Math.min(control.parent.height / 2, 12)
+                headAbove: true
+                bodyTopLeft: control.ngJoined === "left" ? 0 : Math.min(12, control.ngStep)
+                bodyTopRight: control.ngJoined === "right" ? 0 : Math.min(12, control.ngStep)
+                bodyBottomLeft: 12
+                bodyBottomRight: 12
+                shadowColor: Qt.rgba(0, 0, 0, Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark ? 0.45 : 0.22)
             }
         }
 

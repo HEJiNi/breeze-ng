@@ -201,29 +201,19 @@ T.ComboBox {
         background: Item {
             implicitWidth: Kirigami.Units.gridUnit * 8
 
-            // (a soft shadow round the list, cut where it meets the select: there it would darken the select, the top
-            // of the one shape. "un po' di ombra sui menu", 2026-12-21)
-            Item {
-                clip: true
-                x: -24
-                width: parent.width + 48
-                y: list.ngUp ? -24 : 0
-                height: parent.height + 24
-                Kirigami.ShadowedRectangle {
-                    x: 24
-                    y: list.ngUp ? 24 : 0
-                    width: parent.width - 48
-                    height: parent.height - 24
-                    color: "transparent"
-                    radius: 12
-                    corners.topLeftRadius: list.ngUp ? -1 : 0
-                    corners.topRightRadius: list.ngUp ? -1 : 0
-                    corners.bottomLeftRadius: list.ngUp ? 0 : -1
-                    corners.bottomRightRadius: list.ngUp ? 0 : -1
-                    shadow.size: 14
-                    shadow.yOffset: list.ngUp ? -2 : 4
-                    shadow.color: Qt.rgba(0, 0, 0, Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark ? 0.45 : 0.22)
-                }
+            // (one soft shadow round the select and its list, as one shape: see NgJoinedShadow)
+            NgJoinedShadow {
+                anchors.fill: parent
+                // (the select, in the list's background: the popup is placed at list.x, list.y from the select, and
+                // its background starts leftInset in)
+                head: Qt.rect(-list.x - list.leftInset, list.ngUp ? list.height : -controlRoot.height, controlRoot.width, controlRoot.height)
+                headRadius: Math.min(controlRoot.height / 2, 17)
+                headAbove: !list.ngUp
+                bodyTopLeft: list.ngUp ? 12 : Math.min(12, list.ngPastLeft)
+                bodyTopRight: list.ngUp ? 12 : Math.min(12, list.ngPastRight)
+                bodyBottomLeft: list.ngUp ? Math.min(12, list.ngPastLeft) : 12
+                bodyBottomRight: list.ngUp ? Math.min(12, list.ngPastRight) : 12
+                shadowColor: Qt.rgba(0, 0, 0, Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark ? 0.45 : 0.22)
             }
 
             Kirigami.ShadowedRectangle {

@@ -9,3 +9,4 @@ SpinBox 1.0 SpinBox.qml
 Switch 1.0 Switch.qml
 SwitchDelegate 1.0 SwitchDelegate.qml
 internal NgSwitchIndicator NgSwitchIndicator.qml
+internal NgJoinedShadow NgJoinedShadow.qml
