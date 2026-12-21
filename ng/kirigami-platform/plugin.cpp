@@ -1071,9 +1071,13 @@ public:
         auto fit = [this, host] {
             QRectF area(0, 0, host->width(), host->height());
             if (m_inset.left() < 0) {
-                const QRectF children = host->childrenRect();
-                if (children.isValid() && children.width() > 0) {
-                    area = area.united(children);
+                // (the host's children but the card itself: it is one of them, and taking it in moved it at each
+                // move, for ever: kcmshell6 crashed on every page with a form)
+                const auto children = host->childItems();
+                for (QQuickItem *child : children) {
+                    if (child != this && child->isVisible() && child->width() > 0 && child->height() > 0) {
+                        area = area.united(QRectF(child->position(), child->size()));
+                    }
                 }
             }
             const QRectF card = area.marginsRemoved(m_inset);
@@ -1175,7 +1179,7 @@ private:
             // (out of it by no more than its own margin, at rest: the card is drawn whole inside it, its corners round;
             // the first card of a page reached past the top of its view and lost the top of its corners)
             // (10 px in from the view's sides: a card that ran to the side looked cut there)
-            constexpr qreal reach = 26, margin = 10;
+            constexpr qreal reach = 48, margin = 10;
             if (rect.top() < limit.top() + margin && limit.top() - rect.top() <= reach) {
                 rect.setTop(limit.top() + 1);
             }

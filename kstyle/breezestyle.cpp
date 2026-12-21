@@ -12252,7 +12252,9 @@ QList<QRect> Breeze::Style::ngFormCards(const QWidget *widget) const
     }
     // not inside a group box or a tab's page (their frames are cards already), not in a menu or a tool tip
     for (const QWidget *up = widget->parentWidget(); up; up = up->parentWidget()) {
-        if (qobject_cast<const QGroupBox *>(up) || up->inherits("QTabWidget") || up->inherits("QMenu") || up->inherits("QToolTip")) {
+        // (a tab widget in document mode draws no frame round its pages: their forms take cards)
+        const bool framedTabs = up->inherits("QTabWidget") && !up->property("documentMode").toBool();
+        if (qobject_cast<const QGroupBox *>(up) || framedTabs || up->inherits("QMenu") || up->inherits("QToolTip")) {
             return cards;
         }
         if (up->isWindow()) {
