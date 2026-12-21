@@ -209,6 +209,7 @@ T.ComboBox {
                 head: Qt.rect(-list.x - list.leftInset, list.ngUp ? list.height : -controlRoot.height, controlRoot.width, controlRoot.height)
                 headRadius: Math.min(controlRoot.height / 2, 17)
                 headAbove: !list.ngUp
+                headOverlap: Math.min(40, list.height)
                 bodyTopLeft: list.ngUp ? 12 : Math.min(12, list.ngPastLeft)
                 bodyTopRight: list.ngUp ? 12 : Math.min(12, list.ngPastRight)
                 bodyBottomLeft: list.ngUp ? Math.min(12, list.ngPastLeft) : 12

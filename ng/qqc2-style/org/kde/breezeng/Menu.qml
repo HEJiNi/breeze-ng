@@ -189,6 +189,8 @@ T.Menu {
                 head: Qt.rect(-control.x, -control.parent.height, control.parent.width, control.parent.height)
                 headRadius: Math.min(control.parent.height / 2, 12)
                 headAbove: true
+                // (into the menu only where it covers the whole button)
+                headOverlap: control.width >= control.parent.width ? Math.min(40, control.height) : 0
                 bodyTopLeft: control.ngJoined === "left" ? 0 : Math.min(12, control.ngStep)
                 bodyTopRight: control.ngJoined === "right" ? 0 : Math.min(12, control.ngStep)
                 bodyBottomLeft: 12
