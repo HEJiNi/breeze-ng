@@ -167,6 +167,8 @@ public:
     qreal auroraVeil(const QPalette &palette, bool button) const;
     //* Breeze NG Aurora: the veil as a colour. Dark schemes: white ink at auroraVeil(). Light schemes: frost, white
     //* too and much denser (black ink on light glass read as grey, a dirty panel): surfaces are lighter than the glass
+    QColor auroraControlFrost(const QPalette &palette, qreal alpha) const;
+    static constexpr qreal NgControlFrost = 0.62;
     QColor auroraVeilColor(const QPalette &palette, bool button, qreal factor = 1.0, qreal more = 0.0) const;
     //* the same for an amount of ink worked out elsewhere (a button's fill with its hover and press)
     QColor auroraSheet(const QPalette &palette, qreal inkAlpha) const;

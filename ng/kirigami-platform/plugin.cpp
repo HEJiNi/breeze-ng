@@ -446,14 +446,18 @@ bool floats(const QObject *object)
 {
     bool floating = false;
     for (int depth = 0; object && depth < 64; object = object->parent(), ++depth) {
+        // (by what it is as well as by its name: a dialog made in a file of its own is a type of that file's name,
+        // the printers' "CUPS Server Settings" is a Kirigami.Dialog called Global, and it was left as glass over the
+        // page, the page's text showing through it; 2026-12-21)
         const QByteArray name = object->metaObject()->className();
-        if (name.contains("Drawer")) {
+        if (name.contains("Drawer") || object->inherits("QQuickDrawer")) {
             const QVariant modal = object->property("modal");
             if (modal.isValid()) {
                 return modal.toBool();
             }
             floating = true;
-        } else if (name.contains("Popup") || name.contains("Dialog") || name.contains("Menu") || name.contains("ToolTip") || name.contains("Overlay") || name.contains("Sheet")) {
+        } else if (name.contains("Popup") || name.contains("Dialog") || name.contains("Menu") || name.contains("ToolTip") || name.contains("Overlay") || name.contains("Sheet")
+                   || object->inherits("QQuickPopup")) {
             floating = true;
         }
     }

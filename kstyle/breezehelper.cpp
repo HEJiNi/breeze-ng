@@ -393,6 +393,15 @@ QColor Helper::auroraSheet(const QPalette &palette, qreal inkAlpha) const
     return QColor::fromRgbF(1.0, 1.0, 1.0, qMin(inkAlpha * 15.0, 0.94)); // (7 % gives 0.79: a button or a field is white on the frost)
 }
 
+// the frost of the controls on a light glass (buttons, fields, selects): white with a tenth of the accent, a little
+// see-through, so that they belong to the glass under them and do not stand out of it as white blocks
+QColor Helper::auroraControlFrost(const QPalette &palette, qreal alpha) const
+{
+    const QColor accent = auroraFill(palette);
+    const qreal t = (accent.hslSaturationF() < 0.15 || !StyleConfigData::accentTint()) ? 0.0 : 0.10;
+    return QColor::fromRgbF(1.0 - t + t * accent.redF(), 1.0 - t + t * accent.greenF(), 1.0 - t + t * accent.blueF(), qBound(0.0, alpha, 1.0));
+}
+
 QColor Helper::auroraVeilColor(const QPalette &palette, bool button, qreal factor, qreal more) const
 {
     if (isDark(palette)) {
@@ -477,8 +486,11 @@ void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const Q
         fill.setColorAt(1.0, bottom);
         edge = QColor(255, 255, 255, 22);
     } else {
-        fill.setColorAt(0.0, QColor(255, 255, 255, 84));
-        fill.setColorAt(1.0, QColor(255, 255, 255, 26));
+        // (2026-12-21, each container a step less see-through than what holds it: the window's glass, then the card,
+        // then the controls on it. The card a third of the way, 45 % at the top to 22 %; it was 33 % to 10 %, hardly
+        // a step above the glass under it, with the controls at 94 % far above both)
+        fill.setColorAt(0.0, QColor(255, 255, 255, 115));
+        fill.setColorAt(1.0, QColor(255, 255, 255, 56));
         edge = QColor(255, 255, 255, 150);
     }
     const qreal round = qMin(radius, 10.0);
@@ -1447,10 +1459,8 @@ QColor Helper::inputBackground(const QPalette &palette) const
             const qreal scale = qBound(0, StyleConfigData::auroraButtonVeil(), 40) / 7.0;
             return QColor(8, 10, 20, qBound(0, qRound(97 * scale), 230));
         }
-        // (variant A of 2026-11-24: white with 2 % of the accent)
-        const QColor accent = auroraFill(palette);
-        const qreal t = 0.02;
-        return QColor::fromRgbF(1.0 - t + t * accent.redF(), 1.0 - t + t * accent.greenF(), 1.0 - t + t * accent.blueF(), 0.97);
+        // (variant A of 2026-11-24 was white with 2 % of the accent at 97 %; 2026-12-21: the frost of the buttons)
+        return auroraControlFrost(palette, NgControlFrost);
     }
     if (isGlass()) {
         // Glass: on a dark scheme the field colour at the glass' strength; on a light one a grey veil of ink, as the
@@ -1831,7 +1841,8 @@ void Helper::renderAuroraPillField(QPainter *painter, const QRectF &rect, const 
     const qreal radius = rect.height() / 2.0;
     // (light: frost a little see-through, the glass's colour shows through it, as the mockup's fields: 55 %, 72 % under
     // the pointer; it was 70 % and 88 %, white blocks on the glass)
-    QColor ground = dark ? alphaColor(ink(palette), hovered ? 0.14 : 0.09) : QColor(255, 255, 255, hovered ? 184 : 140);
+    // (2026-12-21: as the buttons, the frost of the theme: 10 % of the accent, 62 %, 74 % under the pointer)
+    QColor ground = dark ? alphaColor(ink(palette), hovered ? 0.14 : 0.09) : auroraControlFrost(palette, hovered ? NgControlFrost + 0.12 : NgControlFrost);
     if (!enabled) {
         ground.setAlphaF(ground.alphaF() * 0.45);
     }
@@ -2316,12 +2327,15 @@ void Helper::renderNgButtonFrame(QPainter *painter,
         } else {
             // (light scheme, variant A of 2026-11-24: nearly white with 4 % of the accent)
             const QColor accent = auroraFill(palette);
-            const qreal t = 0.04 + 0.03 * press;
+            // (2026-12-21: 10 % of the accent and see-through, 62 %: nearly white at 94 % the keys stood out of the
+            // glass as white blocks; "i pulsanti non li fare così bianchi... in linea con il tema", "un livello leggero
+            // di trasparenza")
+            const qreal t = 0.10 + 0.03 * press;
             // (hover does not change the sheet: the light under the pointer says it. A sheet that whitened with the hover
             // and faded back after the light had gone flashed white for an instant on the way in and out)
             Q_UNUSED(lift)
             bg = QColor::fromRgbF(1.0 - t + t * accent.redF(), 1.0 - t + t * accent.greenF(), 1.0 - t + t * accent.blueF(),
-                                  qBound(0.0, 0.94 - 0.06 * press, 1.0));
+                                  qBound(0.0, NgControlFrost + 0.08 * press, 1.0));
         }
     } else if (defaultButton && !checked) {
         // the primary action: tinted with the highlight, still readable with the normal button text
