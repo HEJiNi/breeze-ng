@@ -47,6 +47,7 @@ Kirigami.ScrollablePage {
     readonly property bool ngNativeForms: true
     property var __ngCards: []
     property var __ngWatched: []
+    property var __ngTextCards: []
 
     Component {
         id: __ngCardComponent
@@ -56,17 +57,19 @@ Kirigami.ScrollablePage {
     }
 
     function __ngForms(item, depth, out) {
-        if (!item || depth > 6 || !item.visible || item.width <= 0) {
+        // (an item of no width is still looked into: the page's content can sit in a wrapper that has none, the
+        // mouse area of a page that loads its content later, Info Center's pages of a command's output)
+        if (!item || depth > 8 || !item.visible) {
             return;
         }
         const name = String(item);
-        if (name.startsWith("FormLayout") || name.startsWith("FormGroup") || name.startsWith("GridFormGroup")) {
+        if ((name.startsWith("FormLayout") || name.startsWith("FormGroup") || name.startsWith("GridFormGroup")) && item.width > 0) {
             out.push(item);
             return;
         }
         // (a page of text, as Info Center's pages of a command's output: on a card too, not loose on the glass against
         // the window's edge, 2026-12-21)
-        if (name.startsWith("SelectableLabel") && item.height > 150) {
+        if (name.startsWith("SelectableLabel") && item.height > 150 && item.width > 0) {
             out.push(item);
             return;
         }
@@ -108,6 +111,7 @@ Kirigami.ScrollablePage {
         while (__ngCards.length < rects.length) {
             __ngCards.push(__ngCardComponent.createObject(host));
         }
+        __ngFitTextCards(host);
         // where the page's own left edge is in the content (the page's padding is inside the content or outside it,
         // as the page has it: System Information's 18 px put the card 6 px past the edge, cut square, 2026-12-21)
         const origin = host.mapFromItem(root, 0, 0);
@@ -127,6 +131,47 @@ Kirigami.ScrollablePage {
             card.height = Math.max(0, bottom - top);
         }
     }
+    // A page of text with a scrolling area of its own (Info Center's pages of a command's output: the page's content
+    // is a Loader with a ScrollView, outside the page's own flickable): its card is put in the text's own scrolling
+    // content, right behind the text, and scrolls with it
+    function __ngTextLabels(item, depth, host, out) {
+        if (!item || depth > 10 || !item.visible || item === host || __ngCards.includes(item) || __ngTextCards.includes(item)) {
+            return;
+        }
+        if (String(item).startsWith("SelectableLabel") && item.height > 150 && item.width > 0) {
+            out.push(item);
+            return;
+        }
+        for (const child of item.children) {
+            __ngTextLabels(child, depth + 1, host, out);
+        }
+    }
+    function __ngFitTextCards(host) {
+        const labels = [];
+        for (const child of root.children) {
+            __ngTextLabels(child, 0, host, labels);
+        }
+        while (__ngTextCards.length > labels.length) {
+            __ngTextCards.pop().destroy();
+        }
+        for (let i = 0; i < labels.length; ++i) {
+            const label = labels[i];
+            let card = __ngTextCards[i];
+            if (!card || card.parent !== label.parent) {
+                if (card) {
+                    card.destroy();
+                }
+                card = __ngCardComponent.createObject(label.parent);
+                __ngTextCards[i] = card;
+            }
+            // (the text has its own padding: the card's edge a little inside it)
+            card.x = label.x + 2;
+            card.y = label.y + 2;
+            card.width = Math.max(0, label.width - 4);
+            card.height = Math.max(0, label.height - 4);
+        }
+    }
+
     // the nearest content above and below a form, among the items beside it and beside each of its holders up to the
     // page's content, in the content's coordinates
     function __ngNeighbours(form, host) {
@@ -155,6 +200,21 @@ Kirigami.ScrollablePage {
         target: root.flickable ? root.flickable.contentItem : null
         function onChildrenRectChanged(): void { Qt.callLater(root.__ngFitCards); }
         function onWidthChanged(): void { Qt.callLater(root.__ngFitCards); }
+    }
+    // (and again a moment after the page is shown: a page that loads its content later, as Info Center's pages of a
+    // command's output, had no form when it was first measured and nothing told the cards of its content after)
+    Timer {
+        id: __ngLater
+        interval: 400
+        repeat: true
+        property int left: 3
+        running: true
+        onTriggered: {
+            root.__ngFitCards();
+            if (--left <= 0) {
+                stop();
+            }
+        }
     }
 
     /*!
