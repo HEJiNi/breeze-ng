@@ -443,35 +443,59 @@ void Helper::renderAuroraCard(QPainter *painter, const QRectF &rect, const QPale
     painter->restore();
 }
 
+// (the grain of the lights and the menus, defined further down)
+static const QPixmap &ngGrainTile(int grain);
+static int ngMenuGrain(int grain);
+
 void Helper::renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, const QPalette &palette) const
 {
-    renderPanelShadow(painter, rect, 14, isDark(palette));
+    // (none: the cards of Plasma's popups, the model, stand on the glass without one, 2026-12-21)
+    Q_UNUSED(painter)
+    Q_UNUSED(rect)
+    Q_UNUSED(palette)
 }
 
 void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow, qreal radius) const
 {
-    if (shadow) {
-        renderAuroraPageCardShadow(painter, rect, palette);
-    }
+    // The card of Plasma's popups (the Kirigami plugin's PlasmaCard: the networks' list, his model of 2026-12-21): a
+    // veil lighter and denser at the top, a hairline all round, no shadow; the menus' grain over it, so that its
+    // few levels of alpha over a tall card do not show as bands
+    Q_UNUSED(shadow)
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
-    QColor fill, edge;
-    const QColor accent = palette.color(QPalette::Active, QPalette::Highlight);
-    const qreal tint = accent.hslSaturationF() < 0.15 ? 0.0 : 0.07;
+    const QRectF card = rect.adjusted(0.5, 0.5, -0.5, -0.5);
+    QLinearGradient fill(card.topLeft(), card.bottomLeft());
+    QColor edge;
     if (isDark(palette)) {
-        // (set into the glass, a little darker than it, as the dark cards of the panels; one colour, no gradient)
-        fill = QColor::fromRgbF(14 / 255.0 + tint * accent.redF() * 0.3, 16 / 255.0 + tint * accent.greenF() * 0.3, 28 / 255.0 + tint * accent.blueF() * 0.3,
-                                qBound(0.30, auroraVeil(palette, false) * 4.5, 0.62));
-        edge = QColor(255, 255, 255, 24);
+        QColor top = palette.color(QPalette::Active, QPalette::Window).darker(125);
+        QColor bottom = top.darker(150);
+        top.setAlpha(120);
+        bottom.setAlpha(100);
+        fill.setColorAt(0.0, top);
+        fill.setColorAt(1.0, bottom);
+        edge = QColor(255, 255, 255, 22);
     } else {
-        // (frost over the glass, see-through: the lights still show through it, as in the mockup's 60 % white)
-        fill = QColor::fromRgbF(1.0 - tint + tint * accent.redF(), 1.0 - tint + tint * accent.greenF(), 1.0 - tint + tint * accent.blueF(),
-                                qBound(0.40, auroraVeil(palette, false) * 8.0, 0.62));
+        fill.setColorAt(0.0, QColor(255, 255, 255, 84));
+        fill.setColorAt(1.0, QColor(255, 255, 255, 26));
         edge = QColor(255, 255, 255, 150);
     }
+    const qreal round = qMin(radius, 10.0);
+    QPainterPath shape;
+    shape.addRoundedRect(card, round, round);
+    painter->setPen(Qt::NoPen);
     painter->setBrush(fill);
+    painter->drawPath(shape);
+    if (const int grain = qBound(0, StyleConfigData::auroraGrain(), 100); _aurora && grain > 0) {
+        painter->save();
+        painter->setClipPath(shape, Qt::IntersectClip);
+        painter->setOpacity(0.35); // (a third of the menus' grain: enough to break the steps, the card stays smooth as Plasma's)
+        const QRect area = card.toAlignedRect();
+        painter->drawTiledPixmap(area, ngGrainTile(ngMenuGrain(grain)), area.topLeft());
+        painter->restore();
+    }
+    painter->setBrush(Qt::NoBrush);
     painter->setPen(QPen(edge, 1));
-    painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
+    painter->drawPath(shape);
     painter->restore();
 }
 
