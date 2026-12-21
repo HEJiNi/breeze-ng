@@ -9426,6 +9426,39 @@ bool Style::drawScrollBarSliderControl(const QStyleOption *option, QPainter *pai
 
     const auto mode(_animations->scrollBarEngine().animationMode(widget, SC_ScrollBarSlider));
     const qreal opacity(_animations->scrollBarEngine().opacity(widget, SC_ScrollBarSlider));
+
+    // Breeze NG Aurora: a slim pill of the accent's ink, round at both ends, that widens under the pointer and takes the
+    // two colours of the accent as a slider's filled part ("mi fai anche le scrollbar più belline?", 2026-12-21: a
+    // dark grey stick it was)
+    if (_helper->isAurora()) {
+        const qreal grown = qBound(0.0, grooveAnimationOpacity, 1.0);
+        const bool pressed = enabled && (state & State_Sunken) && handleActive;
+        const qreal thickness = 5.0 + 3.0 * grown;
+        const QRectF along = horizontal ? QRectF(rect.left(), rect.center().y() - thickness / 2.0 + 0.5, rect.width(), thickness)
+                                        : QRectF(rect.center().x() - thickness / 2.0 + 0.5, rect.top(), thickness, rect.height());
+        const QRectF pill = along.adjusted(horizontal ? 2 : 0, horizontal ? 0 : 2, horizontal ? -2 : 0, horizontal ? 0 : -2);
+        const qreal radius = thickness / 2.0;
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setPen(Qt::NoPen);
+        const bool dark = _helper->isDark(palette);
+        QColor ink = dark ? QColor(255, 255, 255) : _helper->auroraInk(palette);
+        ink.setAlphaF(enabled ? (dark ? 0.32 : 0.30) : 0.12);
+        painter->setBrush(ink);
+        painter->drawRoundedRect(pill, radius, radius);
+        // under the pointer (or held): the accent's gradient, fading in with the groove's animation
+        const qreal lit = enabled ? (pressed ? 1.0 : qMax(grown * 0.85, (mouseOver && handleActive) ? 1.0 : 0.0)) : 0.0;
+        if (lit > 0.0) {
+            painter->setOpacity(lit);
+            const QPointF from = horizontal ? pill.topLeft() : pill.topLeft();
+            const QPointF to = horizontal ? pill.topRight() : pill.bottomLeft();
+            painter->setBrush(_helper->auroraFillBrush(_helper->auroraAccent(palette, 1.0), from, to, palette));
+            painter->drawRoundedRect(pill, radius, radius);
+        }
+        painter->restore();
+        return true;
+    }
+
     auto color = _helper->scrollBarHandleColor(palette, mouseOver, hasFocus, opacity, mode);
     if (StyleConfigData::animationsEnabled()) {
         color.setAlphaF(color.alphaF() * (0.7 + Metrics::Blend_Value * grooveAnimationOpacity));

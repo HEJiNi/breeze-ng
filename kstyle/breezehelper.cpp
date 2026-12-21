@@ -404,7 +404,9 @@ QColor Helper::auroraVeilColor(const QPalette &palette, bool button, qreal facto
     const QColor accent = palette.color(QPalette::Active, QPalette::Highlight);
     const qreal t = (accent.hslSaturationF() < 0.15 || !StyleConfigData::accentTint()) ? 0.0 : (button ? 0.15 : 0.12); // (fields and buttons: more of it, the panels have the glass darkening them)
     return QColor::fromRgbF(1.0 - t + t * accent.redF(), 1.0 - t + t * accent.greenF(), 1.0 - t + t * accent.blueF(),
-                            qMin((auroraVeil(palette, button) * (button ? 15.0 : 8.8) * factor) + more * 3.0, 0.94));
+                            qMin((auroraVeil(palette, button) * (button ? 11.0 : 8.8) * factor) + more * 3.0, 0.94));
+    // (buttons 11 times the veil, 0.58 at 7 %: 15 times, 0.79, they read as solid white blocks on the glass; "gli
+    // input/elementi, li puoi fare leggermente trasparenti come nel mockup?", 2026-12-21)
 }
 
 QColor Helper::auroraCardColorAt(const QPalette &palette, qreal t) const
@@ -1827,7 +1829,9 @@ void Helper::renderAuroraPillField(QPainter *painter, const QRectF &rect, const 
     painter->setRenderHint(QPainter::Antialiasing, true);
     const bool dark = isDark(palette);
     const qreal radius = rect.height() / 2.0;
-    QColor ground = dark ? alphaColor(ink(palette), hovered ? 0.14 : 0.09) : QColor(255, 255, 255, hovered ? 224 : 178);
+    // (light: frost a little see-through, the glass's colour shows through it, as the mockup's fields: 55 %, 72 % under
+    // the pointer; it was 70 % and 88 %, white blocks on the glass)
+    QColor ground = dark ? alphaColor(ink(palette), hovered ? 0.14 : 0.09) : QColor(255, 255, 255, hovered ? 184 : 140);
     if (!enabled) {
         ground.setAlphaF(ground.alphaF() * 0.45);
     }
@@ -1835,8 +1839,8 @@ void Helper::renderAuroraPillField(QPainter *painter, const QRectF &rect, const 
     painter->setBrush(ground);
     painter->drawRoundedRect(rect, radius, radius);
     painter->setBrush(Qt::NoBrush);
-    if (!dark) { // (frost on a light glass has no edge of its own: a hairline says where the field ends)
-        painter->setPen(QPen(alphaColor(ink(palette), enabled ? 0.10 : 0.06), 1.0));
+    if (!dark) { // (frost on a light glass has no edge of its own: a hairline says where the field ends, in the accent's ink)
+        painter->setPen(QPen(alphaColor(auroraInk(palette), enabled ? 0.16 : 0.08), 1.0));
         painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
     }
     if (enabled && (focus || ring.isValid())) {
