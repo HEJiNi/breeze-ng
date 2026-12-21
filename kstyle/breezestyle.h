@@ -74,6 +74,9 @@ public:
     /// Breeze NG: the card of a group box (Helper::renderAuroraCard), for what is not a widget: the Kirigami plugin
     /// lays it under the parts of a System Settings page made of a list. Nothing outside Aurora
     Q_INVOKABLE void ngPaintCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const;
+    /// Breeze NG: the cards a view inside a window of widgets has (the Kirigami plugin's KcmCard, as rectangles in the
+    /// view, property _breeze_ng_quick_cards of its offscreen window) changed: painted under the view, see eventFilter
+    Q_INVOKABLE void ngQuickCardsChanged(QObject *window);
     void ngSliderGradient(QPainter *painter, const QRectF &fill, const QRectF &groove, const QPalette &palette, bool horizontal, bool reversed) const;
     /** the same, with the sides of the card that lie on the window's edges (Qt::Edges; used when SidebarFlush is on) */
     Q_INVOKABLE void ngPaintSideCardEdges(QPainter *painter, const QRectF &rect, const QPalette &palette, int edges) const;

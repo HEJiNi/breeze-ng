@@ -565,6 +565,28 @@ void Style::polish(QWidget *widget)
         addEventFilter(widget); // Breeze NG Aurora: the pointer's moves inside a button, see eventFilter()
     }
 
+    // Breeze NG: a spin box shows its value from the start while it is not being edited. Its field kept the cursor at
+    // the end, where setting the value leaves it, and a value wider than the field lost its number ("repeats/s"
+    // alone: his screenshot of the keyboard page, 2026-12-21; the Qt Quick spin box, ng/qqc2-style, is the same)
+    if (auto spin = qobject_cast<QAbstractSpinBox *>(widget); spin && !spin->property("_breeze_ng_spin_start").toBool()) {
+        spin->setProperty("_breeze_ng_spin_start", true);
+        if (QLineEdit *edit = spin->findChild<QLineEdit *>()) {
+            QPointer<QLineEdit> field(edit);
+            auto home = [field] {
+                if (field && !field->hasFocus()) {
+                    field->setCursorPosition(0);
+                }
+            };
+            connect(edit, &QLineEdit::textChanged, edit, [field, home] {
+                if (field) {
+                    QTimer::singleShot(0, field.data(), home); // (after the spin box has placed the cursor itself)
+                }
+            });
+            connect(edit, &QLineEdit::editingFinished, edit, home);
+            QTimer::singleShot(0, edit, home);
+        }
+    }
+
     // enforce translucency for drag and drop window
     if (widget->testAttribute(Qt::WA_X11NetWmWindowTypeDND) && _helper->compositingActive()) {
         widget->setAttribute(Qt::WA_TranslucentBackground);
@@ -3096,6 +3118,30 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                     const int left = child->mapTo(child->window(), QPoint(0, 0)).x();
                     const bool atSide = left <= 8 || left + child->width() >= child->window()->width() - 8;
                     _helper->renderAuroraSideCard(&painter, QRectF(child->geometry()), widget->palette(), _helper->sideCardEdges(widget, QRectF(child->geometry())), atSide ? 6 : 0);
+                }
+            }
+        }
+
+        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_card_host").toBool() && _helper->isAurora()) {
+            // the cards of a Qt Quick view inside this window (System Settings' pages made of a list): see ngQuickCardsChanged
+            const auto children = widget->findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
+            for (const QWidget *child : children) {
+                QObject *shown = child->property("_breeze_ng_quick_cards_window").value<QObject *>();
+                if (!shown || !child->isVisible() || static_cast<QWindow *>(shown)->size() != child->size()) {
+                    continue;
+                }
+                const QVariantList rects = shown->property("_breeze_ng_quick_cards").toList();
+                if (rects.isEmpty()) {
+                    continue;
+                }
+                QPainter painter(widget);
+                painter.setClipRegion(static_cast<QPaintEvent *>(event)->region());
+                painter.setClipRect(child->geometry(), Qt::IntersectClip);
+                for (const QVariant &rect : rects) {
+                    const QRectF card = rect.toRectF().translated(child->geometry().topLeft());
+                    // from the bare glass every time (laid over what was there, the veil would pile up at each repaint)
+                    _helper->clearUnder(&painter, card);
+                    _helper->renderAuroraCard(&painter, card, widget->palette(), _helper->frameRadius(PenWidth::Frame));
                 }
             }
         }
@@ -12139,6 +12185,28 @@ void Breeze::Style::ngSliderGradient(QPainter *painter, const QRectF &fill, cons
 void Breeze::Style::ngPaintSideCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const
 {
     _helper->renderAuroraSideCard(painter, rect, palette);
+}
+
+void Breeze::Style::ngQuickCardsChanged(QObject *window)
+{
+    auto *shown = qobject_cast<QWindow *>(window);
+    if (!shown) {
+        return;
+    }
+    // which view is it? (as ngGlassQuick: the style does not link Qt Quick Widgets, the view whose size is the window's)
+    const auto widgets = QApplication::allWidgets();
+    for (QWidget *view : widgets) {
+        if (!view->inherits("QQuickWidget") || view->size() != shown->size() || !view->parentWidget()) {
+            continue;
+        }
+        view->setProperty("_breeze_ng_quick_cards_window", QVariant::fromValue<QObject *>(window));
+        QWidget *host = view->parentWidget();
+        if (!host->property("_breeze_ng_card_host").toBool()) {
+            host->setProperty("_breeze_ng_card_host", true);
+            addEventFilter(host);
+        }
+        host->update(view->geometry());
+    }
 }
 
 void Breeze::Style::ngPaintCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const
