@@ -331,11 +331,10 @@ void tintText(PlatformTheme *theme, int accentText, const QColor &secondLight)
     // own with an alpha channel, where text gets plain greyscale smoothing, no sub-pixel one: the same word in the same
     // colour had 16 % more ink there than in Discover's own window (measured on a screenshot, 2026-12-03: 257 against
     // 221), and read as bold beside it. The dark text of a light scheme is that much lighter there.
-    // the ink of the tinted text: 0.23 of lightness, the same as the widget style's (Style::polish(QPalette &)), darker
-    // than the scheme's slate (0.31, and 16 % lighter still inside System Settings' views, to make up for text that
-    // looked heavy there before it lost its sub-pixel rims): "Inter, più scuro ma non troppo", 2026-12-21, from a
-    // comparison of four (ng-shots/caratteri-confronto-2x.png)
-    qreal lightness = qMin(text.lightnessF(), 0.23);
+    qreal lightness = text.lightnessF();
+    if (const auto *item = qobject_cast<const QQuickItem *>(theme->parent()); item && item->window() && item->window()->inherits("QQuickWidgetOffscreenWindow")) {
+        lightness += (1.0 - lightness) * 0.16;
+    }
     // (for a comparison: the tinted text's lightness set outright, BREEZE_NG_TEXT_LIGHTNESS=0.17)
     if (const QByteArray set = qgetenv("BREEZE_NG_TEXT_LIGHTNESS"); !set.isEmpty()) {
         lightness = qBound(0.0, set.toDouble(), 0.49);

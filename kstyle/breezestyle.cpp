@@ -1014,9 +1014,7 @@ void Style::polish(QPalette &palette)
                 if (text.alpha() == 255 && text.lightnessF() > 0.16 && text.lightnessF() < 0.5) {
                     // (for a comparison: the lightness set outright, BREEZE_NG_TEXT_LIGHTNESS=0.17)
                     const QByteArray set = qgetenv("BREEZE_NG_TEXT_LIGHTNESS");
-                    // (0.23: darker than the scheme's slate, not as dark as it was here, 0.62 of it; the Kirigami
-                    // plugin's tintText the same, "più scuro ma non troppo", 2026-12-21)
-                    const qreal lightness = set.isEmpty() ? qMin(text.lightnessF(), 0.23) : qBound(0.0, set.toDouble(), 0.49);
+                    const qreal lightness = set.isEmpty() ? text.lightnessF() * 0.62 : qBound(0.0, set.toDouble(), 0.49);
                     palette.setColor(group, role, QColor::fromHslF(qMax<qreal>(0.0, text.hslHueF()), text.hslSaturationF(), lightness));
                 }
             }
