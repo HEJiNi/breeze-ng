@@ -1065,15 +1065,25 @@ public:
         setAntialiasing(true);
         setObjectName(QStringLiteral("breeze-ng-kcm-card"));
         QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
-        // (the card is the host's rectangle less the margins: a negative one makes it reach out of the host)
+        // (the card is the host's rectangle less the margins: a negative one makes it reach out of the host. With
+        // margins that reach out, a form's: what its rows lay past its width too, Animations' buttons beside the
+        // selects stood out of the card)
         auto fit = [this, host] {
-            const QRectF card = QRectF(0, 0, host->width(), host->height()).marginsRemoved(m_inset);
+            QRectF area(0, 0, host->width(), host->height());
+            if (m_inset.left() < 0) {
+                const QRectF children = host->childrenRect();
+                if (children.isValid() && children.width() > 0) {
+                    area = area.united(children);
+                }
+            }
+            const QRectF card = area.marginsRemoved(m_inset);
             setPosition(card.topLeft());
             setSize(card.size());
             update();
         };
         connect(host, &QQuickItem::widthChanged, this, fit);
         connect(host, &QQuickItem::heightChanged, this, fit);
+        connect(host, &QQuickItem::childrenRectChanged, this, fit);
         fit();
         cards().insert(this);
         // (where it lies in its window: told again when it, or any item it stands in, moves, grows or hides)
@@ -1164,18 +1174,19 @@ private:
             }
             // (out of it by no more than its own margin, at rest: the card is drawn whole inside it, its corners round;
             // the first card of a page reached past the top of its view and lost the top of its corners)
-            constexpr qreal reach = 20;
-            if (rect.top() < limit.top() && limit.top() - rect.top() <= reach) {
+            // (10 px in from the view's sides: a card that ran to the side looked cut there)
+            constexpr qreal reach = 26, margin = 10;
+            if (rect.top() < limit.top() + margin && limit.top() - rect.top() <= reach) {
                 rect.setTop(limit.top() + 1);
             }
-            if (rect.bottom() > limit.bottom() && rect.bottom() - limit.bottom() <= reach) {
+            if (rect.bottom() > limit.bottom() - 1 && rect.bottom() - limit.bottom() <= reach) {
                 rect.setBottom(limit.bottom() - 1);
             }
-            if (rect.left() < limit.left() && limit.left() - rect.left() <= reach) {
-                rect.setLeft(limit.left() + 1);
+            if (rect.left() < limit.left() + margin && limit.left() - rect.left() <= reach) {
+                rect.setLeft(limit.left() + margin);
             }
-            if (rect.right() > limit.right() && rect.right() - limit.right() <= reach) {
-                rect.setRight(limit.right() - 1);
+            if (rect.right() > limit.right() - margin && rect.right() - limit.right() <= reach) {
+                rect.setRight(limit.right() - margin);
             }
             const QRectF shown = rect & limit;
             if (shownAll && !shown.isEmpty()) {
@@ -4037,7 +4048,15 @@ private:
                 }
                 if (node->inherits("QQuickScrollView")) {
                     auto *view = node->property("contentItem").value<QQuickItem *>();
-                    if (view && (view->inherits("QQuickListView") || view->inherits("QQuickGridView")) && node->width() > 40) {
+                    // (a list, a grid, or text: the pages of Info Centre that show a command's output)
+                    bool text = view && view->inherits("QQuickTextEdit");
+                    if (view && !text && view->inherits("QQuickFlickable")) {
+                        if (auto *inside = view->property("contentItem").value<QQuickItem *>()) {
+                            const auto rows = inside->childItems();
+                            text = rows.size() == 1 && rows.first()->inherits("QQuickTextEdit");
+                        }
+                    }
+                    if (view && (view->inherits("QQuickListView") || view->inherits("QQuickGridView") || text) && node->width() > 40) {
                         node->setProperty("_breeze_ng_kcm_card", true);
                         node->setClip(true);
                         new KcmCard(node, QMarginsF(), m_notifier);
@@ -4086,7 +4105,21 @@ private:
                         continue;
                     }
                     auto *content = child->property("contentItem").value<QQuickItem *>();
-                    if (!content || !QByteArray(content->metaObject()->className()).startsWith("FormLayout")) {
+                    // (a form, or a layout that holds one: Desktop Switching's options, File Search's choices above
+                    // its list)
+                    std::function<bool(QQuickItem *, int)> holdsForm = [&](QQuickItem *node, int depth) {
+                        if (!node || depth > 3) {
+                            return false;
+                        }
+                        if (QByteArray(node->metaObject()->className()).startsWith("FormLayout")) {
+                            return true;
+                        }
+                        const auto kids = node->childItems();
+                        return std::any_of(kids.begin(), kids.end(), [&](QQuickItem *kid) {
+                            return holdsForm(kid, depth + 1);
+                        });
+                    };
+                    if (!content || !content->isVisible() || content->height() < 8 || !holdsForm(content, 0)) {
                         continue;
                     }
                     child->setProperty("_breeze_ng_kcm_card", true);

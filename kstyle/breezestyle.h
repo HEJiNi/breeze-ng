@@ -119,6 +119,9 @@ public:
 
     //* Breeze NG Aurora: Qt Quick content inside a glass window (settings modules, Kirigami pages) becomes glass too
     void ngGlassQuick();
+    //* Breeze NG Aurora: the forms of a page of widgets (QFormLayout) on cards, as the forms of Qt Quick pages; the
+    //* card rectangles in \a widget, empty when it has none to show
+    QList<QRect> ngFormCards(const QWidget *widget) const;
     void ngScheduleGlassQuick(bool opening);
     //* Breeze NG Aurora: a widget that fills itself with a solid scheme colour inside a glass window stops doing so
     void ngUnfill(QWidget *widget);

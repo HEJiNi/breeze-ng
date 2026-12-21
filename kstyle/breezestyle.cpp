@@ -573,6 +573,13 @@ void Style::polish(QWidget *widget)
         addEventFilter(widget); // Breeze NG Aurora: the pointer's moves inside a button, see eventFilter()
     }
 
+    // Breeze NG Aurora: a page of widgets whose layout is a form, or holds forms (a settings page of widgets, a page
+    // of a configuration dialog): its forms on cards, see ngFormCards
+    if (_helper->isAurora() && !widget->isWindow() && widget->layout() && !qobject_cast<QGroupBox *>(widget) && !widget->property("_breeze_ng_form_host").toBool()) {
+        widget->setProperty("_breeze_ng_form_host", true);
+        addEventFilter(widget);
+    }
+
     // Breeze NG: a spin box shows its value from the start while it is not being edited. Its field kept the cursor at
     // the end, where setting the value leaves it, and a value wider than the field lost its number ("repeats/s"
     // alone: his screenshot of the keyboard page, 2026-12-21; the Qt Quick spin box, ng/qqc2-style, is the same)
@@ -3130,6 +3137,23 @@ bool Style::eventFilter(QObject *object, QEvent *event)
             }
         }
 
+        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_form_host").toBool() && _helper->isAurora()) {
+            const QList<QRect> cards = ngFormCards(widget);
+            if (!cards.isEmpty()) {
+                QPainter painter(widget);
+                painter.setClipRegion(static_cast<QPaintEvent *>(event)->region());
+                // (the bare glass under all, then the shadows, then the cards: see the cards of Qt Quick views below)
+                for (const QRect &card : cards) {
+                    _helper->clearUnder(&painter, QRectF(card.adjusted(-12, -12, 12, 12)) & QRectF(widget->rect()));
+                }
+                for (const QRect &card : cards) {
+                    _helper->renderAuroraPageCardShadow(&painter, QRectF(card), widget->palette());
+                }
+                for (const QRect &card : cards) {
+                    _helper->renderAuroraPageCard(&painter, QRectF(card), widget->palette(), false);
+                }
+            }
+        }
         if (event->type() == QEvent::Paint && widget->property("_breeze_ng_card_host").toBool() && _helper->isAurora()) {
             // the cards of a Qt Quick view inside this window (System Settings' pages made of a list): see ngQuickCardsChanged
             const auto children = widget->findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
@@ -12218,6 +12242,57 @@ void Breeze::Style::ngSliderGradient(QPainter *painter, const QRectF &fill, cons
 void Breeze::Style::ngPaintSideCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const
 {
     _helper->renderAuroraSideCard(painter, rect, palette);
+}
+
+QList<QRect> Breeze::Style::ngFormCards(const QWidget *widget) const
+{
+    QList<QRect> cards;
+    if (!widget->isVisible() || !widget->layout()) {
+        return cards;
+    }
+    // not inside a group box or a tab's page (their frames are cards already), not in a menu or a tool tip
+    for (const QWidget *up = widget->parentWidget(); up; up = up->parentWidget()) {
+        if (qobject_cast<const QGroupBox *>(up) || up->inherits("QTabWidget") || up->inherits("QMenu") || up->inherits("QToolTip")) {
+            return cards;
+        }
+        if (up->isWindow()) {
+            break;
+        }
+    }
+    // the forms: the widget's own layout, or forms right inside it (a column of forms with headings between)
+    QList<const QFormLayout *> forms;
+    if (auto form = qobject_cast<const QFormLayout *>(widget->layout())) {
+        forms.append(form);
+    } else {
+        for (int i = 0; i < widget->layout()->count(); ++i) {
+            if (auto form = qobject_cast<const QFormLayout *>(widget->layout()->itemAt(i)->layout())) {
+                forms.append(form);
+            }
+        }
+    }
+    for (const QFormLayout *form : std::as_const(forms)) {
+        // a form of a few rows is a small dialog's (a name and a password): left as it is
+        if (form->rowCount() < 3) {
+            continue;
+        }
+        QRect area;
+        for (int i = 0; i < form->count(); ++i) {
+            QLayoutItem *item = form->itemAt(i);
+            const QWidget *field = item ? item->widget() : nullptr;
+            if ((field && field->isVisible()) || (item && item->layout())) {
+                area = area.united(item->geometry());
+            }
+        }
+        if (area.isEmpty()) {
+            continue;
+        }
+        // 16 px round the rows, kept 8 px inside the page
+        QRect card = area.adjusted(-16, -12, 16, 12) & widget->rect().adjusted(8, 8, -8, -8);
+        if (card.width() > 60 && card.height() > 40) {
+            cards.append(card);
+        }
+    }
+    return cards;
 }
 
 void Breeze::Style::ngQuickCardsChanged(QObject *window)
