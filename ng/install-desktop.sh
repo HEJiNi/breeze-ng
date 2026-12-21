@@ -1018,6 +1018,27 @@ ready() { # title, log name, CMake package names: true when they are all there; 
     shift 2
     miss=$(missing_cmake "$@")
     [ -z "$miss" ] && return 0
+    if [ -e /run/ostree-booted ]; then
+        # (an image-based system, Bazzite, Silverblue, Kinoite: the development files cannot be added to it, and the
+        # update this message gave elsewhere was no answer there; breeze-ng issue #32, 2026-12-21)
+        {
+            echo "Missing development files: ${miss% }"
+            echo
+            echo "This is an image-based system (rpm-ostree): the installer cannot add development files to it, so it cannot"
+            echo "build this part. Use the packages instead: add the COPR repository, layer them, and restart:"
+            echo
+            echo "    sudo curl -Lo /etc/yum.repos.d/morzilla-desktop-ng.repo \\"
+            echo "        https://copr.fedorainfracloud.org/coprs/morzilla/desktop-ng/repo/fedora-\$(rpm -E %fedora)/morzilla-desktop-ng-fedora-\$(rpm -E %fedora).repo"
+            echo "    sudo rpm-ostree install kwin-ng breeze-ng dolphin-ng neoline-icons"
+            echo "    systemctl reboot"
+            echo
+            echo "KWin NG's package is built for Fedora's KWin: with another KWin build it stays off by itself."
+        } > "$log"
+        printf '%s' "$RE"; sed 's/^/    /' "$log"; printf '%s' "$R"
+        warn "$title was not built: on an image-based system, use the packages (see above)."
+        FAILED+=("$title   log: $log")
+        return 1
+    fi
     {
         echo "Missing development files: ${miss% }"
         echo
