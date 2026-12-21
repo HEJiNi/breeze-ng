@@ -344,6 +344,19 @@ private:
     using QObject::QObject;
     static void drop(QWidget *window)
     {
+        // (Breeze NG's Qt Wayland client takes it back by itself, and says so with a symbol of its own, looked for by
+        // name: the Wayland client comes with the platform plugin, not in the global scope)
+        static const bool qtFixed = [] {
+            void *library = dlopen("libQt6WaylandClient.so.6", RTLD_LAZY | RTLD_NOLOAD);
+            const bool found = library && dlsym(library, "ng_qt_wayland_opaque");
+            if (library) {
+                dlclose(library);
+            }
+            return found;
+        }();
+        if (qtFixed) {
+            return;
+        }
         QWindow *handle = window ? window->windowHandle() : nullptr;
         if (!handle || !handle->handle() || !handle->isVisible() || !window->property("_breeze_ng_glass").toBool() || !window->mask().isEmpty()) {
             return;

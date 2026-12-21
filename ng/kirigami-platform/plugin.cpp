@@ -2906,9 +2906,24 @@ int oursAbove(const QObject *owner)
 // which comes and goes with every small repaint near it (seen on Spectacle: its body went dark and back at each blink
 // of a text cursor in another window). Qt Wayland sets the opaque region from the window's mask while the format has
 // no alpha: so the mask is one pixel for a moment, which leaves an opaque region of one pixel, and then is dropped.
+// Breeze NG's Qt Wayland client takes a stale opaque region back by itself, and says so with a symbol of its own.
+// The Wayland client is loaded with the platform plugin, not in the global scope: it is looked for by name.
+bool qtWaylandOpaqueFixed()
+{
+    static const bool fixed = [] {
+        void *library = dlopen("libQt6WaylandClient.so.6", RTLD_LAZY | RTLD_NOLOAD);
+        const bool found = library && dlsym(library, "ng_qt_wayland_opaque");
+        if (library) {
+            dlclose(library);
+        }
+        return found;
+    }();
+    return fixed;
+}
+
 void dropOpaqueRegion(QWindow *window)
 {
-    if (!window || !window->handle() || !QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+    if (!window || !window->handle() || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")) || qtWaylandOpaqueFixed()) {
         return;
     }
     QSurfaceFormat format = window->requestedFormat();
