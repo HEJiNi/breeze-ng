@@ -1077,6 +1077,7 @@ public:
     KcmCard(QQuickItem *host, const QMarginsF &inset, QObject *notifier)
         : QQuickPaintedItem(host)
         , m_inset(inset)
+        , m_host(host)
     {
         setZ(-1);
         setAntialiasing(true);
@@ -1085,7 +1086,7 @@ public:
         // (the card is the host's rectangle less the margins: a negative one makes it reach out of the host. With
         // margins that reach out, a form's: what its rows lay past its width too, Animations' buttons beside the
         // selects stood out of the card)
-        auto fit = [this, host] {
+        m_fit = [this, host] {
             QRectF area(0, 0, host->width(), host->height());
             if (m_inset.left() < 0) {
                 // (the host's children but the card itself: it is one of them, and taking it in moved it at each
@@ -1132,6 +1133,41 @@ public:
                 card.setTop(qMin(top, 0.0));
                 card.setBottom(qMax(bottom, host->height()));
             }
+            // two cards one over the other (two forms of a page, the groups of a form) closer than 8 px: each stops at
+            // the middle of what lies between their hosts, 4 px short of it. (Both reckon the middle from their hosts'
+            // own rectangles, so that they agree.) The widget style does the same where it paints the cards; here for
+            // the cards Qt Quick paints, which overlapped: Display Configuration, 2026-12-21
+            const QRectF own = QRectF(0, 0, host->width(), host->height()).marginsRemoved(m_inset);
+            for (KcmCard *other : std::as_const(cards())) {
+                if (other == this || !other->m_host || other->m_host->window() != host->window() || !other->m_host->isVisible()) {
+                    continue;
+                }
+                const QRectF there = other->m_host->mapRectToItem(host, QRectF(0, 0, other->m_host->width(), other->m_host->height()).marginsRemoved(other->m_inset));
+                if (there.right() <= card.left() || there.left() >= card.right()) {
+                    continue;
+                }
+                if (there.top() >= own.center().y() && there.top() - own.bottom() < 8) {
+                    card.setBottom(qMin(card.bottom(), (own.bottom() + there.top()) / 2 - 4));
+                } else if (there.bottom() <= own.center().y() && own.top() - there.bottom() < 8) {
+                    card.setTop(qMax(card.top(), (own.top() + there.bottom()) / 2 + 4));
+                }
+            }
+            // reaching a little out of the view that scrolls it (the first card of a page, by its margin): drawn whole
+            // inside it, as the widget style does with the cards it paints (Mouse's first card lost its top)
+            for (QQuickItem *up = host->parentItem(); up; up = up->parentItem()) {
+                if (!up->clip()) {
+                    continue;
+                }
+                const QRectF view = up->mapRectToItem(host, QRectF(0, 0, up->width(), up->height()));
+                constexpr qreal reach = 48;
+                if (card.top() < view.top() + 1 && view.top() - card.top() <= reach) {
+                    card.setTop(view.top() + 1);
+                }
+                if (card.bottom() > view.bottom() - 1 && card.bottom() - view.bottom() <= reach) {
+                    card.setBottom(view.bottom() - 1);
+                }
+                break;
+            }
             if (m_inset.left() < 0) {
                 // a form's card is as wide as the column it stands in, 12 px in from each side, whatever the form's
                 // own width: all the cards of a page alike ("la larghezza delle schede sempre uguale, al 100% della
@@ -1152,16 +1188,30 @@ public:
             setSize(card.size());
             update();
         };
+        auto fit = [this] {
+            m_fit();
+        };
         connect(host, &QQuickItem::widthChanged, this, fit);
         connect(host, &QQuickItem::heightChanged, this, fit);
         connect(host, &QQuickItem::childrenRectChanged, this, fit);
-        // (the column a form's card spans: fitted again when any item up to it changes width)
-        for (QQuickItem *up = host->parentItem(); up && m_inset.left() < 0; up = up->parentItem()) {
+        // (the column a form's card spans: fitted again when any item up to it changes width or place)
+        for (QQuickItem *up = host->parentItem(); up; up = up->parentItem()) {
             connect(up, &QQuickItem::widthChanged, this, fit);
             connect(up, &QQuickItem::xChanged, this, fit);
         }
-        fit();
         cards().insert(this);
+        fit();
+        // (the cards beside it fitted again: they stop short of this one now)
+        for (KcmCard *other : std::as_const(cards())) {
+            if (other != this && other->m_host && other->m_host->window() == host->window()) {
+                QPointer<KcmCard> again(other);
+                QTimer::singleShot(0, other, [again] {
+                    if (again && again->m_fit) {
+                        again->m_fit();
+                    }
+                });
+            }
+        }
         // (where it lies in its window: told again when it, or any item it stands in, moves, grows or hides)
         for (QQuickItem *up = this; up; up = up->parentItem()) {
             for (auto signal : {&QQuickItem::xChanged, &QQuickItem::yChanged, &QQuickItem::widthChanged, &QQuickItem::heightChanged, &QQuickItem::visibleChanged}) {
@@ -1309,6 +1359,8 @@ private:
     }
 
     QMarginsF m_inset;
+    QPointer<QQuickItem> m_host;
+    std::function<void()> m_fit;
     QPointer<QQuickWindow> m_window;
     bool m_scheduled = false;
 };
