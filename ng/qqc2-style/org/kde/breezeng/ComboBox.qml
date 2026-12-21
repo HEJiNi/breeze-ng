@@ -206,8 +206,14 @@ T.ComboBox {
                 anchors.fill: parent
                 // (the select, in the list's background: the popup is placed at list.x, list.y from the select, and
                 // its background starts leftInset in)
-                head: Qt.rect(-list.x - list.leftInset, list.ngUp ? list.height : -controlRoot.height, controlRoot.width, controlRoot.height)
-                headRadius: Math.min(controlRoot.height / 2, 17)
+                // (the select as the widget style draws it: its background, a pixel in from each side,
+                // Style::drawComboBoxComplexControl. The control's own rectangle left a strip of bare glass between
+                // the select and its shadow, "si vede un bordino del colore di sfondo, senza ombra", 2026-12-21)
+                readonly property Item ngDrawn: controlRoot.background
+                head: Qt.rect(ngDrawn.x + 1 - list.x - list.leftInset,
+                              list.ngUp ? list.height + ngDrawn.y : ngDrawn.y - controlRoot.height,
+                              ngDrawn.width - 2, ngDrawn.height)
+                headRadius: Math.min(ngDrawn.height / 2, 17)
                 headAbove: !list.ngUp
                 headOverlap: Math.min(40, list.height)
                 bodyTopLeft: list.ngUp ? 12 : Math.min(12, list.ngPastLeft)

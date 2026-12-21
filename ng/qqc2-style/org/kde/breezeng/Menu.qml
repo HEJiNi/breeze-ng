@@ -186,8 +186,11 @@ T.Menu {
             anchors.fill: parent
             active: control.ngJoined !== "" && !!control.parent
             sourceComponent: NgJoinedShadow {
-                head: Qt.rect(-control.x, -control.parent.height, control.parent.width, control.parent.height)
-                headRadius: Math.min(control.parent.height / 2, 12)
+                // (the button as it is drawn: its background, when it has one, else the button)
+                readonly property Item ngDrawn: control.parent.background ? control.parent.background : control.parent
+                readonly property bool ngOwn: ngDrawn !== control.parent
+                head: Qt.rect((ngOwn ? ngDrawn.x : 0) - control.x, (ngOwn ? ngDrawn.y : 0) - control.parent.height, ngDrawn.width, ngDrawn.height)
+                headRadius: Math.min(ngDrawn.height / 2, 12)
                 headAbove: true
                 // (into the menu only where it covers the whole button)
                 headOverlap: control.width >= control.parent.width ? Math.min(40, control.height) : 0
