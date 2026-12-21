@@ -4229,7 +4229,7 @@ private:
                 view->setProperty("headerPositioning", 0); // (ListView.InlineHeader)
             }
             QQuickItem *scroll = view->parentItem();
-            if (scroll && scroll->inherits("QQuickScrollView") && !scroll->property("_breeze_ng_kcm_card").toBool()) {
+            if (scroll && scroll->inherits("QQuickScrollView") && !scroll->property("_breeze_ng_kcm_card").toBool() && scroll->objectName() != QLatin1String("ng-native-card")) {
                 scroll->setProperty("_breeze_ng_kcm_card", true);
                 scroll->setClip(true);
                 listRoom(scroll);
@@ -4257,7 +4257,7 @@ private:
                 return;
             }
             std::function<void(QQuickItem *, int)> walk = [&](QQuickItem *node, int depth) {
-                if (!node || depth > 40 || !node->isVisible() || node->property("_breeze_ng_kcm_card").toBool()) {
+                if (!node || depth > 40 || !node->isVisible() || node->property("_breeze_ng_kcm_card").toBool() || node->objectName() == QLatin1String("ng-native-card")) {
                     return;
                 }
                 const QByteArray name(node->metaObject()->className());
@@ -4312,7 +4312,8 @@ private:
     void kcmCards(QQuickItem *page)
     {
         kcmInnerCards(page);
-        if (page->property("_breeze_ng_kcm").toBool()) {
+        // (Breeze NG's own KCMUtils pages, ng/native/kcmutils, lay their header, list and footer on cards themselves)
+        if (page->property("_breeze_ng_kcm").toBool() || page->property("ngNativeCards").toBool()) {
             return;
         }
         page->setProperty("_breeze_ng_kcm", true);

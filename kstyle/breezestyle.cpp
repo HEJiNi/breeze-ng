@@ -10793,6 +10793,15 @@ bool Style::drawSplitterControl(const QStyleOption *option, QPainter *painter, [
 //______________________________________________________________
 bool Style::drawGroupBoxComplexControl(const QStyleOptionComplex *option, QPainter *painter, const QWidget *widget) const
 {
+    // Breeze NG: a card of a settings page asked for by Qt Quick (Breeze NG's own KCMUtils pages, NgCard.qml: a style
+    // item of the group box kind with the property ngPageCard): the page card, Helper::renderAuroraPageCard
+    if (isQtQuickControl(option, widget) && option->styleObject && option->styleObject->property("properties").toMap().value(QStringLiteral("ngPageCard")).toBool()) {
+        if (_helper->isAurora()) {
+            _helper->renderAuroraPageCard(painter, QRectF(option->rect), option->palette, false);
+        }
+        return true;
+    }
+
     // cast option and check
     const auto groupBoxOption = qstyleoption_cast<const QStyleOptionGroupBox *>(option);
     if (!groupBoxOption) {
