@@ -1037,6 +1037,21 @@ void Style::polish(QApplication *application)
     // (Breeze NG's Kirigami plugin has no widgets library to ask for the style with: it finds it here, and calls
     // ngPaintSideCard through the meta object)
     application->setProperty("_breeze_ng_style", QVariant::fromValue<QObject *>(this));
+    // Breeze NG Aurora: text without sub-pixel smoothing, on the glass of every window (orange and blue rims round the
+    // letters over a ground the smoothing cannot see; the Kirigami plugin does the same for Qt Quick, greyText).
+    // BREEZE_NG_SUBPIXEL_TEXT=1 leaves it as it was
+    if (_helper->isAurora() && !qEnvironmentVariableIsSet("BREEZE_NG_SUBPIXEL_TEXT") && !application->property("_breeze_ng_grey_text").toBool()) {
+        application->setProperty("_breeze_ng_grey_text", true);
+        auto apply = [] {
+            QFont font = QApplication::font();
+            if (!(font.styleStrategy() & QFont::NoSubpixelAntialias)) {
+                font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+                QApplication::setFont(font);
+            }
+        };
+        QTimer::singleShot(0, application, apply);
+        connect(application, &QGuiApplication::fontChanged, application, apply, Qt::QueuedConnection);
+    }
     _toolsAreaManager->registerApplication(application);
     _helper->installEventFilter(application);
 }

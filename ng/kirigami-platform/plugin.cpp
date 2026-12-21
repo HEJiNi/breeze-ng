@@ -3463,6 +3463,32 @@ public:
         if (qApp) {
             qApp->installEventFilter(this);
         }
+        if (m_look.aurora) {
+            greyText();
+        }
+    }
+
+    // Aurora: the application's text without sub-pixel smoothing. Text smoothed for the colours of the screen's
+    // sub-pixels is right only over an opaque ground it knows; over the glass of a see-through window it came out with
+    // orange and blue rims round every letter (a chroma of 130 out of 255, measured on a menu, 2026-12-21: "i testi si
+    // vedono/leggono male, sono poco definiti"). Grey smoothing on the glass, as the same text is anywhere else drawn
+    // over something it cannot see. Asked again whenever the application's font changes (the platform theme sets it
+    // anew from the settings). BREEZE_NG_SUBPIXEL_TEXT=1 leaves it as it was.
+    static void greyText()
+    {
+        if (!qGuiApp || qEnvironmentVariableIsSet("BREEZE_NG_SUBPIXEL_TEXT") || qGuiApp->property("_breeze_ng_grey_text").toBool()) {
+            return;
+        }
+        qGuiApp->setProperty("_breeze_ng_grey_text", true);
+        auto apply = [] {
+            QFont font = QGuiApplication::font();
+            if (!(font.styleStrategy() & QFont::NoSubpixelAntialias)) {
+                font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+                QGuiApplication::setFont(font);
+            }
+        };
+        apply();
+        QObject::connect(qGuiApp, &QGuiApplication::fontChanged, qGuiApp, apply, Qt::QueuedConnection);
     }
 
     // The application's palette changed (a new colour scheme, a new accent). What the plugin paints itself, the
