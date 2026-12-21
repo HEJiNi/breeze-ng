@@ -12141,6 +12141,13 @@ void Breeze::Style::ngPaintSideCard(QPainter *painter, const QRectF &rect, const
     _helper->renderAuroraSideCard(painter, rect, palette);
 }
 
+void Breeze::Style::ngPaintCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const
+{
+    if (_helper->isAurora()) {
+        _helper->renderAuroraCard(painter, rect, palette, _helper->frameRadius(PenWidth::Frame));
+    }
+}
+
 QColor Breeze::Style::ngMenuSelectionColour() const
 {
     return _helper->isAurora() ? _helper->auroraSelection(QApplication::palette(), 0.0) : _helper->alphaColor(QApplication::palette().color(QPalette::Highlight), 0.26);

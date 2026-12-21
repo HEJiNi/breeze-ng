@@ -1050,6 +1050,94 @@ private:
     Look *m_look;
 };
 
+// A card of the glass under one part of a System Settings page made of a list (KCMUtils' ScrollViewKCM and
+// GridViewKCM: the keyboard's page, his screenshot of 2026-12-21): the form above the list, the list with its title,
+// the form under it. The very card of a group box of widgets, asked of the widget style (Style::ngPaintCard), so that
+// the two cannot drift apart. Under its host's content, the host's size less the given margins
+class KcmCard : public QQuickPaintedItem
+{
+public:
+    KcmCard(QQuickItem *host, const QMarginsF &inset, QObject *notifier)
+        : QQuickPaintedItem(host)
+        , m_inset(inset)
+    {
+        setZ(-1);
+        setAntialiasing(true);
+        setObjectName(QStringLiteral("breeze-ng-kcm-card"));
+        QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
+        auto fit = [this, host] {
+            setPosition(QPointF(0, 0));
+            setSize(QSizeF(host->width(), host->height()));
+            update();
+        };
+        connect(host, &QQuickItem::widthChanged, this, fit);
+        connect(host, &QQuickItem::heightChanged, this, fit);
+        fit();
+    }
+
+    void paint(QPainter *painter) override
+    {
+        QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>();
+        const QRectF card = QRectF(0, 0, width(), height()).marginsRemoved(m_inset);
+        if (!style || card.width() < 16 || card.height() < 16) {
+            return;
+        }
+        QMetaObject::invokeMethod(style, "ngPaintCard", Qt::DirectConnection, Q_ARG(QPainter *, painter), Q_ARG(QRectF, card),
+                                  Q_ARG(QPalette, QGuiApplication::palette()));
+    }
+
+private:
+    QMarginsF m_inset;
+};
+
+// the hairline under a list's title on a card (kcmCards), in from the card's sides: Kirigami's, under its band, ran
+// from side to side of the list and went with the band
+class TitleLine : public QQuickPaintedItem
+{
+public:
+    TitleLine(QQuickItem *title, QObject *notifier)
+        : QQuickPaintedItem(title)
+    {
+        setAntialiasing(false);
+        setObjectName(QStringLiteral("breeze-ng-title-line"));
+        QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
+        auto fit = [this, title] {
+            setPosition(QPointF(0, title->height() - 1));
+            setSize(QSizeF(title->width(), 1));
+            update();
+        };
+        connect(title, &QQuickItem::widthChanged, this, fit);
+        connect(title, &QQuickItem::heightChanged, this, fit);
+        fit();
+    }
+
+    void paint(QPainter *painter) override
+    {
+        QColor ink = QGuiApplication::palette().color(QPalette::Active, QPalette::WindowText);
+        ink.setAlphaF(ink.lightnessF() < 0.5 ? 0.12 : 0.14);
+        painter->fillRect(QRectF(12, 0, qMax(0.0, width() - 24), 1), ink);
+    }
+};
+
+// the System Settings page made of a list (ScrollViewKCM, GridViewKCM) an item is in, if any. A page's own root is a
+// type of its own (its main.qml), with KCMUtils' type among the ones it derives from
+QQuickItem *kcmListPage(QQuickItem *item)
+{
+    int depth = 0;
+    for (QQuickItem *up = item; up && depth < 30; up = up->parentItem(), ++depth) {
+        for (const QMetaObject *meta = up->metaObject(); meta; meta = meta->superClass()) {
+            const QByteArray name(meta->className());
+            if (name.startsWith("ScrollViewKCM") || name.startsWith("GridViewKCM")) {
+                return up;
+            }
+            if (name.startsWith("QQuick")) {
+                break; // (past the types of QML: Qt's own)
+            }
+        }
+    }
+    return nullptr;
+}
+
 // the table an item is a cell of (its own item or its background's), if any
 QQuickItem *tableOf(QObject *owner)
 {
@@ -3723,6 +3811,119 @@ private:
         QTimer::singleShot(500, theme, apply);
     }
 
+    // A System Settings page made of a list (KCMUtils' ScrollViewKCM, GridViewKCM: Keyboard, Autostart, …) laid on
+    // cards, as the mockup of 2026-12-21: the form above the list on one, the list with its title on another, the form
+    // under it on a third, a little in from the page's sides. The list's title (Kirigami's InlineViewHeader) loses
+    // its band, a block of solid grey on the glass, and keeps its hairline; the lines between the parts go (the gaps
+    // between the cards part them). Pages laid out otherwise (a form alone, SimpleKCM) are not touched.
+    void kcmCards(QQuickItem *page)
+    {
+        if (page->property("_breeze_ng_kcm").toBool()) {
+            return;
+        }
+        page->setProperty("_breeze_ng_kcm", true);
+        QPointer<QQuickItem> guard(page);
+        auto apply = std::make_shared<std::function<void()>>();
+        *apply = [guard, this, weak = std::weak_ptr<std::function<void()>>(apply)] {
+            if (!guard || !m_look.aurora) {
+                return;
+            }
+            constexpr qreal side = 12; // (from the page's sides to a card)
+            constexpr qreal gap = 4; // (above and under a card: two cards one over the other stand 8 px apart)
+            // the form above the list and the one under it: KCMUtils puts each in a Padding of a Column, a line beside it
+            for (const char *part : {"header", "footer"}) {
+                auto *column = guard->property(part).value<QQuickItem *>();
+                if (!column) {
+                    continue;
+                }
+                const auto children = column->childItems();
+                for (QQuickItem *child : children) {
+                    const QByteArray name(child->metaObject()->className());
+                    if (name.startsWith("Separator")) {
+                        child->setOpacity(0); // (its visibility is a binding of the page's: left to it)
+                        continue;
+                    }
+                    if (!name.startsWith("Padding") || child->property("_breeze_ng_kcm_card").toBool()) {
+                        continue;
+                    }
+                    auto *content = child->property("contentItem").value<QQuickItem *>();
+                    if (!content || !QByteArray(content->metaObject()->className()).startsWith("FormLayout")) {
+                        continue;
+                    }
+                    child->setProperty("_breeze_ng_kcm_card", true);
+                    child->setProperty("leftPadding", side + 12);
+                    child->setProperty("rightPadding", side + 12);
+                    child->setProperty("topPadding", gap + 10);
+                    child->setProperty("bottomPadding", gap + 10);
+                    new KcmCard(child, QMarginsF(side, gap, side, gap), m_notifier);
+                }
+            }
+            // the list: on a card as wide as the forms' cards, between them
+            auto *content = guard->property("contentItem").value<QQuickItem *>();
+            const auto children = content ? content->childItems() : QList<QQuickItem *>();
+            static const bool debug = qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM");
+            for (QQuickItem *scroll : children) {
+                if (debug) {
+                    qWarning("breeze-ng kcm: page child %s %.0fx%.0f", scroll->metaObject()->className(), scroll->width(), scroll->height());
+                }
+                // (KCMUtils' veil of the View colours under the whole list, when the list has no frame: the card is it now)
+                if (scroll->inherits("QQuickRectangle") && qAbs(scroll->width() - content->width()) < 1 && qAbs(scroll->height() - content->height()) < 1) {
+                    scroll->setOpacity(0);
+                    continue;
+                }
+                if (!scroll->inherits("QQuickScrollView")) {
+                    continue;
+                }
+                if (!scroll->property("_breeze_ng_kcm_card").toBool()) {
+                    scroll->setProperty("_breeze_ng_kcm_card", true);
+                    guard->setProperty("leftPadding", side);
+                    guard->setProperty("rightPadding", side);
+                    guard->setProperty("topPadding", gap);
+                    guard->setProperty("bottomPadding", gap);
+                    scroll->setClip(true);
+                    new KcmCard(scroll, QMarginsF(), m_notifier);
+                }
+                // the list's title: no band. (made when the list has its model: looked for again at each pass)
+                auto *view = scroll->property("contentItem").value<QQuickItem *>();
+                auto *title = view ? view->property("headerItem").value<QQuickItem *>() : nullptr;
+                if (debug) {
+                    qWarning("breeze-ng kcm: view %s, title %s", view ? view->metaObject()->className() : "-", title ? title->metaObject()->className() : "-");
+                }
+                if (title && QByteArray(title->metaObject()->className()).startsWith("InlineViewHeader") && !title->property("_breeze_ng_kcm_card").toBool()) {
+                    title->setProperty("_breeze_ng_kcm_card", true);
+                    // (the band is hidden, the hairline under it with it: one of our own, as wide as the card's inside.
+                    // The title then scrolls with the rows: fixed over them, as Kirigami lays it, rows would pass under
+                    // its words with nothing between)
+                    if (auto *band = title->property("background").value<QQuickItem *>()) {
+                        band->setVisible(false);
+                    }
+                    new TitleLine(title, m_notifier);
+                    if (view->property("headerPositioning").isValid()) {
+                        view->setProperty("headerPositioning", 0); // (ListView.InlineHeader)
+                    }
+                }
+                if (view && !view->property("_breeze_ng_kcm_watch").toBool() && view->metaObject()->indexOfSignal("headerItemChanged()") >= 0) {
+                    view->setProperty("_breeze_ng_kcm_watch", true);
+                    // (the relay holds the pass itself, alive as long as the view)
+                    if (auto again = weak.lock()) {
+                        auto *relay = new Relay(view, [again] {
+                            QTimer::singleShot(0, [again] {
+                                (*again)();
+                            });
+                        });
+                        QObject::connect(view, SIGNAL(headerItemChanged()), relay, SLOT(fire()));
+                    }
+                }
+            }
+        };
+        QTimer::singleShot(0, page, [apply] {
+            (*apply)();
+        });
+        QTimer::singleShot(400, page, [apply] {
+            (*apply)();
+        });
+    }
+
     void glass(PlatformTheme *theme, QObject *parent)
     {
         QPointer<PlatformTheme> guard(theme);
@@ -3772,6 +3973,12 @@ private:
                                 }
                             }
                         });
+                    }
+                    // a System Settings page made of a list: its parts on cards (kcmCards)
+                    if (look.aurora && itemWindow && itemWindow->inherits("QQuickWidgetOffscreenWindow")) {
+                        if (QQuickItem *page = kcmListPage(item)) {
+                            kcmCards(page);
+                        }
                     }
                     // (debugging: the coloured items of a view inside a window of widgets too, once per view)
                     if (itemWindow && itemWindow->inherits("QQuickWidgetOffscreenWindow") && qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
