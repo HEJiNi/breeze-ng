@@ -4243,7 +4243,8 @@ private:
     // in the page (a section loaded in its place). The outermost form only; a list's card is the scroll view's
     void kcmInnerCards(QQuickItem *page)
     {
-        if (page->property("_breeze_ng_kcm_walk").toBool()) {
+        // (Breeze NG's own SimpleKCM, ng/native/kcmutils, lays its forms on cards itself)
+        if (page->property("_breeze_ng_kcm_walk").toBool() || page->property("ngNativeForms").toBool()) {
             return;
         }
         page->setProperty("_breeze_ng_kcm_walk", true);
