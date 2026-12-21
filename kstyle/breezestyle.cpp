@@ -3152,7 +3152,14 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                     // field first: the card covers the whole view, or the field stood out of it, 2026-12-04)
                     const int left = child->mapTo(child->window(), QPoint(0, 0)).x();
                     const bool atSide = left <= 8 || left + child->width() >= child->window()->width() - 8;
-                    _helper->renderAuroraSideCard(&painter, QRectF(child->geometry()), widget->palette(), _helper->sideCardEdges(widget, QRectF(child->geometry())), atSide ? 6 : 0);
+                    // (a panel inside a page is on the page's card, as the other parts of the settings pages: the
+                    // sidebar's card, milky with the tinted glow at its foot, stood apart there, Wi-Fi & Networks'
+                    // list of connections, 2026-12-21)
+                    if (!atSide) {
+                        _helper->renderAuroraPageCard(&painter, QRectF(child->geometry()), widget->palette(), false);
+                    } else {
+                        _helper->renderAuroraSideCard(&painter, QRectF(child->geometry()), widget->palette(), _helper->sideCardEdges(widget, QRectF(child->geometry())), 6);
+                    }
                 }
             }
         }

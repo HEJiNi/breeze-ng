@@ -26,7 +26,7 @@ T.Menu {
     // button's right side (no room at the right). Not a submenu (its parent is an item of the menu above), nor where
     // there is no room under the button: there it opens as it did.
     property string ngJoined: ""
-    readonly property real ngStep: ngJoined === "" || !parent ? 0 : Math.max(0, width - parent.width)
+    readonly property real ngStep: ngJoined === "" || !parent ? 0 : Math.max(0, width - (parent.background ? parent.background.width : parent.width))
 
     function ngPlace() {
         ngJoined = "";
@@ -45,14 +45,21 @@ T.Menu {
         if (at.y + b.height + h > overlay.height) {
             return;
         }
+        // (the button as it is drawn: its background, which may stand a few pixels in from the button's own sides.
+        // Placed by the button's sides, the menu ran past the drawn button and the joined shape had a step on that
+        // side, Discover's sort menu, 2026-12-21)
+        const drawn = b.background ? b.background : b;
+        const left = drawn === b ? 0 : drawn.x;
+        const right = drawn === b ? b.width : drawn.x + drawn.width;
+        const bottom = drawn === b ? b.height : drawn.y + drawn.height;
         // (from the button's left side, else ending at its right side; neither fits: as it was, not joined)
-        const fromLeft = at.x + w <= overlay.width;
-        const fromRight = at.x + b.width - w >= 0;
+        const fromLeft = at.x + left + w <= overlay.width;
+        const fromRight = at.x + right - w >= 0;
         if (!fromLeft && !fromRight) {
             return;
         }
-        x = fromLeft ? 0 : b.width - w;
-        y = b.height;
+        x = fromLeft ? left : right - w;
+        y = bottom;
         ngJoined = fromLeft ? "left" : "right";
     }
     onAboutToShow: ngPlace()
@@ -189,11 +196,11 @@ T.Menu {
                 // (the button as it is drawn: its background, when it has one, else the button)
                 readonly property Item ngDrawn: control.parent.background ? control.parent.background : control.parent
                 readonly property bool ngOwn: ngDrawn !== control.parent
-                head: Qt.rect((ngOwn ? ngDrawn.x : 0) - control.x, (ngOwn ? ngDrawn.y : 0) - control.parent.height, ngDrawn.width, ngDrawn.height)
+                head: Qt.rect((ngOwn ? ngDrawn.x : 0) - control.x, (ngOwn ? ngDrawn.y : 0) - control.y, ngDrawn.width, ngDrawn.height)
                 headRadius: Math.min(ngDrawn.height / 2, 12)
                 headAbove: true
                 // (into the menu only where it covers the whole button)
-                headOverlap: control.width >= control.parent.width ? Math.min(40, control.height) : 0
+                headOverlap: control.width >= ngDrawn.width ? Math.min(40, control.height) : 0
                 bodyTopLeft: control.ngJoined === "left" ? 0 : Math.min(12, control.ngStep)
                 bodyTopRight: control.ngJoined === "right" ? 0 : Math.min(12, control.ngStep)
                 bodyBottomLeft: 12

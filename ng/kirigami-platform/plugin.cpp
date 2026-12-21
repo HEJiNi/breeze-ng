@@ -2141,6 +2141,14 @@ void sideRowAir(QObject *owner, QObject *notifier)
             return;
         }
         std::function<void(QQuickItem *, int)> visit = [&](QQuickItem *node, int depth) {
+            // (a sidebar's list a little in from its top: its first row stood right against the line under the page's
+            // title, System Settings' second column, 2026-12-21)
+            if (side && node->inherits("QQuickListView") && !node->property("_breeze_ng_top_air").toBool()) {
+                node->setProperty("_breeze_ng_top_air", true);
+                if (node->property("topMargin").toReal() < 1) {
+                    node->setProperty("topMargin", 6.0);
+                }
+            }
             // (given again when its insets are not ours any more: a list reuses its rows as it scrolls or reloads,
             // and a reused row got its own insets back while keeping our mark: its icon stood further left)
             // A section header of a sidebar (Kirigami.ListSectionHeader: "Input & Output" in System Settings): Kirigami
