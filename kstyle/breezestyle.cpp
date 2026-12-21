@@ -44,6 +44,7 @@
 #include <QDialogButtonBox>
 #include <QProxyStyle>
 #include <QFormLayout>
+#include <dlfcn.h>
 #include <QGridLayout>
 #include <QGraphicsItem>
 #include <QGraphicsProxyWidget>
@@ -7601,7 +7602,10 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
         // (dark schemes only, where it was measured: on a light one it took so much of the pill's opacity that the
         // selection of System Settings' sidebar came out a white pill beside the gradient of the lists in its pages,
         // "le selezioni degli elementi nelle sidebar/panel sono differenti", 2026-12-21)
-        if (_helper->isAurora() && _helper->isDark(palette) && control && control->property("_breeze_ng_in_widgets").toBool() && color.alpha() > 0 && color.alpha() < 255 && painter->device()) {
+        // (not with Breeze NG's Qt Gui, which blends the view's opacity over the window as it should: the symbol it
+        // carries, see the Kirigami plugin's qtGlassFixed)
+        static const bool glassFixed = dlsym(RTLD_DEFAULT, "ng_qt_glass_blend") != nullptr;
+        if (_helper->isAurora() && !glassFixed && _helper->isDark(palette) && control && control->property("_breeze_ng_in_widgets").toBool() && color.alpha() > 0 && color.alpha() < 255 && painter->device()) {
             const bool dark = _helper->isDark(palette);
             const int set = StyleConfigData::auroraSidebarOpacity();
             const qreal card = (set < 0 ? (dark ? 50 : 40) : qBound(0, set, 100)) / 100.0;

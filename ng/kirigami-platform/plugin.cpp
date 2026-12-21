@@ -269,6 +269,8 @@ void titleOnly(PlatformTheme *theme, int accentText, const QColor &secondLight)
     }
 }
 
+bool qtGlassFixed(); // (below: Breeze NG's Qt Gui with the glass blending fixed)
+
 void tintText(PlatformTheme *theme, int accentText, const QColor &secondLight)
 {
     // (an icon of a button that is on has its text colour set by checkedIcon: left to it)
@@ -332,7 +334,8 @@ void tintText(PlatformTheme *theme, int accentText, const QColor &secondLight)
     // colour had 16 % more ink there than in Discover's own window (measured on a screenshot, 2026-12-03: 257 against
     // 221), and read as bold beside it. The dark text of a light scheme is that much lighter there.
     qreal lightness = text.lightnessF();
-    if (const auto *item = qobject_cast<const QQuickItem *>(theme->parent()); item && item->window() && item->window()->inherits("QQuickWidgetOffscreenWindow")) {
+    // (not with Breeze NG's Qt Gui, qtGlassFixed: the heaviness was the view's opacity added to the window's)
+    if (const auto *item = qobject_cast<const QQuickItem *>(theme->parent()); item && item->window() && item->window()->inherits("QQuickWidgetOffscreenWindow") && !qtGlassFixed()) {
         lightness += (1.0 - lightness) * 0.16;
     }
     // (for a comparison: the tinted text's lightness set outright, BREEZE_NG_TEXT_LIGHTNESS=0.17)
@@ -1058,6 +1061,16 @@ private:
 // GridViewKCM: the keyboard's page, his screenshot of 2026-12-21): the form above the list, the list with its title,
 // the form under it. The very card of a group box of widgets, asked of the widget style (Style::ngPaintCard), so that
 // the two cannot drift apart. Under its host's content, the host's size less the given margins
+// Breeze NG's build of Qt Gui with the alpha of translucent views blended over the window as it should be
+// (ng-testpc/qt-vetro.patch: the stock one adds a view's opacity to the window's, QBackingStoreDefaultCompositor),
+// marked by a symbol of its own. With it, what Qt Quick paints see-through inside a window of widgets comes out right,
+// and the ways round it are not needed. BREEZE_NG_QUICK_CARDS=1 says so without looking
+bool qtGlassFixed()
+{
+    static const bool fixed = dlsym(RTLD_DEFAULT, "ng_qt_glass_blend") != nullptr || qEnvironmentVariableIsSet("BREEZE_NG_QUICK_CARDS");
+    return fixed;
+}
+
 class KcmCard : public QQuickPaintedItem
 {
 public:
@@ -1172,7 +1185,7 @@ public:
         // a view inside a window of widgets (System Settings): its see-through paint is added to the window's glass,
         // not laid over it, and a card turned a solid grey there (his screenshot, 2026-12-21). The widget style paints
         // it under the view instead, on the glass itself (published(), Style::ngQuickCardsChanged)
-        if (window() && window()->inherits("QQuickWidgetOffscreenWindow") && !qEnvironmentVariableIsSet("BREEZE_NG_QUICK_CARDS")) {
+        if (window() && window()->inherits("QQuickWidgetOffscreenWindow") && !qtGlassFixed()) {
             return;
         }
         QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>();
@@ -1214,9 +1227,8 @@ private:
     // style is told when they change
     static void publish(QQuickWindow *window)
     {
-                // (BREEZE_NG_QUICK_CARDS=1: the cards painted by Qt Quick itself, for a Qt that blends a view's opacity over
-        // the glass as it should; see the test of the glass patch, 2026-12-21)
-        if (!window->inherits("QQuickWidgetOffscreenWindow") || qEnvironmentVariableIsSet("BREEZE_NG_QUICK_CARDS")) {
+                // (with Breeze NG's Qt Gui, qtGlassFixed: the cards are painted by Qt Quick itself, nothing to publish)
+        if (!window->inherits("QQuickWidgetOffscreenWindow") || qtGlassFixed()) {
             return;
         }
         QList<QPair<QRectF, QRectF>> found; // (the whole card, the part of it shown)
