@@ -493,8 +493,20 @@ void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const Q
         painter->drawTiledPixmap(area, ngGrainTile(ngMenuGrain(grain)), area.topLeft());
         painter->restore();
     }
+    // the hairline feathered over three pixels, as the mockup's edge: a lighter line on the edge with a faint glow on
+    // each side of it ("il bordino bianco intorno alle card è troppo affilato, potresti sfumarlo leggermente", 2026-12-21)
     painter->setBrush(Qt::NoBrush);
-    painter->setPen(QPen(edge, 1));
+    QColor glow = edge;
+    glow.setAlphaF(edge.alphaF() * 0.28);
+    QColor line = edge;
+    line.setAlphaF(edge.alphaF() * 0.62);
+    for (const auto &[grow, colour] : {std::pair<qreal, QColor>{0.9, glow}, std::pair<qreal, QColor>{-0.9, glow}}) {
+        QPainterPath ring;
+        ring.addRoundedRect(card.adjusted(-grow, -grow, grow, grow), qMax(0.0, round + grow), qMax(0.0, round + grow));
+        painter->setPen(QPen(colour, 1));
+        painter->drawPath(ring);
+    }
+    painter->setPen(QPen(line, 1));
     painter->drawPath(shape);
     painter->restore();
 }
