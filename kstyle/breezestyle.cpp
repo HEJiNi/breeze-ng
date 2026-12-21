@@ -12355,6 +12355,11 @@ QList<QRect> Breeze::Style::ngFormCards(const QWidget *widget) const
         if (area.isEmpty()) {
             continue;
         }
+        // a form laid out to the page's very edges has no room for a card round it: left bare (a card inside it, with
+        // the rows running over its sides, was worse: Konsole's Thumbnails page, 2026-12-21)
+        if (!widget->rect().adjusted(10, 6, -10, -6).contains(area)) {
+            continue;
+        }
         // 16 px round the rows, kept 8 px inside the page, and short of what lies above and under the form in the
         // page's layout (a row of tabs over the form: Window Behaviour's tab names ran onto the card)
         // (as wide as the page, 12 px in from each side, whatever the form's own width: all the cards alike)
