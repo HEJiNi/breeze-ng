@@ -335,6 +335,10 @@ void tintText(PlatformTheme *theme, int accentText, const QColor &secondLight)
     if (const auto *item = qobject_cast<const QQuickItem *>(theme->parent()); item && item->window() && item->window()->inherits("QQuickWidgetOffscreenWindow")) {
         lightness += (1.0 - lightness) * 0.16;
     }
+    // (for a comparison: the tinted text's lightness set outright, BREEZE_NG_TEXT_LIGHTNESS=0.17)
+    if (const QByteArray set = qgetenv("BREEZE_NG_TEXT_LIGHTNESS"); !set.isEmpty()) {
+        lightness = qBound(0.0, set.toDouble(), 0.49);
+    }
     QColor tinted = QColor::fromHslF(accent.hslHueF(), 0.24, lightness);
     tinted.setAlphaF(text.alphaF());
     if (theme->textColor() != tinted) {

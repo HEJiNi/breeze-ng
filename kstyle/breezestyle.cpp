@@ -1012,7 +1012,10 @@ void Style::polish(QPalette &palette)
             for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) {
                 const QColor text = palette.color(group, role);
                 if (text.alpha() == 255 && text.lightnessF() > 0.16 && text.lightnessF() < 0.5) {
-                    palette.setColor(group, role, QColor::fromHslF(qMax<qreal>(0.0, text.hslHueF()), text.hslSaturationF(), text.lightnessF() * 0.62));
+                    // (for a comparison: the lightness set outright, BREEZE_NG_TEXT_LIGHTNESS=0.17)
+                    const QByteArray set = qgetenv("BREEZE_NG_TEXT_LIGHTNESS");
+                    const qreal lightness = set.isEmpty() ? text.lightnessF() * 0.62 : qBound(0.0, set.toDouble(), 0.49);
+                    palette.setColor(group, role, QColor::fromHslF(qMax<qreal>(0.0, text.hslHueF()), text.hslSaturationF(), lightness));
                 }
             }
         }
