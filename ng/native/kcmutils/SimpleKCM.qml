@@ -46,6 +46,7 @@ Kirigami.ScrollablePage {
     readonly property bool ngNativeCards: true
     readonly property bool ngNativeForms: true
     property var __ngCards: []
+    property var __ngWatched: []
 
     Component {
         id: __ngCardComponent
@@ -60,6 +61,12 @@ Kirigami.ScrollablePage {
         }
         const name = String(item);
         if (name.startsWith("FormLayout") || name.startsWith("FormGroup") || name.startsWith("GridFormGroup")) {
+            out.push(item);
+            return;
+        }
+        // (a page of text, as Info Center's pages of a command's output: on a card too, not loose on the glass against
+        // the window's edge, 2026-12-21)
+        if (name.startsWith("SelectableLabel") && item.height > 150) {
             out.push(item);
             return;
         }
@@ -78,10 +85,20 @@ Kirigami.ScrollablePage {
                 __ngForms(child, 0, forms);
             }
         }
+        // (each form refits the cards when it moves or changes size: a form grows after the page is shown, rows made
+        // by a Repeater come later, and the page's content as a whole may not change with it. On Animations the
+        // cards were measured before and cut the last rows off, 2026-12-21)
+        for (const form of forms) {
+            if (!__ngWatched.includes(form)) {
+                __ngWatched.push(form);
+                form.heightChanged.connect(() => Qt.callLater(root.__ngFitCards));
+                form.yChanged.connect(() => Qt.callLater(root.__ngFitCards));
+            }
+        }
         // the forms' own rectangles, in the content's coordinates, top to bottom
-        const rects = forms.map(form => {
+        const rects = forms.map((form, index) => {
             const r = form.mapToItem(host, 0, 0, form.width, form.height);
-            return { top: r.y, bottom: r.y + r.height };
+            return { top: r.y, bottom: r.y + r.height, index: index };
         }).sort((a, b) => a.top - b.top);
         while (__ngCards.length > rects.length) {
             const card = __ngCards[__ngCards.length - 1];
@@ -91,18 +108,48 @@ Kirigami.ScrollablePage {
         while (__ngCards.length < rects.length) {
             __ngCards.push(__ngCardComponent.createObject(host));
         }
+        // where the page's own left edge is in the content (the page's padding is inside the content or outside it,
+        // as the page has it: System Information's 18 px put the card 6 px past the edge, cut square, 2026-12-21)
+        const origin = host.mapFromItem(root, 0, 0);
         for (let i = 0; i < rects.length; ++i) {
-            // 12 px round the form, less where a neighbour is nearer: the middle of what lies between, 4 px short
-            const above = i > 0 ? rects[i - 1].bottom : -Infinity;
-            const below = i + 1 < rects.length ? rects[i + 1].top : Infinity;
+            // 12 px round the form, less where something else is nearer, another form or any other content of the
+            // page (the logo over System Information's first group, the avatar over a user's form): the middle of
+            // what lies between, 4 px short
+            const near = __ngNeighbours(forms[rects[i].index], host);
+            const above = Math.max(i > 0 ? rects[i - 1].bottom : -Infinity, near.above);
+            const below = Math.min(i + 1 < rects.length ? rects[i + 1].top : Infinity, near.below);
             const top = Math.max(rects[i].top - 12, (above + rects[i].top) / 2 + 4, 1);
             const bottom = Math.min(rects[i].bottom + 12, (rects[i].bottom + below) / 2 - 4);
             const card = __ngCards[i];
-            card.x = 12 - root.leftPadding;
-            card.width = host.width - 24 + root.leftPadding + root.rightPadding;
+            card.x = origin.x + 12;
+            card.width = root.width - 24;
             card.y = top;
             card.height = Math.max(0, bottom - top);
         }
+    }
+    // the nearest content above and below a form, among the items beside it and beside each of its holders up to the
+    // page's content, in the content's coordinates
+    function __ngNeighbours(form, host) {
+        const r = form.mapToItem(host, 0, 0, form.width, form.height);
+        let above = -Infinity;
+        let below = Infinity;
+        for (let node = form; node && node !== host && node.parent; node = node.parent) {
+            for (const other of node.parent.children) {
+                if (other === node || __ngCards.includes(other) || !other.visible || other.width <= 0 || other.height <= 0) {
+                    continue;
+                }
+                const o = other.mapToItem(host, 0, 0, other.width, other.height);
+                if (o.x + o.width <= r.x || o.x >= r.x + r.width) {
+                    continue; // (beside it, not above or under it)
+                }
+                if (o.y + o.height <= r.y + 1) {
+                    above = Math.max(above, o.y + o.height);
+                } else if (o.y >= r.y + r.height - 1) {
+                    below = Math.min(below, o.y);
+                }
+            }
+        }
+        return { above: above, below: below };
     }
     Connections {
         target: root.flickable ? root.flickable.contentItem : null

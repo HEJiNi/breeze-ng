@@ -903,8 +903,13 @@ void Style::polish(QWidget *widget)
             _blurHelper->registerWidget(widget);
         }
 
-    } else if (qobject_cast<QTabBar *>(widget)) {
+    } else if (auto tabBar = qobject_cast<QTabBar *>(widget)) {
         addEventFilter(widget); // Breeze NG Glass: see eventFilter()
+        // (Aurora: a tab widget's tabs as wide as their labels, see SH_TabBar_Alignment)
+        // (a page's tabs only: not a bar of documents whose tabs close or move)
+        if (_helper->isAurora() && qobject_cast<QTabWidget *>(tabBar->parentWidget()) && !tabBar->tabsClosable() && !tabBar->isMovable()) {
+            tabBar->setExpanding(false);
+        }
 
     } else if (widget->objectName() == QLatin1String("qt_calendar_navigationbar")) {
         // Breeze NG: Qt paints the month bar of a calendar as a block of the highlight colour; make it part of the sheet
@@ -2070,6 +2075,11 @@ int Style::styleHint(StyleHint hint, const QStyleOption *option, const QWidget *
     case SH_GroupBox_TextLabelVerticalAlignment:
         return Qt::AlignVCenter;
     case SH_TabBar_Alignment:
+        // Breeze NG Aurora: the tabs of a tab widget are a segmented control, as wide as their labels and in the
+        // middle (stretched over the width, two tabs were two half-window pills, the current one a long white bar)
+        if (_helper->isAurora() && qobject_cast<const QTabWidget *>(widget)) {
+            return Qt::AlignCenter;
+        }
         return StyleConfigData::tabBarDrawCenteredTabs() ? Qt::AlignCenter : Qt::AlignLeft;
     case SH_ToolBox_SelectedPageTitleBold:
         return false;
@@ -5673,6 +5683,12 @@ QSize Style::spinBoxSizeFromContents(const QStyleOption *option, const QSize &co
     if (_helper->isAurora() && !flat) {
         // (two round buttons, one at each end, in place of the one column of arrows; or the pill's round ends)
         size.rwidth() += showButtons ? 2 * 34 - Metrics::SpinBox_ArrowButtonWidth - 2 * frameWidth : 2 * Metrics::NgPillInset;
+        // (and room for the value between the buttons: a little air round it, never less than three digits. Held to
+        // its size, the Keyboard page's spare layouts showed its two buttons and no number between them, 2026-12-21)
+        if (showButtons) {
+            const int digits = option->fontMetrics.horizontalAdvance(QStringLiteral("000"));
+            size.setWidth(qMax(size.width() + 8, 2 * 34 + digits + 8));
+        }
     }
 
     return size;
@@ -11366,9 +11382,11 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(QColor(255, 255, 255, 28));
             } else {
+                // (the frost of the controls with the edge of an empty check box: white with a hairline of 0.14 of the
+                // ink, the empty part of a slider on a card could hardly be seen, 2026-12-21)
                 pill.adjust(0.5, 0.5, -0.5, -0.5);
-                painter->setPen(QPen(_helper->alphaColor(ink, 0.14), 1.0));
-                painter->setBrush(QColor(255, 255, 255, 205));
+                painter->setPen(QPen(_helper->alphaColor(_helper->auroraInk(palette), 0.30), 1.0));
+                painter->setBrush(_helper->auroraControlFrost(palette, 0.85));
             }
             painter->drawRoundedRect(pill, radius, radius);
             if (shown > 0) {

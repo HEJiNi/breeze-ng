@@ -2674,8 +2674,8 @@ void Helper::renderCheckBoxBackground(QPainter *painter,
         if (_aurora && !isDark(palette)) {
             // Aurora on a light scheme: an empty box is frost with a fine edge, not a grey disc of ink. (2026-12-04,
             // mock-up B: the frost and edge of a field and of a slider's pill)
-            off = QColor(255, 255, 255, 205);
-            edge = alphaColor(inkColor, 0.14 * (1.0 - on));
+            off = auroraControlFrost(palette, 0.85);
+            edge = alphaColor(auroraInk(palette), 0.36 * (1.0 - on)); // (0.14 of the ink: on a card an empty box or circle all but vanished, 2026-12-21)
         } else if (_aurora) {
             // and on a dark one the veil of a field, no edge (mock-up B, 2026-12-04; it was a fainter slot with a light
             // edge)
@@ -2887,8 +2887,8 @@ void Helper::renderRadioButtonBackground(QPainter *painter,
         if (_aurora && !isDark(palette)) {
             // Aurora on a light scheme: an empty box is frost with a fine edge, not a grey disc of ink. (2026-12-04,
             // mock-up B: the frost and edge of a field and of a slider's pill)
-            off = QColor(255, 255, 255, 205);
-            edge = alphaColor(inkColor, 0.14 * (1.0 - on));
+            off = auroraControlFrost(palette, 0.85);
+            edge = alphaColor(auroraInk(palette), 0.36 * (1.0 - on));
         } else if (_aurora) {
             // and on a dark one the veil of a field, no edge (mock-up B, 2026-12-04; it was a fainter slot with a light
             // edge)
@@ -3346,6 +3346,27 @@ void Helper::renderStaticTabBarTab(QPainter *painter,
     QRectF frameRect = rect;
     QColor bgBrush;
 
+    if (_aurora && !isDark(palette) && (north || south)) {
+        // Aurora, light: as the tabs of a document bar (renderTabBarTab), the current one in the accent, the one under
+        // the pointer a faint veil (2026-12-21)
+        Q_UNUSED(documentMode)
+        Q_UNUSED(isQtQuickControl)
+        Q_UNUSED(hasAlteredBackground)
+        clearUnder(painter, frameRect);
+        const QRectF pill = frameRect.adjusted(2, 4, -2, -4);
+        const qreal radius = pill.height() / 2.0;
+        const qreal under = animated ? animation : (enabled && hovered) ? 1.0 : 0.0;
+        if (selected) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(auroraSelection(palette, 0.0));
+            painter->drawRoundedRect(pill, radius, radius);
+        } else if (under > 0.0) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(auroraControlFrost(palette, 0.38 * under));
+            painter->drawRoundedRect(pill, radius, radius);
+        }
+        return;
+    }
     if (isGlass()) {
         // Breeze NG Glass: every tab is a pill; the current one is a lit sheet of glass, a hovered one a faint veil
         Q_UNUSED(documentMode)
@@ -3469,6 +3490,19 @@ void Helper::renderTabBarTab(QPainter *painter,
         // (no clean sheet here: the whole tab bar gets one before it paints, see Style::eventFilter. One per tab cut
         // the round ends off the neighbours of the current tab, whose rectangle reaches over them.)
         painter->setPen(Qt::NoPen);
+        // Aurora, light: the current tab in the accent, as every selection (his choice of 2026-12-16); the one under the
+        // pointer a faint veil of the controls' frost, well below it. (The hovered one was white at 79 %, over the pale
+        // accent of the current one: the hovered tab looked the chosen one, 2026-12-21)
+        if (_aurora && !isDark(palette) && !pillsOnly) {
+            if (selected) {
+                painter->setBrush(auroraSelection(palette, 0.0));
+                painter->drawRoundedRect(pill, radius, radius);
+            } else {
+                painter->setBrush(auroraControlFrost(palette, 0.38 * qMin(1.0, veil / qMax(0.001, auroraVeil(palette, true)))));
+                painter->drawRoundedRect(pill, radius, radius);
+            }
+            return;
+        }
         // Aurora: the current tab wears the accent
         // (a bar of pills only: the current tab a pill of the bar's Base colour, which its owner sets)
         painter->setBrush(selected && _aurora   ? auroraSelection(palette, veil - 0.16)
