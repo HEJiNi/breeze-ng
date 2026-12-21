@@ -44,6 +44,7 @@
 #include <QDialogButtonBox>
 #include <QProxyStyle>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGraphicsItem>
 #include <QGraphicsProxyWidget>
 #include <QGraphicsView>
@@ -6288,6 +6289,13 @@ bool Style::drawFramePrimitive(const QStyleOption *option, QPainter *painter, co
             _frameShadowFactory->updateState(widget, hasFocus, mouseOver, opacity, mode);
         }
 
+        // Breeze NG Aurora: the frame of a list, a tree or a table in a glass window is the card of the settings pages
+        // (Helper::renderAuroraPageCard, at the frame's radius: the view's rows reach its corners), so that a page of
+        // widgets matches the pages of Qt Quick beside it (Device Actions, USB devices: a bare veil, 2026-12-21)
+        if (_helper->isAurora() && qobject_cast<const QAbstractItemView *>(widget) && widget->window()->property("_breeze_ng_glass").toBool()) {
+            _helper->renderAuroraPageCard(painter, QRectF(rect), palette, false, _helper->frameRadius(PenWidth::Frame) + 2);
+            return true;
+        }
         // Breeze NG Aurora: inside a glass window a frame is a veil, not a box of the Base colour (see polishScrollArea
         // and the general rule in polish(): what keeps a solid background of its own covers the veil anyway)
         const bool veil = widget && (widget->property("_breeze_ng_veil").toBool() || (_helper->isAurora() && widget->window()->property("_breeze_ng_glass").toBool()));
@@ -12252,9 +12260,8 @@ QList<QRect> Breeze::Style::ngFormCards(const QWidget *widget) const
     }
     // not inside a group box or a tab's page (their frames are cards already), not in a menu or a tool tip
     for (const QWidget *up = widget->parentWidget(); up; up = up->parentWidget()) {
-        // (a tab widget in document mode draws no frame round its pages: their forms take cards)
-        const bool framedTabs = up->inherits("QTabWidget") && !up->property("documentMode").toBool();
-        if (qobject_cast<const QGroupBox *>(up) || framedTabs || up->inherits("QMenu") || up->inherits("QToolTip")) {
+        // (a tab widget's pages included: Aurora draws no frame round them, CDDB's and CD Audio's forms were bare)
+        if (qobject_cast<const QGroupBox *>(up) || up->inherits("QMenu") || up->inherits("QToolTip")) {
             return cards;
         }
         if (up->isWindow()) {
@@ -12262,21 +12269,33 @@ QList<QRect> Breeze::Style::ngFormCards(const QWidget *widget) const
         }
     }
     // the forms: the widget's own layout, or forms right inside it (a column of forms with headings between)
-    QList<const QFormLayout *> forms;
-    if (auto form = qobject_cast<const QFormLayout *>(widget->layout())) {
-        forms.append(form);
+    // (a grid counts as a form when it is laid out as one: labels down its first column, CDDB's and CD Audio's pages)
+    auto formLike = [](const QLayout *layout) -> bool {
+        if (auto form = qobject_cast<const QFormLayout *>(layout)) {
+            return form->rowCount() >= 3; // (a form of a few rows is a small dialog's, a name and a password)
+        }
+        auto grid = qobject_cast<const QGridLayout *>(layout);
+        if (!grid || grid->rowCount() < 3 || grid->columnCount() < 2) {
+            return false;
+        }
+        int labels = 0;
+        for (int row = 0; row < grid->rowCount(); ++row) {
+            QLayoutItem *first = grid->itemAtPosition(row, 0);
+            labels += (first && qobject_cast<const QLabel *>(first->widget())) ? 1 : 0;
+        }
+        return labels * 2 >= grid->rowCount();
+    };
+    QList<const QLayout *> forms;
+    if (formLike(widget->layout())) {
+        forms.append(widget->layout());
     } else {
         for (int i = 0; i < widget->layout()->count(); ++i) {
-            if (auto form = qobject_cast<const QFormLayout *>(widget->layout()->itemAt(i)->layout())) {
-                forms.append(form);
+            if (const QLayout *inner = widget->layout()->itemAt(i)->layout(); inner && formLike(inner)) {
+                forms.append(inner);
             }
         }
     }
-    for (const QFormLayout *form : std::as_const(forms)) {
-        // a form of a few rows is a small dialog's (a name and a password): left as it is
-        if (form->rowCount() < 3) {
-            continue;
-        }
+    for (const QLayout *form : std::as_const(forms)) {
         QRect area;
         for (int i = 0; i < form->count(); ++i) {
             QLayoutItem *item = form->itemAt(i);

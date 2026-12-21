@@ -1073,7 +1073,7 @@ public:
             if (m_inset.left() < 0) {
                 // (the host's children but the card itself: it is one of them, and taking it in moved it at each
                 // move, for ever: kcmshell6 crashed on every page with a form)
-                // (down to the rows' own children: Animations' buttons are in a row that is narrower than they reach)
+                // (down to the rows' own children: Animations' buttons are a form entry's trailing items, five levels down)
                 std::function<void(QQuickItem *, int)> take = [&](QQuickItem *node, int depth) {
                     const auto children = node->childItems();
                     for (QQuickItem *child : children) {
@@ -1081,7 +1081,7 @@ public:
                             continue;
                         }
                         area = area.united(child->mapRectToItem(host, QRectF(0, 0, child->width(), child->height())));
-                        if (depth < 3) {
+                        if (depth < 6) {
                             take(child, depth + 1);
                         }
                     }
@@ -1302,6 +1302,22 @@ public:
         painter->fillRect(QRectF(12, 0, qMax(0.0, width() - 24), 1), ink);
     }
 };
+
+// a form: Kirigami's FormLayout, or a group of the newer Kirigami forms (FormGroup). A page's own form is a type made
+// from one
+bool isForm(const QQuickItem *node)
+{
+    for (const QMetaObject *meta = node->metaObject(); meta; meta = meta->superClass()) {
+        const QByteArray type(meta->className());
+        if (type.startsWith("FormLayout_") || type == "FormLayout" || type.startsWith("FormGroup_") || type.startsWith("GridFormGroup_")) {
+            return true;
+        }
+        if (type.startsWith("QQuick")) {
+            return false;
+        }
+    }
+    return false;
+}
 
 // the settings page (KCMUtils' SimpleKCM, ScrollViewKCM, GridViewKCM, AbstractKCM) an item is in, if any. A page's own
 // root is a type of its own (its main.qml), with KCMUtils' type among the ones it derives from
@@ -4042,7 +4058,55 @@ private:
             QQuickItem *content = guard->parentItem();
             QQuickItem *view = content ? content->parentItem() : nullptr;
             if (!view || view->property("headerItem").value<QQuickItem *>() != guard.data()) {
-                return; // (a title over something else: the band goes, the rest is left as it is)
+                // a title over a view beside it, not its header (the wallpaper's "Images" over its grid): the view
+                // right under it, in the same parent, on a card. (Looked for again later: when the title is made, the
+                // layout has not placed the items under it yet)
+                QPointer<QQuickItem> title = guard;
+                auto cardBelow = [title, this] {
+                    if (!title || !title->parentItem()) {
+                        return;
+                    }
+                    QQuickItem *below = nullptr;
+                    qreal belowY = 0;
+                    const auto siblings = title->parentItem()->childItems();
+                    if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+                        for (QQuickItem *other : siblings) {
+                            QByteArray kids;
+                            for (QQuickItem *part : other->childItems()) {
+                                kids += QByteArray(part->metaObject()->className()) + " ";
+                            }
+                            qWarning("breeze-ng kcm title sibling: %s y %.0f h %.0f (title y %.0f h %.0f) kids %s", other->metaObject()->className(), other->y(), other->height(), title->y(),
+                                     title->height(), kids.constData());
+                        }
+                    }
+                    for (QQuickItem *other : siblings) {
+                        if (other == title.data() || !other->isVisible() || other->y() < title->y() + title->height() - 1 || (below && other->y() >= belowY)) {
+                            continue;
+                        }
+                        // (the scroll view itself, or a frame round it: the wallpaper's grid is in a Rectangle)
+                        QQuickItem *scroll = other->inherits("QQuickScrollView") ? other : nullptr;
+                        const auto inside = other->childItems();
+                        for (QQuickItem *part : inside) {
+                            if (!scroll && part->inherits("QQuickScrollView") && part->isVisible()) {
+                                scroll = part;
+                            }
+                        }
+                        if (scroll) {
+                            below = scroll;
+                            belowY = other->y();
+                        }
+                    }
+                    if (below && !below->property("_breeze_ng_kcm_card").toBool()) {
+                        below->setProperty("_breeze_ng_kcm_card", true);
+                        below->setClip(true);
+                        listRoom(below);
+                        new KcmCard(below, QMarginsF(), m_notifier);
+                    }
+                };
+                cardBelow();
+                QTimer::singleShot(500, guard.data(), cardBelow);
+                QTimer::singleShot(1500, guard.data(), cardBelow);
+                return;
             }
             if (view->property("headerPositioning").isValid()) {
                 view->setProperty("headerPositioning", 0); // (ListView.InlineHeader)
@@ -4086,15 +4150,7 @@ private:
                 }
                 // a form: Kirigami's FormLayout, or a group of the newer Kirigami forms (FormGroup: a page of them, as
                 // Accessibility's sections, has a card for each group). A page's own form is a type made from one
-                bool form = false;
-                for (const QMetaObject *meta = node->metaObject(); meta && !form; meta = meta->superClass()) {
-                    const QByteArray type(meta->className());
-                    form = type.startsWith("FormLayout_") || type == "FormLayout" || type.startsWith("FormGroup_") || type.startsWith("GridFormGroup_");
-                    if (type.startsWith("QQuick")) {
-                        break;
-                    }
-                }
-                if (form && node->width() > 40 && node->height() > 20) {
+                if (isForm(node) && node->width() > 40 && node->height() > 20) {
                     node->setProperty("_breeze_ng_kcm_card", true);
                     new KcmCard(node, QMarginsF(-16, -12, -16, -12), m_notifier);
                     return;
@@ -4106,7 +4162,16 @@ private:
                     if (view && !text && view->inherits("QQuickFlickable")) {
                         if (auto *inside = view->property("contentItem").value<QQuickItem *>()) {
                             const auto rows = inside->childItems();
-                            text = rows.size() == 1 && rows.first()->inherits("QQuickTextEdit");
+                            // (the text itself, or a control around it: Kirigami's SelectableLabel)
+                            text = std::any_of(rows.begin(), rows.end(), [](QQuickItem *row) {
+                                if (!row->isVisible()) {
+                                    return false;
+                                }
+                                const auto inner = row->childItems();
+                                return row->inherits("QQuickTextEdit") || std::any_of(inner.begin(), inner.end(), [](QQuickItem *part) {
+                                    return part->inherits("QQuickTextEdit");
+                                });
+                            });
                         }
                     }
                     if (view && (view->inherits("QQuickListView") || view->inherits("QQuickGridView") || text) && node->width() > 40) {
@@ -4165,7 +4230,7 @@ private:
                         if (!node || depth > 3) {
                             return false;
                         }
-                        if (QByteArray(node->metaObject()->className()).startsWith("FormLayout")) {
+                        if (isForm(node)) {
                             return true;
                         }
                         const auto kids = node->childItems();
@@ -4173,6 +4238,10 @@ private:
                             return holdsForm(kid, depth + 1);
                         });
                     };
+                    if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+                        qWarning("breeze-ng kcm %s: %s %.0fx%.0f visible %d form %d", part, content ? content->metaObject()->className() : "-", content ? content->width() : 0.0,
+                                 content ? content->height() : 0.0, content ? int(content->isVisible()) : 0, int(holdsForm(content, 0)));
+                    }
                     if (!content || !content->isVisible() || content->height() < 8 || !holdsForm(content, 0)) {
                         continue;
                     }
@@ -4244,6 +4313,10 @@ private:
             (*apply)();
         });
         QTimer::singleShot(400, page, [apply] {
+            (*apply)();
+        });
+        // (a header loaded later: File Search's choices above its list)
+        QTimer::singleShot(1500, page, [apply] {
             (*apply)();
         });
     }

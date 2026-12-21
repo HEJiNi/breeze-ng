@@ -448,7 +448,7 @@ void Helper::renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, c
     renderPanelShadow(painter, rect, 14, isDark(palette));
 }
 
-void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow) const
+void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow, qreal radius) const
 {
     if (shadow) {
         renderAuroraPageCardShadow(painter, rect, palette);
@@ -471,7 +471,7 @@ void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const Q
     }
     painter->setBrush(fill);
     painter->setPen(QPen(edge, 1));
-    painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 13.5, 13.5);
+    painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
     painter->restore();
 }
 

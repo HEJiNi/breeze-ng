@@ -213,7 +213,7 @@ public:
     //* Breeze NG Aurora: the card of a part of a settings page (the mockup of 2026-12-21): one flat sheet of frost with a
     //* tinge of the accent, no gradient (a gradient of a few levels of alpha showed bands), a light hairline and the
     //* panels' soft shadow, radius 14. \a shadow false: the card alone (the caller lays the shadows first)
-    void renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow = true) const;
+    void renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow = true, qreal radius = 14) const;
     void renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, const QPalette &palette) const;
     bool auroraFullSelection() const;
 
