@@ -12324,7 +12324,10 @@ QList<QRect> Breeze::Style::ngFormCards(const QWidget *widget) const
         }
         // 16 px round the rows, kept 8 px inside the page, and short of what lies above and under the form in the
         // page's layout (a row of tabs over the form: Window Behaviour's tab names ran onto the card)
+        // (as wide as the page, 12 px in from each side, whatever the form's own width: all the cards alike)
         QRect card = area.adjusted(-16, -12, 16, 12) & widget->rect().adjusted(8, 8, -8, -8);
+        card.setLeft(widget->rect().left() + 12);
+        card.setRight(widget->rect().right() - 12);
         if (form != widget->layout()) {
             for (int i = 0; i < widget->layout()->count(); ++i) {
                 QLayoutItem *other = widget->layout()->itemAt(i);

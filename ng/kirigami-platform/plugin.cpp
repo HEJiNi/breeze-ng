@@ -1115,6 +1115,22 @@ public:
                 card.setTop(qMin(top, 0.0));
                 card.setBottom(qMax(bottom, host->height()));
             }
+            if (m_inset.left() < 0) {
+                // a form's card is as wide as the column it stands in, 12 px in from each side, whatever the form's
+                // own width: all the cards of a page alike ("la larghezza delle schede sempre uguale, al 100% della
+                // finestra ma con un po' di margine", 2026-12-21). The column: the view that scrolls the form, else
+                // the page
+                for (QQuickItem *up = host->parentItem(); up; up = up->parentItem()) {
+                    if (up->clip() || up->property("_breeze_ng_kcm_walk").isValid()) {
+                        const QRectF column = up->mapRectToItem(host, QRectF(0, 0, up->width(), up->height()));
+                        if (column.width() > 48) {
+                            card.setLeft(column.left() + 12);
+                            card.setRight(column.right() - 12);
+                        }
+                        break;
+                    }
+                }
+            }
             setPosition(card.topLeft());
             setSize(card.size());
             update();
@@ -1122,6 +1138,11 @@ public:
         connect(host, &QQuickItem::widthChanged, this, fit);
         connect(host, &QQuickItem::heightChanged, this, fit);
         connect(host, &QQuickItem::childrenRectChanged, this, fit);
+        // (the column a form's card spans: fitted again when any item up to it changes width)
+        for (QQuickItem *up = host->parentItem(); up && m_inset.left() < 0; up = up->parentItem()) {
+            connect(up, &QQuickItem::widthChanged, this, fit);
+            connect(up, &QQuickItem::xChanged, this, fit);
+        }
         fit();
         cards().insert(this);
         // (where it lies in its window: told again when it, or any item it stands in, moves, grows or hides)
