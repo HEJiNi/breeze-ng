@@ -1073,14 +1073,48 @@ public:
             if (m_inset.left() < 0) {
                 // (the host's children but the card itself: it is one of them, and taking it in moved it at each
                 // move, for ever: kcmshell6 crashed on every page with a form)
-                const auto children = host->childItems();
-                for (QQuickItem *child : children) {
-                    if (child != this && child->isVisible() && child->width() > 0 && child->height() > 0) {
-                        area = area.united(QRectF(child->position(), child->size()));
+                // (down to the rows' own children: Animations' buttons are in a row that is narrower than they reach)
+                std::function<void(QQuickItem *, int)> take = [&](QQuickItem *node, int depth) {
+                    const auto children = node->childItems();
+                    for (QQuickItem *child : children) {
+                        if (child == this || !child->isVisible() || child->opacity() <= 0 || child->width() <= 0 || child->height() <= 0) {
+                            continue;
+                        }
+                        area = area.united(child->mapRectToItem(host, QRectF(0, 0, child->width(), child->height())));
+                        if (depth < 3) {
+                            take(child, depth + 1);
+                        }
+                    }
+                };
+                take(host, 0);
+            }
+            QRectF card = area.marginsRemoved(m_inset);
+            if (m_inset.top() < 0 || m_inset.bottom() < 0) {
+                // (reaching out of the host, not onto what lies above or under it in the page: Window Behaviour's tab
+                // bar sits right over its form, and the card ran under the tabs' names)
+                qreal top = card.top(), bottom = card.bottom();
+                int depth = 0;
+                for (QQuickItem *chain = host; chain && chain->parentItem() && depth < 6; chain = chain->parentItem(), ++depth) {
+                    const auto siblings = chain->parentItem()->childItems();
+                    for (QQuickItem *other : siblings) {
+                        if (other == chain || other == this || !other->isVisible() || other->opacity() <= 0 || other->width() <= 0 || other->height() <= 0
+                            || other->objectName().startsWith(QLatin1String("breeze-ng-"))) {
+                            continue;
+                        }
+                        const QRectF there = other->mapRectToItem(host, QRectF(0, 0, other->width(), other->height()));
+                        if (there.right() <= card.left() || there.left() >= card.right()) {
+                            continue;
+                        }
+                        if (there.bottom() <= 0.5) {
+                            top = qMax(top, there.bottom() + 4);
+                        } else if (there.top() >= host->height() - 0.5) {
+                            bottom = qMin(bottom, there.top() - 4);
+                        }
                     }
                 }
+                card.setTop(qMin(top, 0.0));
+                card.setBottom(qMax(bottom, host->height()));
             }
-            const QRectF card = area.marginsRemoved(m_inset);
             setPosition(card.topLeft());
             setSize(card.size());
             update();
@@ -1172,7 +1206,9 @@ private:
             bool shownAll = true;
             for (QQuickItem *up = card->parentItem(); up; up = up->parentItem()) {
                 shownAll = shownAll && up->isVisible() && up->opacity() > 0;
-                if (up->clip()) {
+                // (not the card's own host: a list's scroll view clips, and the card, as large as it, was pulled 10 px
+                // in from it, out of line with the cards above and under it)
+                if (up->clip() && up != card->parentItem()) {
                     limit &= up->mapRectToScene(QRectF(0, 0, up->width(), up->height()));
                 }
             }
@@ -3965,6 +4001,18 @@ private:
     // under it on a third, a little in from the page's sides. The list's title (Kirigami's InlineViewHeader) loses
     // its band, a block of solid grey on the glass, and keeps its hairline; the lines between the parts go (the gaps
     // between the cards part them). Pages laid out otherwise (a form alone, SimpleKCM) are not touched.
+    // the rows of a list on a card stand in from its edges: the scroll view's padding, 6 px more on each side (Sound's
+    // sections and sliders touched the card's left edge, his screenshot of 2026-12-21)
+    static void listRoom(QQuickItem *scroll)
+    {
+        for (const char *name : {"leftPadding", "rightPadding", "topPadding", "bottomPadding"}) {
+            QQmlProperty padding(scroll, QString::fromLatin1(name));
+            if (padding.isValid()) {
+                padding.write(padding.read().toReal() + 6);
+            }
+        }
+    }
+
     // A list's title (Kirigami's InlineViewHeader), in any application: its band, a block of solid grey on the glass,
     // is hidden with the hairline under it, and a hairline of our own takes its place, in from the sides. A title
     // that heads a list in a scroll view puts the list on a card of the glass (KcmCard) and scrolls with the rows:
@@ -4003,6 +4051,7 @@ private:
             if (scroll && scroll->inherits("QQuickScrollView") && !scroll->property("_breeze_ng_kcm_card").toBool()) {
                 scroll->setProperty("_breeze_ng_kcm_card", true);
                 scroll->setClip(true);
+                listRoom(scroll);
                 new KcmCard(scroll, QMarginsF(), m_notifier);
             }
         });
@@ -4063,6 +4112,7 @@ private:
                     if (view && (view->inherits("QQuickListView") || view->inherits("QQuickGridView") || text) && node->width() > 40) {
                         node->setProperty("_breeze_ng_kcm_card", true);
                         node->setClip(true);
+                        listRoom(node);
                         new KcmCard(node, QMarginsF(), m_notifier);
                         return;
                     }
@@ -4164,6 +4214,7 @@ private:
                     guard->setProperty("topPadding", gap);
                     guard->setProperty("bottomPadding", gap);
                     scroll->setClip(true);
+                    listRoom(scroll);
                     new KcmCard(scroll, QMarginsF(), m_notifier);
                 }
                 // the list's title: no band. (made when the list has its model: looked for again at each pass)

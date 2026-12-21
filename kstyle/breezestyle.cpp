@@ -12288,8 +12288,39 @@ QList<QRect> Breeze::Style::ngFormCards(const QWidget *widget) const
         if (area.isEmpty()) {
             continue;
         }
-        // 16 px round the rows, kept 8 px inside the page
+        // 16 px round the rows, kept 8 px inside the page, and short of what lies above and under the form in the
+        // page's layout (a row of tabs over the form: Window Behaviour's tab names ran onto the card)
         QRect card = area.adjusted(-16, -12, 16, 12) & widget->rect().adjusted(8, 8, -8, -8);
+        if (form != widget->layout()) {
+            for (int i = 0; i < widget->layout()->count(); ++i) {
+                QLayoutItem *other = widget->layout()->itemAt(i);
+                if (!other || other->layout() == form || other->isEmpty()) {
+                    continue;
+                }
+                const QRect beside = other->geometry();
+                if (beside.isEmpty() || beside.right() < card.left() || beside.left() > card.right()) {
+                    continue;
+                }
+                if (beside.bottom() <= area.top()) {
+                    card.setTop(qMax(card.top(), beside.bottom() + 6));
+                } else if (beside.top() >= area.bottom()) {
+                    card.setBottom(qMin(card.bottom(), beside.top() - 6));
+                }
+            }
+        }
+        // (the page's other children, laid out by hand or by a parent: tabs, a title, over the form)
+        const auto children = widget->findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
+        for (const QWidget *child : children) {
+            const QRect beside = child->geometry();
+            if (!child->isVisible() || child->isWindow() || beside.right() < card.left() || beside.left() > card.right() || area.intersects(beside)) {
+                continue;
+            }
+            if (beside.bottom() <= area.top()) {
+                card.setTop(qMax(card.top(), beside.bottom() + 6));
+            } else if (beside.top() >= area.bottom()) {
+                card.setBottom(qMin(card.bottom(), beside.top() - 6));
+            }
+        }
         if (card.width() > 60 && card.height() > 40) {
             cards.append(card);
         }
