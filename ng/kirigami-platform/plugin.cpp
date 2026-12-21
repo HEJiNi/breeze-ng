@@ -1172,7 +1172,7 @@ public:
         // a view inside a window of widgets (System Settings): its see-through paint is added to the window's glass,
         // not laid over it, and a card turned a solid grey there (his screenshot, 2026-12-21). The widget style paints
         // it under the view instead, on the glass itself (published(), Style::ngQuickCardsChanged)
-        if (window() && window()->inherits("QQuickWidgetOffscreenWindow")) {
+        if (window() && window()->inherits("QQuickWidgetOffscreenWindow") && !qEnvironmentVariableIsSet("BREEZE_NG_QUICK_CARDS")) {
             return;
         }
         QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>();
@@ -1214,7 +1214,9 @@ private:
     // style is told when they change
     static void publish(QQuickWindow *window)
     {
-                if (!window->inherits("QQuickWidgetOffscreenWindow")) {
+                // (BREEZE_NG_QUICK_CARDS=1: the cards painted by Qt Quick itself, for a Qt that blends a view's opacity over
+        // the glass as it should; see the test of the glass patch, 2026-12-21)
+        if (!window->inherits("QQuickWidgetOffscreenWindow") || qEnvironmentVariableIsSet("BREEZE_NG_QUICK_CARDS")) {
             return;
         }
         QList<QPair<QRectF, QRectF>> found; // (the whole card, the part of it shown)
