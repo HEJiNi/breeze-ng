@@ -422,6 +422,14 @@ Style::Style()
     // call the slot directly; this initial call will set up things that also
     // need to be reset when the system palette changes
     loadConfiguration();
+
+    // (Breeze NG's Kirigami plugin finds the style through the application, see polish(QApplication *). An application
+    // of Qt Quick that makes the style itself, for qqc2-desktop-style to draw with, never has it polish the
+    // application: Discover's menus had no text colour for their selection and kept white on the light sheet, his
+    // screenshot of 2026-12-21. Told here too, unless a style already is)
+    if (qApp && !qApp->property("_breeze_ng_style").value<QObject *>()) {
+        qApp->setProperty("_breeze_ng_style", QVariant::fromValue<QObject *>(this));
+    }
 }
 
 //______________________________________________________________
@@ -3131,17 +3139,31 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                     continue;
                 }
                 const QVariantList rects = shown->property("_breeze_ng_quick_cards").toList();
+                if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+                    qWarning("breeze-ng kcm style: paint of %s, %d cards", widget->metaObject()->className(), int(rects.size()));
+                }
                 if (rects.isEmpty()) {
                     continue;
                 }
                 QPainter painter(widget);
                 painter.setClipRegion(static_cast<QPaintEvent *>(event)->region());
                 painter.setClipRect(child->geometry(), Qt::IntersectClip);
-                for (const QVariant &rect : rects) {
-                    const QRectF card = rect.toRectF().translated(child->geometry().topLeft());
+                for (const QVariant &entry : rects) {
+                    // (each: the whole card and the part of it shown, both in the view; cut where the view that
+                    // scrolls it ends)
+                    const QVariantList pair = entry.toList();
+                    if (pair.size() != 2) {
+                        continue;
+                    }
+                    const QPointF at = child->geometry().topLeft();
+                    const QRectF card = pair.at(0).toRectF().translated(at);
+                    const QRectF shown = pair.at(1).toRectF().translated(at);
+                    painter.save();
+                    painter.setClipRect(shown, Qt::IntersectClip);
                     // from the bare glass every time (laid over what was there, the veil would pile up at each repaint)
-                    _helper->clearUnder(&painter, card);
+                    _helper->clearUnder(&painter, shown);
                     _helper->renderAuroraCard(&painter, card, widget->palette(), _helper->frameRadius(PenWidth::Frame));
+                    painter.restore();
                 }
             }
         }
@@ -12201,6 +12223,10 @@ void Breeze::Style::ngQuickCardsChanged(QObject *window)
         }
         view->setProperty("_breeze_ng_quick_cards_window", QVariant::fromValue<QObject *>(window));
         QWidget *host = view->parentWidget();
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+            qWarning("breeze-ng kcm style: %d cards for a view %dx%d at %d,%d in %s", int(window->property("_breeze_ng_quick_cards").toList().size()), view->width(), view->height(), view->x(), view->y(),
+                     host->metaObject()->className());
+        }
         if (!host->property("_breeze_ng_card_host").toBool()) {
             host->setProperty("_breeze_ng_card_host", true);
             addEventFilter(host);

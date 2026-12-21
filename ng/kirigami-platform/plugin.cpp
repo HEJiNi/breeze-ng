@@ -1065,9 +1065,11 @@ public:
         setAntialiasing(true);
         setObjectName(QStringLiteral("breeze-ng-kcm-card"));
         QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
+        // (the card is the host's rectangle less the margins: a negative one makes it reach out of the host)
         auto fit = [this, host] {
-            setPosition(QPointF(0, 0));
-            setSize(QSizeF(host->width(), host->height()));
+            const QRectF card = QRectF(0, 0, host->width(), host->height()).marginsRemoved(m_inset);
+            setPosition(card.topLeft());
+            setSize(card.size());
             update();
         };
         connect(host, &QQuickItem::widthChanged, this, fit);
@@ -1101,7 +1103,7 @@ public:
             return;
         }
         QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>();
-        const QRectF card = QRectF(0, 0, width(), height()).marginsRemoved(m_inset);
+        const QRectF card(0, 0, width(), height());
         if (!style || card.width() < 16 || card.height() < 16) {
             return;
         }
@@ -1142,19 +1144,54 @@ private:
         if (!shown->inherits("QQuickWidgetOffscreenWindow")) {
             return;
         }
-        QVariantList rects;
+        QList<QPair<QRectF, QRectF>> found; // (the whole card, the part of it shown)
         for (KcmCard *card : std::as_const(cards())) {
             if (card->window() != shown || !card->isVisible() || !card->parentItem() || !card->parentItem()->isVisible()) {
                 continue;
             }
-            const QRectF rect = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()).marginsRemoved(card->m_inset));
+            const QRectF rect = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()));
+            if (rect.width() < 16 || rect.height() < 16) {
+                continue;
+            }
+            // (a card that scrolls with a page is cut where the view that scrolls it ends: the item that clips)
+            QRectF shown = rect;
             bool shownAll = true;
-            for (QQuickItem *up = card; up; up = up->parentItem()) {
+            for (QQuickItem *up = card->parentItem(); up; up = up->parentItem()) {
                 shownAll = shownAll && up->isVisible() && up->opacity() > 0;
+                if (up->clip()) {
+                    shown &= up->mapRectToScene(QRectF(0, 0, up->width(), up->height()));
+                }
             }
-            if (shownAll && rect.width() >= 16 && rect.height() >= 16) {
-                rects.append(rect);
+            if (shownAll && !shown.isEmpty()) {
+                // (the whole card and the part of it to show: its corners stay round where it is cut)
+                found.append({rect, shown});
             }
+        }
+        // two cards one over the other (two forms of a page, the groups of a form) closer than 8 px: cut at the middle
+        // of what lies between them, 8 px apart
+        for (int i = 0; i < found.size(); ++i) {
+            for (int j = 0; j < found.size(); ++j) {
+                QRectF &upper = found[i].first, &lower = found[j].first;
+                if (i == j || upper.top() >= lower.top() || upper.right() <= lower.left() || lower.right() <= upper.left()) {
+                    continue;
+                }
+                if (lower.top() - upper.bottom() < 8 && upper.bottom() < lower.bottom()) {
+                    const qreal middle = (upper.bottom() + lower.top()) / 2;
+                    upper.setBottom(middle - 4);
+                    lower.setTop(middle + 4);
+                    found[i].second &= upper;
+                    found[j].second &= lower;
+                }
+            }
+        }
+        QVariantList rects;
+        for (const auto &card : std::as_const(found)) {
+            if (!card.second.isEmpty()) {
+                rects.append(QVariant(QVariantList{card.first, card.second})); // (one entry: append() of a list would add its items)
+            }
+        }
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+            qWarning("breeze-ng kcm: %d cards published on %s %dx%d", int(rects.size()), shown->metaObject()->className(), shown->width(), shown->height());
         }
         if (shown->property("_breeze_ng_quick_cards").toList() == rects) {
             return;
@@ -1199,15 +1236,15 @@ public:
     }
 };
 
-// the System Settings page made of a list (ScrollViewKCM, GridViewKCM) an item is in, if any. A page's own root is a
-// type of its own (its main.qml), with KCMUtils' type among the ones it derives from
+// the settings page (KCMUtils' SimpleKCM, ScrollViewKCM, GridViewKCM, AbstractKCM) an item is in, if any. A page's own
+// root is a type of its own (its main.qml), with KCMUtils' type among the ones it derives from
 QQuickItem *kcmListPage(QQuickItem *item)
 {
     int depth = 0;
     for (QQuickItem *up = item; up && depth < 30; up = up->parentItem(), ++depth) {
         for (const QMetaObject *meta = up->metaObject(); meta; meta = meta->superClass()) {
             const QByteArray name(meta->className());
-            if (name.startsWith("ScrollViewKCM") || name.startsWith("GridViewKCM")) {
+            if (name.startsWith("ScrollViewKCM") || name.startsWith("GridViewKCM") || name.startsWith("SimpleKCM") || name.startsWith("AbstractKCM")) {
                 return up;
             }
             if (name.startsWith("QQuick")) {
@@ -1588,7 +1625,8 @@ void dumpItems(QQuickItem *item, int depth)
             for (const QObject *c : o->children()) {
                 if (c->inherits("Kirigami::Platform::PlatformTheme")) {
                     chain += "[theme set " + QByteArray::number(c->property("colorSet").toInt()) + " kind " + QByteArray::number(c->property("_breeze_ng_glass").toInt()) + " inherit "
-                        + QByteArray::number(c->property("inherit").toBool()) + " bg " + c->property("backgroundColor").value<QColor>().name(QColor::HexArgb).toLatin1() + "]";
+                        + QByteArray::number(c->property("inherit").toBool()) + " bg " + c->property("backgroundColor").value<QColor>().name(QColor::HexArgb).toLatin1() + " text "
+                        + c->property("textColor").value<QColor>().name(QColor::HexArgb).toLatin1() + "]";
                 }
             }
             chain += " < ";
@@ -3932,8 +3970,70 @@ private:
         });
     }
 
+    // the forms and lists inside a settings page, each on a card (a page laid out by hand, as Accessibility's: a list
+    // of sections beside a form; a page that is a form, SimpleKCM). Looked for again a moment after new items appear
+    // in the page (a section loaded in its place). The outermost form only; a list's card is the scroll view's
+    void kcmInnerCards(QQuickItem *page)
+    {
+        if (page->property("_breeze_ng_kcm_walk").toBool()) {
+            return;
+        }
+        page->setProperty("_breeze_ng_kcm_walk", true);
+        QPointer<QQuickItem> guard(page);
+        QTimer::singleShot(150, page, [guard, this] {
+            if (!guard) {
+                return;
+            }
+            guard->setProperty("_breeze_ng_kcm_walk", false);
+            if (!m_look.aurora) {
+                return;
+            }
+            std::function<void(QQuickItem *, int)> walk = [&](QQuickItem *node, int depth) {
+                if (!node || depth > 40 || !node->isVisible() || node->property("_breeze_ng_kcm_card").toBool()) {
+                    return;
+                }
+                const QByteArray name(node->metaObject()->className());
+                static const bool debug = qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM");
+                if (debug && depth < 14) {
+                    qWarning("breeze-ng kcm walk: %*s%s %.0fx%.0f", depth * 2, "", name.constData(), node->width(), node->height());
+                }
+                // a form: Kirigami's FormLayout, or a group of the newer Kirigami forms (FormGroup: a page of them, as
+                // Accessibility's sections, has a card for each group). A page's own form is a type made from one
+                bool form = false;
+                for (const QMetaObject *meta = node->metaObject(); meta && !form; meta = meta->superClass()) {
+                    const QByteArray type(meta->className());
+                    form = type.startsWith("FormLayout_") || type == "FormLayout" || type.startsWith("FormGroup_") || type.startsWith("GridFormGroup_");
+                    if (type.startsWith("QQuick")) {
+                        break;
+                    }
+                }
+                if (form && node->width() > 40 && node->height() > 20) {
+                    node->setProperty("_breeze_ng_kcm_card", true);
+                    new KcmCard(node, QMarginsF(-10, -8, -10, -8), m_notifier);
+                    return;
+                }
+                if (node->inherits("QQuickScrollView")) {
+                    auto *view = node->property("contentItem").value<QQuickItem *>();
+                    if (view && (view->inherits("QQuickListView") || view->inherits("QQuickGridView")) && node->width() > 40) {
+                        node->setProperty("_breeze_ng_kcm_card", true);
+                        node->setClip(true);
+                        new KcmCard(node, QMarginsF(), m_notifier);
+                        return;
+                    }
+                }
+                const auto children = node->childItems();
+                for (QQuickItem *child : children) {
+                    walk(child, depth + 1);
+                }
+            };
+            auto *content = guard->property("contentItem").value<QQuickItem *>();
+            walk(content ? content : guard.data(), 0);
+        });
+    }
+
     void kcmCards(QQuickItem *page)
     {
+        kcmInnerCards(page);
         if (page->property("_breeze_ng_kcm").toBool()) {
             return;
         }
@@ -3974,7 +4074,14 @@ private:
                     new KcmCard(child, QMarginsF(side, gap, side, gap), m_notifier);
                 }
             }
-            // the list: on a card as wide as the forms' cards, between them
+            // the list: on a card as wide as the forms' cards, between them (a page made of a list only)
+            bool listPage = false;
+            for (const QMetaObject *meta = guard->metaObject(); meta && !listPage; meta = meta->superClass()) {
+                listPage = QByteArray(meta->className()).startsWith("ScrollViewKCM") || QByteArray(meta->className()).startsWith("GridViewKCM");
+            }
+            if (!listPage) {
+                return;
+            }
             auto *content = guard->property("contentItem").value<QQuickItem *>();
             const auto children = content ? content->childItems() : QList<QQuickItem *>();
             static const bool debug = qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM");
@@ -4184,6 +4291,15 @@ private:
                 for (QObject *up = owner; up && !menu; up = up->parent()) {
                     if (up->inherits("QQuickMenu")) {
                         menu = up;
+                    }
+                }
+                // (the entries a menu makes from actions, Kirigami's ActionsMenu: Discover's sort menu, his screenshot of
+                // 2026-12-21, are made by an Instantiator and are not the menu's QObject children. Up the items, then:
+                // a popup's item is the popup's child)
+                int depth = 0;
+                for (QQuickItem *up = qobject_cast<QQuickItem *>(owner.data()); up && !menu && depth < 16; up = up->parentItem(), ++depth) {
+                    if (up->parent() && up->parent()->inherits("QQuickMenu")) {
+                        menu = up->parent();
                     }
                 }
                 QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>();
