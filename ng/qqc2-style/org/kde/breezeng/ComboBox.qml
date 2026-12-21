@@ -198,17 +198,46 @@ T.ComboBox {
         }
         onAboutToShow: ngPlace()
 
-        background: Kirigami.ShadowedRectangle {
+        background: Item {
             implicitWidth: Kirigami.Units.gridUnit * 8
-            color: Kirigami.Theme.backgroundColor
-            radius: 12
-            // (square where the list meets the select; on a side where it runs past the select, as round as the step)
-            corners.topLeftRadius: list.ngUp ? -1 : Math.min(12, list.ngPastLeft)
-            corners.topRightRadius: list.ngUp ? -1 : Math.min(12, list.ngPastRight)
-            corners.bottomLeftRadius: list.ngUp ? Math.min(12, list.ngPastLeft) : -1
-            corners.bottomRightRadius: list.ngUp ? Math.min(12, list.ngPastRight) : -1
-            border.width: 0
-            shadow.size: 0
+
+            // (a soft shadow round the list, cut where it meets the select: there it would darken the select, the top
+            // of the one shape. "un po' di ombra sui menu", 2026-12-21)
+            Item {
+                clip: true
+                x: -24
+                width: parent.width + 48
+                y: list.ngUp ? -24 : 0
+                height: parent.height + 24
+                Kirigami.ShadowedRectangle {
+                    x: 24
+                    y: list.ngUp ? 24 : 0
+                    width: parent.width - 48
+                    height: parent.height - 24
+                    color: "transparent"
+                    radius: 12
+                    corners.topLeftRadius: list.ngUp ? -1 : 0
+                    corners.topRightRadius: list.ngUp ? -1 : 0
+                    corners.bottomLeftRadius: list.ngUp ? 0 : -1
+                    corners.bottomRightRadius: list.ngUp ? 0 : -1
+                    shadow.size: 14
+                    shadow.yOffset: list.ngUp ? -2 : 4
+                    shadow.color: Qt.rgba(0, 0, 0, Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark ? 0.45 : 0.22)
+                }
+            }
+
+            Kirigami.ShadowedRectangle {
+                anchors.fill: parent
+                color: Kirigami.Theme.backgroundColor
+                radius: 12
+                // (square where the list meets the select; on a side where it runs past the select, as round as the step)
+                corners.topLeftRadius: list.ngUp ? -1 : Math.min(12, list.ngPastLeft)
+                corners.topRightRadius: list.ngUp ? -1 : Math.min(12, list.ngPastRight)
+                corners.bottomLeftRadius: list.ngUp ? Math.min(12, list.ngPastLeft) : -1
+                corners.bottomRightRadius: list.ngUp ? Math.min(12, list.ngPastRight) : -1
+                border.width: 0
+                shadow.size: 0
+            }
         }
 
         Repeater {

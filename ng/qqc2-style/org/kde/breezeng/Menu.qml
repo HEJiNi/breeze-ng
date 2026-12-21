@@ -168,20 +168,43 @@ T.Menu {
         }
     }
 
-    background: Kirigami.ShadowedRectangle {
-        radius: Kirigami.Units.cornerRadius
+    background: Item {
         implicitWidth: Kirigami.Units.gridUnit * 8
-        color: Kirigami.Theme.backgroundColor
-        // (joined: square where it meets the button, its other top corner as round as the step)
-        corners.topLeftRadius: control.ngJoined === "left" ? 0 : control.ngJoined === "right" ? Math.min(12, control.ngStep) : -1
-        corners.topRightRadius: control.ngJoined === "right" ? 0 : control.ngJoined === "left" ? Math.min(12, control.ngStep) : -1
 
-        border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-        border.width: control.ngJoined === "" ? 1 : 0
+        // (a soft shadow, on a menu joined to its button too: cut along the top, where the menu meets the button and
+        // a shadow would darken it. "un po' di ombra sui menu", 2026-12-21)
+        Item {
+            clip: control.ngJoined !== ""
+            x: -24
+            width: parent.width + 48
+            y: control.ngJoined !== "" ? 0 : -24
+            height: parent.height + (control.ngJoined !== "" ? 24 : 48)
+            Kirigami.ShadowedRectangle {
+                x: 24
+                y: control.ngJoined !== "" ? 0 : 24
+                width: parent.width - 48
+                height: control.ngJoined !== "" ? parent.height - 24 : parent.height - 48
+                color: "transparent"
+                radius: 12
+                corners.topLeftRadius: control.ngJoined !== "" ? 0 : -1
+                corners.topRightRadius: control.ngJoined !== "" ? 0 : -1
+                shadow.size: 14
+                shadow.yOffset: 4
+                shadow.color: Qt.rgba(0, 0, 0, Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark ? 0.45 : 0.22)
+            }
+        }
 
-        shadow.xOffset: 0
-        shadow.yOffset: 2
-        shadow.color: Qt.rgba(0, 0, 0, 0.3)
-        shadow.size: control.ngJoined === "" ? 8 : 0
+        Kirigami.ShadowedRectangle {
+            anchors.fill: parent
+            radius: 12 // (the widgets' menus' corners; the Kirigami plugin set it from outside before)
+            color: Kirigami.Theme.backgroundColor
+            // (joined: square where it meets the button, its other top corner as round as the step)
+            corners.topLeftRadius: control.ngJoined === "left" ? 0 : control.ngJoined === "right" ? Math.min(12, control.ngStep) : -1
+            corners.topRightRadius: control.ngJoined === "right" ? 0 : control.ngJoined === "left" ? Math.min(12, control.ngStep) : -1
+
+            border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
+            border.width: control.ngJoined === "" ? 1 : 0
+            shadow.size: 0
+        }
     }
 }
