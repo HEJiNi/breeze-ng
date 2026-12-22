@@ -3342,7 +3342,15 @@ private:
 // Behavior, which would slide the text along each time a dialog opens
 void actionFieldPadding(QQuickItem *field)
 {
-    const bool mirrored = QQmlProperty(field, QStringLiteral("LayoutMirroring.enabled"), qmlContext(field)).read().toBool();
+    // (from the attached object, which the field's own bindings have made: asked for by name, "LayoutMirroring.enabled",
+    // Qt looks it up in the imports of the field's context, and crashes where that has none, as in a KCM's compiled page)
+    bool mirrored = QGuiApplication::isRightToLeft();
+    const QObjectList attached = field->children();
+    for (const QObject *object : attached) {
+        if (object->inherits("QQuickLayoutMirroringAttached")) {
+            mirrored = object->property("enabled").toBool();
+        }
+    }
     for (const bool left : {true, false}) {
         if (QQmlListReference(field, left != mirrored ? "leftActions" : "rightActions").count() > 0) {
             continue;
