@@ -2405,6 +2405,7 @@ QToolButton *ngSwatch(const char *hex, QWidget *parent)
 enum Extra {
     XDecorationBlur, // 0 frame, 1 full, 2 off
     XTitleTone,
+    XToneFresh, // the programs whose title bar is always read anew, one a line
     XFeedback, // 0 prescreen, 1 bounce, 2 none
     XKind, // 0 skeleton, 1 splash, 2 tile, 3 grow, 4 outline, 5 discreet
     XStyle, // 0 shimmer, 1 pulse, 2 build, 3 line, 4 wave, 5 aurora, 6 still
@@ -2472,6 +2473,9 @@ QStringList extraSaved(bool defaults = false)
     values.reserve(XCount);
     values << ngIndexOf(decorationBlurs, defaults ? QString() : common.readEntry("DecorationBlur", QString()), 0);
     values << flag(common, "TitleTone", true);
+    // (as NG Title Tone has it without the entry)
+    const QStringList toneFresh{QStringLiteral("org.kde.elisa")};
+    values << (defaults ? toneFresh : common.readEntry("TitleToneFresh", toneFresh)).join(QLatin1Char('\n'));
     values << ngIndexOf(launchFeedbacks, defaults ? QString() : launch.readEntry("Feedback", QString()), 0);
     values << ngIndexOf(launchKinds, defaults ? QString() : launch.readEntry("Kind", QString()), 0);
     // (Style took the place of Shimmer, on or off: without a Style, a gleam switched off is "still")
@@ -2512,6 +2516,7 @@ void extraSave(const QStringList &values)
     KConfigGroup common = config->group(QStringLiteral("Common")), launch = config->group(QStringLiteral("Launch"));
     common.writeEntry("DecorationBlur", decorationBlurs[qBound(0, values.at(XDecorationBlur).toInt(), 2)]);
     common.writeEntry("TitleTone", on(XTitleTone));
+    common.writeEntry("TitleToneFresh", values.at(XToneFresh).split(QLatin1Char('\n'), Qt::SkipEmptyParts));
     common.writeEntry("AuroraEdgeLight", on(XEdgeLight));
     common.writeEntry("AuroraEdgeLightAnimated", on(XEdgeLightAnimated));
     common.writeEntry("AuroraEdgeLightPulse", on(XEdgeLightPulse));
@@ -3295,6 +3300,23 @@ QWidget *StyleConfig::pageWindows()
         s->addWidget(tiles);
         m_titleTone = tiles;
         watch(m_titleTone);
+        QWidget *fresh = new QWidget(s->parentWidget());
+        auto *freshLayout = new QVBoxLayout(fresh);
+        freshLayout->setContentsMargins(0, 6, 0, 0);
+        const QString freshName = ngText("Read anew at every start", "Rilette a ogni avvio");
+        freshLayout->addWidget(new QLabel(freshName, fresh));
+        auto *freshHint = new QLabel(ngText("A program's last colour is used again when it opens. Add here the ones that change each time.",
+                                            "All'apertura si riusa l'ultimo colore del programma. Aggiungi qui quelli che cambiano ogni volta."), fresh);
+        freshHint->setWordWrap(true);
+        freshHint->setEnabled(false);
+        freshLayout->addWidget(freshHint);
+        m_toneFresh = programList(freshLayout, fresh, freshName, 84);
+        s->addWidget(fresh);
+        connect(tiles->group(), &QButtonGroup::idToggled, fresh, [fresh](int index, bool on) {
+            if (on) {
+                fresh->setVisible(index == 0);
+            }
+        });
         m_titleAlignment = segment(s, ngText("Title alignment", "Allineamento del titolo"), QString(),
                                    {ngText("Left", "Sinistra"), ngText("Centre", "Centro"), ngText("Centre (full width)", "Centro (tutta la larghezza)"), ngText("Right", "Destra")});
         m_buttonSize = segment(s, ngText("Button size", "Dimensione dei pulsanti"), QString(),
@@ -3472,33 +3494,7 @@ QWidget *StyleConfig::pageLaunch()
                                  ngText("No pre-screen for these: they open as they would without NG Launch.", "Per questi niente pre-finestra: si aprono come farebbero senza NG Launch."));
         QWidget *sw = s->parentWidget();
         m_launchPrescreen << sw;
-        m_launchExclude = new QListWidget(sw);
-        m_launchExclude->setFixedHeight(120);
-        m_launchExclude->setAccessibleName(ngText("Programs without a pre-screen", "Programmi senza pre-finestra"));
-        s->addWidget(m_launchExclude);
-        auto *buttons = new QHBoxLayout();
-        buttons->setContentsMargins(0, 8, 0, 10);
-        auto *add = new QPushButton(QIcon::fromTheme(QStringLiteral("list-add")), ngText("Add a program…", "Aggiungi un programma…"), sw);
-        auto *remove = new QPushButton(QIcon::fromTheme(QStringLiteral("list-remove")), ngText("Remove", "Togli"), sw);
-        remove->setEnabled(false);
-        buttons->addWidget(add);
-        buttons->addWidget(remove);
-        buttons->addStretch();
-        s->addLayout(buttons);
-        connect(m_launchExclude, &QListWidget::itemSelectionChanged, remove, [this, remove] {
-            remove->setEnabled(!m_launchExclude->selectedItems().isEmpty());
-        });
-        connect(add, &QPushButton::clicked, this, [this] {
-            const QString program = ngPickProgram(this);
-            if (!program.isEmpty()) {
-                addExcluded(program);
-                updateChanged();
-            }
-        });
-        connect(remove, &QPushButton::clicked, this, [this] {
-            qDeleteAll(m_launchExclude->selectedItems());
-            updateChanged();
-        });
+        m_launchExclude = programList(s, sw, ngText("Programs without a pre-screen", "Programmi senza pre-finestra"), 120);
     }
     {
         QVBoxLayout *s = section(body, ngText("Remembered places", "Posizioni ricordate"));
@@ -3648,28 +3644,68 @@ void StyleConfig::refreshPlaces()
     m_placesForget->setEnabled(programs > 0);
 }
 
-void StyleConfig::addExcluded(const QString &program)
+//* a list of programs with its two buttons, to add one and to take one away
+QListWidget *StyleConfig::programList(QVBoxLayout *layout, QWidget *parent, const QString &name, int height)
 {
-    for (int i = 0; i < m_launchExclude->count(); ++i) {
-        if (m_launchExclude->item(i)->data(Qt::UserRole).toString() == program) {
+    auto *list = new QListWidget(parent);
+    list->setFixedHeight(height);
+    list->setAccessibleName(name);
+    layout->addWidget(list);
+    auto *buttons = new QHBoxLayout();
+    buttons->setContentsMargins(0, 8, 0, 10);
+    auto *add = new QPushButton(QIcon::fromTheme(QStringLiteral("list-add")), ngText("Add a program…", "Aggiungi un programma…"), parent);
+    auto *remove = new QPushButton(QIcon::fromTheme(QStringLiteral("list-remove")), ngText("Remove", "Togli"), parent);
+    remove->setEnabled(false);
+    buttons->addWidget(add);
+    buttons->addWidget(remove);
+    buttons->addStretch();
+    layout->addLayout(buttons);
+    connect(list, &QListWidget::itemSelectionChanged, remove, [list, remove] {
+        remove->setEnabled(!list->selectedItems().isEmpty());
+    });
+    connect(add, &QPushButton::clicked, this, [this, list] {
+        const QString program = ngPickProgram(this);
+        if (!program.isEmpty()) {
+            addProgram(list, program);
+            updateChanged();
+        }
+    });
+    connect(remove, &QPushButton::clicked, this, [this, list] {
+        qDeleteAll(list->selectedItems());
+        updateChanged();
+    });
+    return list;
+}
+
+void StyleConfig::addProgram(QListWidget *list, const QString &program)
+{
+    for (int i = 0; i < list->count(); ++i) {
+        if (list->item(i)->data(Qt::UserRole).toString() == program) {
             return;
         }
     }
-    auto *item = new QListWidgetItem(ngProgramName(program), m_launchExclude);
+    auto *item = new QListWidgetItem(ngProgramName(program), list);
     item->setData(Qt::UserRole, program);
+}
+
+//* the ids of a list's programs, one a line
+QString StyleConfig::programsOf(const QListWidget *list)
+{
+    QStringList programs;
+    for (int i = 0; i < list->count(); ++i) {
+        programs << list->item(i)->data(Qt::UserRole).toString();
+    }
+    return programs.join(QLatin1Char('\n'));
 }
 
 //* what is not among the style's own settings, as the page shows it (see the enumeration Extra)
 QStringList StyleConfig::extraShown() const
 {
-    QStringList excluded;
-    for (int i = 0; i < m_launchExclude->count(); ++i) {
-        excluded << m_launchExclude->item(i)->data(Qt::UserRole).toString();
-    }
     QStringList values;
     values.reserve(XCount);
     values << QString::number(m_decorationBlur->currentIndex());
     values << ngFlag(m_titleTone->currentIndex() == 0);
+    values << programsOf(m_toneFresh);
     values << QString::number(m_launchFeedback->currentIndex());
     values << QString::number(m_launchKind->currentIndex());
     values << QString::number(m_launchStyle->currentIndex());
@@ -3678,7 +3714,7 @@ QStringList StyleConfig::extraShown() const
     values << ngFlag(m_launchRemember->isChecked());
     values << ngFlag(m_launchWait->isChecked());
     values << ngFlag(m_launchZoom->isChecked());
-    values << excluded.join(QLatin1Char('\n'));
+    values << programsOf(m_launchExclude);
     values << QString::number(m_titleAlignment->currentIndex());
     values << QString::number(m_buttonSize->currentIndex());
     values << QString::number(m_titleBarPadding->value());
@@ -3714,11 +3750,15 @@ void StyleConfig::showExtra(const QStringList &values)
     m_launchRemember->setChecked(on(XRemember));
     m_launchWait->setChecked(on(XWait));
     m_launchZoom->setChecked(on(XZoom));
-    m_launchExclude->clear();
-    const QStringList excluded = values.at(XExclude).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    for (const QString &program : excluded) {
-        addExcluded(program);
-    }
+    const auto showPrograms = [this, &values](QListWidget *list, Extra which) {
+        list->clear();
+        const QStringList programs = values.at(which).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString &program : programs) {
+            addProgram(list, program);
+        }
+    };
+    showPrograms(m_launchExclude, XExclude);
+    showPrograms(m_toneFresh, XToneFresh);
     m_titleAlignment->setCurrentIndex(values.at(XTitleAlignment).toInt());
     m_buttonSize->setCurrentIndex(values.at(XButtonSize).toInt());
     m_titleBarPadding->setValue(qBound(2, values.at(XTitleBarPadding).toInt(), 16));

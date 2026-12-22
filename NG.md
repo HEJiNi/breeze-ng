@@ -209,7 +209,8 @@ Everything is stored in `breezengrc`. The variant follows the decoration theme c
 themes and the Look page set. Under another window decoration, `[Common] Variant=Soft|Glass|Aurora` and, beside it,
 `[Common] AuroraAiry` are read instead: Aurora Airy used to be only the end of the theme's name, and could not be
 kept without Breeze NG's decoration. The new pages write a few keys more: `[Common] DecorationBlur`
-(`frame`, `full`, `off`) and `TitleTone`, and the group `[Launch]`, which NG Launch reads: `Feedback` (`prescreen`,
+(`frame`, `full`, `off`), `TitleTone` and `TitleToneFresh` (the programs whose title bar NG Title Tone always reads anew;
+`org.kde.elisa` unless changed), and the group `[Launch]`, which NG Launch reads: `Feedback` (`prescreen`,
 `bounce`, `none`), `Kind` (`skeleton`, `splash`, `tile`, `grow`, `outline`, `discreet`), `Style` (`shimmer`,
 `pulse`, `build`, `line`, `wave`, `aurora`, `still`; it replaces `Shimmer`, the older key, still read when there is
 no `Style`: `Shimmer=false` is `still`), `Delay` (milliseconds, 150 unless changed), `Dissolve` (`instant`, `quick`, `soft`), `Entrance` (`fade`, or `zoom`: the pre-screen grows out of the icon the program was started from),

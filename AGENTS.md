@@ -72,7 +72,7 @@ the same choice and reckoning; `BREEZE_NG_QUICK_NO_SHADOW=1` switches it off for
 `kstyle/config/breezestyleconfig.cpp` builds the nine pages by hand (`pageLook()` … `pageAbout()`), each in a scroll
 area of its own; its texts are in English and Italian side by side (`ngText`), picked by the session's language.
 Most options are the style's own (`StyleConfigData`, `kstyle/breeze.kcfg`). A few are kept outside it, as one list
-of values (`enum Extra`, `extraSaved()`, `extraSave()`): `[Common] DecorationBlur` and `TitleTone`, the group
+of values (`enum Extra`, `extraSaved()`, `extraSave()`): `[Common] DecorationBlur`, `TitleTone` and `TitleToneFresh`, the group
 `[Launch]` that NG Launch reads (`Feedback`, `Kind`, `Style`, `Delay`, `Dissolve`, `RememberPlaces`, `WaitForContent`,
 `Exclude`; `Style` replaces the older `Shimmer`, read when there is no `Style` and deleted when the page saves),
 and the window decoration's options, saved through the decoration's own settings class. The decoration's
