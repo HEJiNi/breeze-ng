@@ -225,7 +225,8 @@ T.ComboBox {
 
             Kirigami.ShadowedRectangle {
                 anchors.fill: parent
-                color: Kirigami.Theme.backgroundColor
+                // (solid whatever the theme it stands in: a window of glass has a background with no alpha)
+                color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 1)
                 radius: 12
                 // (square where the list meets the select; on a side where it runs past the select, as round as the step)
                 corners.topLeftRadius: list.ngUp ? -1 : Math.min(12, list.ngPastLeft)

@@ -454,6 +454,11 @@ bool floats(const QObject *object)
         // the printers' "CUPS Server Settings" is a Kirigami.Dialog called Global, and it was left as glass over the
         // page, the page's text showing through it; 2026-12-21)
         const QByteArray name = object->metaObject()->className();
+        // (a menu opened from a sidebar is a child of it, but lies over the page: KDE's System Monitor's, which had the
+        // page showing through it; 2026-12-22)
+        if (object->inherits("QQuickMenu")) {
+            return true;
+        }
         if (name.contains("Drawer") || object->inherits("QQuickDrawer")) {
             const QVariant modal = object->property("modal");
             if (modal.isValid()) {

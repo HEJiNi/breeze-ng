@@ -212,7 +212,8 @@ T.Menu {
         Kirigami.ShadowedRectangle {
             anchors.fill: parent
             radius: 12 // (the widgets' menus' corners; the Kirigami plugin set it from outside before)
-            color: Kirigami.Theme.backgroundColor
+            // (solid whatever the theme it stands in: a window of glass has a background with no alpha)
+            color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 1)
             // (joined: square where it meets the button, its other top corner as round as the step)
             corners.topLeftRadius: control.ngJoined === "left" ? 0 : control.ngJoined === "right" ? Math.min(12, control.ngStep) : -1
             corners.topRightRadius: control.ngJoined === "right" ? 0 : control.ngJoined === "left" ? Math.min(12, control.ngStep) : -1
