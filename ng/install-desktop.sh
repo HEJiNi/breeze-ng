@@ -329,9 +329,14 @@ uninstall() {
             "$HOME/.config/autostart/ng-recent-status.desktop"
         ok "Recent Files removed (KDE's own list is back from the next login)"
     fi
-    if gone settings && [ -d "$HOME/.local/settings-ng" ]; then
-        rm -rf "$HOME/.local/settings-ng" "$share/ng-settings" "$share/applications/org.ng.settings.desktop"
-        ok "Settings NG removed (System Settings was never touched)"
+    if gone settings; then
+        # (the link to its categories and its launcher also when the prefix was removed by other means: a launcher left
+        # in the menu would point to a program that is not there)
+        rm -f "$share/ng-settings" "$share/applications/org.ng.settings.desktop"
+        if [ -d "$HOME/.local/settings-ng" ]; then
+            rm -rf "$HOME/.local/settings-ng"
+            ok "Settings NG removed (System Settings was never touched)"
+        fi
     fi
     if gone kwin && { [ -d "$HOME/.local/ng-launch" ] || [ -d "$HOME/.local/kwin-ng" ]; }; then
         # (the first NG Launch too, a session program with a script and an effect of KWin's in JavaScript)
@@ -507,8 +512,8 @@ checklist() {
             k) cur=$(( (cur + n - 1) % n )) ;;
             j) cur=$(( (cur + 1) % n )) ;;
             ' ') PICK[$cur]=$(( 1 - PICK[$cur] )) ;;
-            a) PICK=(1 1 1 1 1 1 1 1) ;;
-            n) PICK=(0 0 0 0 0 0 0 0) ;;
+            a) for i in "${!KEYS[@]}"; do PICK[$i]=1; done ;; # (every part, however many there are)
+            n) for i in "${!KEYS[@]}"; do PICK[$i]=0; done ;;
             '') break ;;
         esac
         [ -n "$FSE_NO" ] && for i in "${!KEYS[@]}"; do [ "${KEYS[$i]}" = fsevents ] && PICK[$i]=0; done
@@ -744,6 +749,11 @@ if want settings; then
     if [ -n "$HAVE_PLASMA" ] && older "$HAVE_PLASMA" 6.8; then
         warn "Settings NG needs Plasma 6.8 or later, this system has Plasma $HAVE_PLASMA: it is left out"
         unpick settings
+        if ! any_pick; then
+            echo
+            echo "Nothing else was selected: nothing to do."
+            exit 0
+        fi
     fi
 fi
 
@@ -798,7 +808,7 @@ if [ "$DEPS" = 1 ]; then
         want recent && { safe_pkgs dnf install kf6-kio-devel kf6-kstatusnotifieritem-devel || warn "recent: KIO's or KStatusNotifierItem's development files were not installed"; }
         want settings && { safe_pkgs dnf install 'cmake(KF6KCMUtils)' 'cmake(KF6Runner)' 'cmake(KF6Kirigami)' 'cmake(KF6Screen)' 'cmake(PlasmaQuick)' \
             'cmake(PlasmaActivities)' 'cmake(PlasmaActivitiesStats)' 'cmake(KF6JobWidgets)' 'cmake(KF6ItemViews)' 'cmake(KF6Crash)' 'cmake(KF6Auth)' \
-            plasma-pa plasma-nm kf6-bluez-qt plasma5support kscreen || warn "settings: Settings NG's development files were not installed"; }
+            plasma-pa plasma-nm kf6-bluez-qt plasma5support kscreen || { warn "settings: Settings NG's development files were not installed"; DEPS_MISSING=1; }; }
         want kwin && { safe_pkgs dnf install kwin-devel kdecoration-devel libepoxy-devel libdrm-devel wayland-devel vulkan-loader-devel qt6-qtdeclarative-devel kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kservice-devel kf6-kwindowsystem-devel || warn "KWin NG: its development files were not installed (KWin's, which must match the installed KWin, and KDecoration, epoxy)"; }
         if want effects; then
             # what the two READMEs list for Fedora; the X11 session needs the X11 flavour of the KWin headers.
@@ -887,7 +897,7 @@ if [ "$DEPS" = 1 ]; then
             || { warn "the build dependencies were not installed"; DEPS_MISSING=1; }
         want recent && { pac_safe kstatusnotifieritem || true; }
         want settings && { pac_safe kcmutils krunner kirigami libkscreen libplasma plasma-activities plasma-activities-stats kjobwidgets kitemviews kcrash kauth \
-            plasma-pa plasma-nm bluez-qt plasma5support kscreen || warn "settings: Settings NG's packages were not installed"; }
+            plasma-pa plasma-nm bluez-qt plasma5support kscreen || { warn "settings: Settings NG's packages were not installed"; DEPS_MISSING=1; }; }
         want kwin && { pac_safe kwin kdecoration libepoxy libdrm wayland vulkan-headers qt6-declarative kconfig kcoreaddons kservice kwindowsystem || true; }
         if want effects; then
             pac_safe qt6-tools vulkan-headers kwin || true
@@ -914,9 +924,19 @@ if [ "$DEPS" = 1 ]; then
             'cmake(KF6ItemViews)' 'cmake(KF6JobWidgets)' 'cmake(KF6DocTools)' 'pkgconfig(mount)' libacl-devel \
             || warn "dialog: could not install the build dependencies of KIO"; }
         want recent && { $SUDO zypper install -y 'cmake(KF6StatusNotifierItem)' || warn "recent: KStatusNotifierItem's development files were not installed (the tray icon is left out)"; }
-        want settings && { $SUDO zypper install -y 'cmake(KF6KCMUtils)' 'cmake(KF6Runner)' 'cmake(KF6Kirigami)' 'cmake(KF6Screen)' 'cmake(PlasmaQuick)' \
-            'cmake(PlasmaActivities)' 'cmake(PlasmaActivitiesStats)' 'cmake(KF6JobWidgets)' 'cmake(KF6ItemViews)' 'cmake(KF6Crash)' 'cmake(KF6Auth)' \
-            || warn "settings: Settings NG's development files were not installed"; }
+        if want settings; then
+            # (simulated first: a named install goes to the newest version and may upgrade Plasma's or KDE Frameworks'
+            # own libraries without asking; then nothing is installed and the part says why)
+            set -- 'cmake(KF6KCMUtils)' 'cmake(KF6Runner)' 'cmake(KF6Kirigami)' 'cmake(KF6Screen)' 'cmake(PlasmaQuick)' \
+                'cmake(PlasmaActivities)' 'cmake(PlasmaActivitiesStats)' 'cmake(KF6JobWidgets)' 'cmake(KF6ItemViews)' 'cmake(KF6Crash)' 'cmake(KF6Auth)'
+            if $SUDO zypper --non-interactive install --dry-run "$@" 2>&1 | grep -qiE "going to be (upgraded|downgraded|removed)"; then
+                warn "settings: its development files would upgrade or remove packages of the system: not installed (install them by hand, or update the system first)"
+                DEPS_MISSING=1
+            else
+                $SUDO zypper install -y "$@" || { warn "settings: Settings NG's development files were not installed"; DEPS_MISSING=1; }
+            fi
+            set --
+        fi
         want kwin && { $SUDO zypper install -y 'cmake(KWin)' 'cmake(KDecoration3)' 'pkgconfig(epoxy)' 'cmake(Qt6Quick)' 'cmake(KF6Config)' 'cmake(KF6CoreAddons)' 'cmake(KF6Service)' 'cmake(KF6WindowSystem)' || warn "KWin NG: its development files were not installed"; }
         want effects && warn "effects: install the KWin development packages listed in the two projects' READMEs if the build fails"
     else
@@ -1208,8 +1228,17 @@ build_settings() {
     fi
     rm -rf "$prefix.old"
     mkdir -p "$HOME/.local/share/applications" || return 1
-    ln -sfn "$prefix/share/ng-settings" "$HOME/.local/share/ng-settings" || { echo "the categories could not be linked ($HOME/.local/share/ng-settings)"; return 1; }
-    sed "s|^Exec=.*|Exec=$prefix/bin/ng-settings %u|" "$prefix/share/applications/org.ng.settings.desktop" > "$HOME/.local/share/applications/org.ng.settings.desktop" \
+    # (-T: a real folder of that name is not taken for the link's parent; it is reported instead)
+    if [ -d "$HOME/.local/share/ng-settings" ] && [ ! -L "$HOME/.local/share/ng-settings" ]; then
+        echo "$HOME/.local/share/ng-settings is a folder of its own, not the installer's link: move it away and run this again"; return 1
+    fi
+    ln -sfnT "$prefix/share/ng-settings" "$HOME/.local/share/ng-settings" || { echo "the categories could not be linked ($HOME/.local/share/ng-settings)"; return 1; }
+    # (the program's path quoted as desktop entries want it, \ " ` $ escaped inside the quotes; and for sed's own
+    # replacement & | \ escaped: a home folder with any of them in its name keeps a launcher that starts)
+    local exec quoted
+    quoted=$(printf '%s' "$prefix/bin/ng-settings" | sed 's/[\\"`$]/\\&/g')
+    exec=$(printf 'Exec="%s" %%u' "$quoted" | sed 's/[&|\\]/\\&/g')
+    sed "s|^Exec=.*|$exec|" "$prefix/share/applications/org.ng.settings.desktop" > "$HOME/.local/share/applications/org.ng.settings.desktop" \
         || { echo "the launcher could not be written"; return 1; }
     command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1
     return 0

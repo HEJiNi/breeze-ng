@@ -138,6 +138,7 @@ TEXT = {
                "Due effetti di KWin: un programma in avvio mostra subito la forma della sua finestra, e le barre del titolo continuano la finestra"),
     "kwin_no": ("Wayland sessions only: not available in this one", "Solo nelle sessioni Wayland: non disponibile in questa"),
     "settings": ("Settings NG", "Impostazioni NG"),
+    "settings_no": ("Needs Plasma 6.8 or later: this system has Plasma %s", "Richiede Plasma 6.8 o successivo: questo sistema ha Plasma %s"),
     "settings_d": ("System Settings reorganised: nine categories, a home page, new sound and screen pages (Plasma 6.8 or later)",
                    "Le Impostazioni di sistema riorganizzate: nove categorie, una home, nuove pagine per suono e schermi (Plasma 6.8 o successivo)"),
     "fsevents": ("In real time", "In tempo reale"),
@@ -521,6 +522,24 @@ class Combo(QComboBox):
 #   ("c", cx, cy, r, colour)                       a disc
 #   ("o", cx, cy, r, colour, width)                a ring
 #   ("p", ((x, y), ...), colour, width)            a line through points
+def plasma_version():
+    """Plasma's version, from the file name of its library (libPlasma.so.6.x.y); "" when it is not found."""
+    import glob
+    for path in glob.glob("/usr/lib*/libPlasma.so.6") + glob.glob("/usr/lib/*/libPlasma.so.6"):
+        name = os.path.basename(os.path.realpath(path))
+        if name.startswith("libPlasma.so."):
+            return name[len("libPlasma.so."):]
+    return ""
+
+
+def plasma_older_than(wanted):
+    have = plasma_version()
+    try:
+        return bool(have) and tuple(int(n) for n in have.split(".")[:2]) < wanted
+    except ValueError:
+        return False
+
+
 INK = {"ground": "#232838", "S": "#323849", "L": "#56607a", "F": "#414960", "a": "#8ab8ee", "b": "#e08aa8", "c": "#a996f0", "d": "#7fd3a0", "e": "#e6b25c"}
 INK_LIGHT = {"ground": "#e9edf6", "S": "#ffffff", "L": "#9aa5bd", "F": "#cdd5e4", "a": "#4a90e0", "b": "#d9608a", "c": "#8a70e0", "d": "#3fae6e", "e": "#d9982e"}
 
@@ -970,6 +989,11 @@ class Installer(QWidget):
                 tile.box.setChecked(False)
                 tile.box.setEnabled(False)
                 tile.text.setText(t("kwin_no"))
+            if key == "settings" and plasma_older_than((6, 8)):
+                # (the installer would leave it out: said here, on its tile, not only in the log)
+                tile.box.setChecked(False)
+                tile.box.setEnabled(False)
+                tile.text.setText(t("settings_no") % plasma_version())
             tile.follow()
             self.parts[key] = tile.box
             self.tiles[key] = tile
@@ -1249,7 +1273,8 @@ class Installer(QWidget):
         home = os.path.expanduser("~")
         there = lambda *paths: any(os.path.exists(p if p.startswith("/") else os.path.join(home, p)) for p in paths)
         found = []
-        for key, paths in (("dolphin", (".local/dolphin-ng",)), ("breeze", (".local/breeze-ng",)), ("icons", (".local/share/icons/NeoLine", ".local/share/icons/Aurora-Pieno")),
+        for key, paths in (("dolphin", (".local/dolphin-ng",)), ("breeze", (".local/breeze-ng",)), ("icons", tuple(".local/share/icons/" + name for name in ("NeoLine", "NeoLine-White", "NeoLine-Yellow", "Aurora-Filo", "Aurora-Vetro",
+                                                                          "Aurora-Gemma", "Aurora-Pieno", "Aurora-Velo"))),
                            ("dialog", (".local/dialog-ng",)), ("recent", (".local/ng-recent",)), ("kwin", (".local/kwin-ng", ".local/ng-launch")), ("settings", (".local/settings-ng",)),
                            ("fsevents", ("/usr/local/libexec/ng-fseventsd", "/etc/systemd/system/ng-fsevents.service")),
                            ("transcribe", (".local/share/ng-transcribe", ".local/src/whisper.cpp"))):
