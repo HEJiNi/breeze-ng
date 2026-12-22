@@ -137,6 +137,9 @@ TEXT = {
     "kwin_d": ("Two effects of KWin's: a starting program shows the shape of its window at once, and title bars continue the window",
                "Due effetti di KWin: un programma in avvio mostra subito la forma della sua finestra, e le barre del titolo continuano la finestra"),
     "kwin_no": ("Wayland sessions only: not available in this one", "Solo nelle sessioni Wayland: non disponibile in questa"),
+    "settings": ("Settings NG", "Impostazioni NG"),
+    "settings_d": ("System Settings reorganised: nine categories, a home page, new sound and screen pages (Plasma 6.8 or later)",
+                   "Le Impostazioni di sistema riorganizzate: nove categorie, una home, nuove pagine per suono e schermi (Plasma 6.8 o successivo)"),
     "fsevents": ("In real time", "In tempo reale"),
     "fsevents_d": ("Sees what changes anywhere in the home, also with every program closed", "Vede cosa cambia in tutta la home, anche a programmi chiusi"),
     "fsevents_no_kernel": ("Not available here: this kernel does not offer what it needs (fanotify, Linux 5.13 or later)",
@@ -541,6 +544,9 @@ ART = {
                ("c", 66, 26, 4.5, "d"), ("r", 76, 22, 62, 8, 4, "S"), ("c", 66, 44, 4.5, "a"), ("r", 76, 40, 46, 8, 4, "S"), ("c", 66, 62, 4.5, "e"), ("r", 76, 58, 70, 8, 4, "S")],
     "kwin": [("r", 22, 12, 116, 66, 10, "S"), ("c", 32, 21, 3.5, "a"), ("r", 40, 18, 34, 6, 3, "L"), ("r", 30, 30, 26, 42, 6, "F")]
     + [("r", 62, 30 + i * 11, 68 if i else 44, 8, 4, "F") for i in range(4)],
+    "settings": [("r", 22, 12, 116, 66, 10, "S"), ("r", 28, 18, 34, 54, 6, "F")]
+    + [("r", 32, 23 + i * 12, 7, 7, 2, "abcd"[i]) for i in range(4)] + [("r", 42, 24 + i * 12, 16, 5, 2.5, "L") for i in range(4)]
+    + [("r", 68, 18, 64, 24, 6, "F"), ("r", 68, 46, 31, 26, 6, "F"), ("r", 101, 46, 31, 26, 6, "F"), ("c", 78, 30, 4, "a")],
     "fsevents": [("r", 16, 30, 26, 22, 5, "F"), ("r", 118, 30, 26, 22, 5, "F"), ("r", 67, 58, 26, 20, 5, "F"),
                  ("p", ((10, 44), (40, 44), (48, 26), (60, 62), (70, 38), (78, 50), (100, 50), (108, 40), (118, 50), (150, 50)), "e", 3), ("c", 136, 20, 6, "b"), ("o", 136, 20, 10, "b", 1.5)],
     "effects": [("c", 52, 40, 22, "b"), ("r", 84, 20, 42, 42, 6, "a"), ("r", 40, 34, 84, 44, 14, "S", 0.78), ("r", 52, 46, 40, 6, 3, "L"), ("r", 52, 58, 60, 6, 3, "F")],
@@ -828,7 +834,7 @@ def label(text, name=None, wrap=True):
 def installed():
     """Something of the NG desktop in the home folder (what --uninstall removes)."""
     home = os.path.expanduser("~")
-    return any(os.path.exists(os.path.join(home, p)) for p in (".local/breeze-ng", ".local/dolphin-ng", ".local/dialog-ng", ".local/ng-recent", ".local/ng-launch", ".local/kwin-ng", ".local/share/icons/NeoLine")) \
+    return any(os.path.exists(os.path.join(home, p)) for p in (".local/breeze-ng", ".local/dolphin-ng", ".local/dialog-ng", ".local/ng-recent", ".local/ng-launch", ".local/kwin-ng", ".local/settings-ng", ".local/share/icons/NeoLine")) \
         or os.path.exists("/usr/local/libexec/ng-fseventsd")
 
 
@@ -950,6 +956,7 @@ class Installer(QWidget):
         tiles = (("dolphin", (("tag_home", "tag"),), None), ("breeze", (("tag_recommended", "tagrec"), ("tag_home", "tag")), None), ("icons", (("tag_home", "tag"),), None),
                  ("dialog", (("tag_home", "tag"),), None), ("recent", (("tag_new", "tagnew"), ("tag_home", "tag")), None),
                  ("kwin", (("tag_new", "tagnew"), ("tag_home", "tag")) if wayland else (("tag_unavailable", "tagsys"),), None),
+                 ("settings", (("tag_new", "tagnew"), ("tag_home", "tag")), None),
                  ("fsevents", service_tags, None),
                  ("effects", (("tag_recommended", "tagrec"), ("tag_third", "tagsys"), ("tag_system", "tagsys")), "third_effects"),
                  ("transcribe", (("tag_third", "tagsys"), ("tag_size", "tag")), "third_transcribe"))
@@ -958,7 +965,7 @@ class Installer(QWidget):
         self.tiles = {}
         for n, (key, tags, third) in enumerate(tiles):
             tile = Tile(key, tags, third)
-            tile.box.setChecked(key not in ("fsevents", "effects", "transcribe"))  # the service, the effects and the transcription are opt-in
+            tile.box.setChecked(key not in ("settings", "fsevents", "effects", "transcribe"))  # Settings NG (new), the service, the effects and the transcription are opt-in
             if key == "kwin" and not wayland:
                 tile.box.setChecked(False)
                 tile.box.setEnabled(False)
@@ -1243,7 +1250,7 @@ class Installer(QWidget):
         there = lambda *paths: any(os.path.exists(p if p.startswith("/") else os.path.join(home, p)) for p in paths)
         found = []
         for key, paths in (("dolphin", (".local/dolphin-ng",)), ("breeze", (".local/breeze-ng",)), ("icons", (".local/share/icons/NeoLine", ".local/share/icons/Aurora-Pieno")),
-                           ("dialog", (".local/dialog-ng",)), ("recent", (".local/ng-recent",)), ("kwin", (".local/kwin-ng", ".local/ng-launch")),
+                           ("dialog", (".local/dialog-ng",)), ("recent", (".local/ng-recent",)), ("kwin", (".local/kwin-ng", ".local/ng-launch")), ("settings", (".local/settings-ng",)),
                            ("fsevents", ("/usr/local/libexec/ng-fseventsd", "/etc/systemd/system/ng-fsevents.service")),
                            ("transcribe", (".local/share/ng-transcribe", ".local/src/whisper.cpp"))):
             if there(*paths):

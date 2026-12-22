@@ -3,7 +3,8 @@
 # Copyright (c) 2026 Morzilla
 #
 # The NG desktop installer: Dolphin NG, the Breeze NG style and window decoration, the NeoLine icons,
-# the NG file dialog, Recent Files (what happened lately to your files), and optional: the system service that
+# the NG file dialog, Recent Files (what happened lately to your files), and optional: Settings NG (System Settings
+# reorganised, Plasma 6.8 or later), the system service that
 # tells Recent Files what programs change anywhere in the home, two third-party KWin effects, and speech to text on
 # this computer for Dolphin NG's "Transcribe".
 #
@@ -15,12 +16,13 @@
 #
 # Options (any of them skips the matching question):
 #   --yes                  no questions: install every part, do not switch the desktop
-#   --only LIST            parts to install, comma separated: dolphin,breeze,icons,dialog,recent,kwin,fsevents,effects,transcribe
+#   --only LIST            parts to install, comma separated: dolphin,breeze,icons,dialog,recent,kwin,settings,fsevents,effects,transcribe
 #                          (kwin = KWin NG, two effects of KWin's: NG Launch, the pre-screen of a starting program
 #                          in place of the icon that bounces by the pointer, and NG Title Tone, the title bar
 #                          that continues the window: Wayland sessions only, in your home folder; "launch", the
 #                          part's name until 2026-12, is still understood;
-#                          recent = ng-recent, in your home folder; fsevents = ng-fsevents, a system service that
+#                          recent = ng-recent, in your home folder; settings = Settings NG, a program of its own
+#                          beside System Settings (Plasma 6.8 or later), in your home folder: opt-in; fsevents = ng-fsevents, a system service that
 #                          runs as root and is installed outside the home folder, under /usr/local and /etc: opt-in;
 #                          effects = Better Blur DX, a third-party project: see --licence;
 #                          transcribe = whisper.cpp and a 550 MB speech model, run on this computer: see --licence)
@@ -327,6 +329,10 @@ uninstall() {
             "$HOME/.config/autostart/ng-recent-status.desktop"
         ok "Recent Files removed (KDE's own list is back from the next login)"
     fi
+    if gone settings && [ -d "$HOME/.local/settings-ng" ]; then
+        rm -rf "$HOME/.local/settings-ng" "$share/ng-settings" "$share/applications/org.ng.settings.desktop"
+        ok "Settings NG removed (System Settings was never touched)"
+    fi
     if gone kwin && { [ -d "$HOME/.local/ng-launch" ] || [ -d "$HOME/.local/kwin-ng" ]; }; then
         # (the first NG Launch too, a session program with a script and an effect of KWin's in JavaScript)
         pkill -u "$(id -u)" -x ng-launch 2>/dev/null || true
@@ -362,7 +368,7 @@ uninstall() {
         ok "transcription removed (whisper.cpp and its speech model)"
     fi
     if [ -z "$ONLY" ]; then
-        rm -rf "$SRC/breeze-ng" "$SRC/dolphin-ng" "$SRC/neoline-icons" "$SRC/dialog-ng" "$SRC/dialog-ng-src" "$SRC/ng-recent" "$SRC/logs"
+        rm -rf "$SRC/breeze-ng" "$SRC/dolphin-ng" "$SRC/neoline-icons" "$SRC/dialog-ng" "$SRC/dialog-ng-src" "$SRC/ng-recent" "$SRC/settings-ng" "$SRC/logs"
         [ "${keep_fsevents:-0}" = 1 ] || rm -rf "$SRC/ng-fsevents"
         rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/ng-installer"
         ok "sources and logs removed"
@@ -372,6 +378,7 @@ uninstall() {
         gone icons && rm -rf "$SRC/neoline-icons"
         gone dialog && rm -rf "$SRC/dialog-ng" "$SRC/dialog-ng-src"
         gone recent && rm -rf "$SRC/ng-recent"
+        gone settings && rm -rf "$SRC/settings-ng"
         gone fsevents && [ "${keep_fsevents:-0}" != 1 ] && rm -rf "$SRC/ng-fsevents"
         gone breeze && rm -rf "$SRC/breeze-ng"
         gone recent && [ -e /usr/local/libexec/ng-fseventsd ] && ! gone fsevents && warn "the file change service is still installed and has no use without Recent Files: --uninstall --only fsevents removes it"
@@ -393,7 +400,7 @@ if [ "$UNINSTALL" = 1 ]; then
     if [ -n "$ONLY" ]; then
         IFS=',' read -ra asked <<<"$ONLY"
         for w in "${asked[@]}"; do
-            case "$w" in dolphin|breeze|icons|dialog|recent|kwin|fsevents|effects|transcribe) ;; *) die "unknown part: $w (dolphin, breeze, icons, dialog, recent, kwin, fsevents, effects, transcribe)" ;; esac
+            case "$w" in dolphin|breeze|icons|dialog|recent|kwin|settings|fsevents|effects|transcribe) ;; *) die "unknown part: $w (dolphin, breeze, icons, dialog, recent, kwin, settings, fsevents, effects, transcribe)" ;; esac
         done
     fi
     if [ "$YES" != 1 ]; then
@@ -413,26 +420,27 @@ if [ "$UNINSTALL" = 1 ]; then
 fi
 
 # ---- the parts
-KEYS=(dolphin breeze icons dialog recent kwin fsevents effects transcribe)
-NAMES=("Dolphin NG" "Breeze NG" "NeoLine icons" "Dialog NG" "Recent Files" "KWin NG" "  in real time" "Blur" "Transcription")
+KEYS=(dolphin breeze icons dialog recent kwin settings fsevents effects transcribe)
+NAMES=("Dolphin NG" "Breeze NG" "NeoLine icons" "Dialog NG" "Recent Files" "KWin NG" "Settings NG" "  in real time" "Blur" "Transcription")
 NOTES=("the file manager: cards view, two-line list, glass sidebar, previews" "widget style and window decoration: Soft, Glass and Aurora Glass" "outline icon themes: NeoLine (colour, white, yellow) and Aurora (Filo, Vetro, Gemma)"
        "the file dialog of every KDE app, like Dolphin NG: rows, quick preview, filters, glass sidebar"
        "what happened lately to your files, and with which application; for Dolphin NG and Dialog NG"
        "two effects of KWin's (Wayland): a starting program shows its window's shape at once, and title bars continue the window"
+       "System Settings reorganised: nine categories, a home page, new sound and screen pages (Plasma 6.8 or later)"
        "a SYSTEM SERVICE (root, outside the home folder) that sees what changes anywhere in the home; needs Recent Files"
        "Better Blur DX, the blur behind the glass: a THIRD-PARTY project, installed system-wide (sudo)"
        "speech to text for Dolphin NG, offline (whisper.cpp): a 550 MB model download")
-PICK=(1 1 1 1 1 1 0 0 0) # the system service, the third-party effects and the transcription (a large download) are opt-in
+PICK=(1 1 1 1 1 1 0 0 0 0) # Settings NG (new), the system service, the third-party effects and the transcription (a large download) are opt-in
 pick() { local i; for i in "${!KEYS[@]}"; do [ "${KEYS[$i]}" = "$1" ] && { [ "${PICK[$i]}" = 1 ]; return; }; done; return 1; }
 unpick() { local i; for i in "${!KEYS[@]}"; do [ "${KEYS[$i]}" = "$1" ] && PICK[$i]=0; done; return 0; }
 any_pick() { local p; for p in "${PICK[@]}"; do [ "$p" = 1 ] && return 0; done; return 1; }
 if [ -n "$ONLY" ]; then
-    PICK=(0 0 0 0 0 0 0 0 0)
+    PICK=(0 0 0 0 0 0 0 0 0 0)
     IFS=',' read -ra wanted <<<"$ONLY"
     for w in "${wanted[@]}"; do
         found=0
         for i in "${!KEYS[@]}"; do [ "${KEYS[$i]}" = "$w" ] && PICK[$i]=1 && found=1; done
-        [ "$found" = 1 ] || die "unknown part: $w (dolphin, breeze, icons, dialog, recent, kwin, fsevents, effects, transcribe)"
+        [ "$found" = 1 ] || die "unknown part: $w (dolphin, breeze, icons, dialog, recent, kwin, settings, fsevents, effects, transcribe)"
     done
 fi
 
@@ -718,7 +726,7 @@ if older "$HAVE_QT" "$NEED_QT" || older "$HAVE_KF" "$NEED_KF"; then
     printf '  They should work on Kubuntu 26.04, Fedora 44 and later, and rolling distributions with a current Plasma.\n'
     # (Recent Files is shown by Dolphin NG and Dialog NG: without them it and its service have no use)
     for i in "${!KEYS[@]}"; do
-        case "${KEYS[$i]}" in dolphin|breeze|dialog|recent|kwin|fsevents|effects|transcribe) PICK[$i]=0 ;; esac
+        case "${KEYS[$i]}" in dolphin|breeze|dialog|recent|kwin|settings|fsevents|effects|transcribe) PICK[$i]=0 ;; esac
     done
     if ! any_pick; then
         echo
@@ -730,7 +738,16 @@ fi
 
 # The icons alone are not built: they are drawn by a Python script. No development packages for them, only git and
 # Python, which are checked for and asked of the user when missing
-if [ "$DEPS" = 1 ] && want icons && ! want dolphin && ! want breeze && ! want dialog && ! want recent && ! want kwin && ! want fsevents && ! want effects && ! want transcribe; then
+# Settings NG starts from System Settings 6.8 and has Plasma 6.8's screens page: an older Plasma cannot build it
+if want settings; then
+    HAVE_PLASMA=$(basename "$(readlink -f /usr/lib*/libPlasma.so.6 /usr/lib/*/libPlasma.so.6 2>/dev/null | head -n1)" 2>/dev/null | sed -n 's/.*\.so\.//p')
+    if [ -n "$HAVE_PLASMA" ] && older "$HAVE_PLASMA" 6.8; then
+        warn "Settings NG needs Plasma 6.8 or later, this system has Plasma $HAVE_PLASMA: it is left out"
+        unpick settings
+    fi
+fi
+
+if [ "$DEPS" = 1 ] && want icons && ! want dolphin && ! want breeze && ! want dialog && ! want recent && ! want kwin && ! want settings && ! want fsevents && ! want effects && ! want transcribe; then
     DEPS=0
     [ "$DEPS_ONLY" = 1 ] && { ok "the icons need no build dependencies"; exit 0; }
     command -v git >/dev/null && command -v python3 >/dev/null || die "the icons need git and python3: install them with your package manager and run this again."
@@ -779,6 +796,9 @@ if [ "$DEPS" = 1 ]; then
             fi
         fi
         want recent && { safe_pkgs dnf install kf6-kio-devel kf6-kstatusnotifieritem-devel || warn "recent: KIO's or KStatusNotifierItem's development files were not installed"; }
+        want settings && { safe_pkgs dnf install 'cmake(KF6KCMUtils)' 'cmake(KF6Runner)' 'cmake(KF6Kirigami)' 'cmake(KF6Screen)' 'cmake(PlasmaQuick)' \
+            'cmake(PlasmaActivities)' 'cmake(PlasmaActivitiesStats)' 'cmake(KF6JobWidgets)' 'cmake(KF6ItemViews)' 'cmake(KF6Crash)' 'cmake(KF6Auth)' \
+            plasma-pa plasma-nm kf6-bluez-qt plasma5support kscreen || warn "settings: Settings NG's development files were not installed"; }
         want kwin && { safe_pkgs dnf install kwin-devel kdecoration-devel libepoxy-devel libdrm-devel wayland-devel vulkan-loader-devel qt6-qtdeclarative-devel kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kservice-devel kf6-kwindowsystem-devel || warn "KWin NG: its development files were not installed (KWin's, which must match the installed KWin, and KDecoration, epoxy)"; }
         if want effects; then
             # what the two READMEs list for Fedora; the X11 session needs the X11 flavour of the KWin headers.
@@ -866,6 +886,8 @@ if [ "$DEPS" = 1 ]; then
             kdecoration kwindowsystem kconfigwidgets kguiaddons ki18n kiconthemes kcoreaddons kcolorscheme frameworkintegration kirigami \
             || { warn "the build dependencies were not installed"; DEPS_MISSING=1; }
         want recent && { pac_safe kstatusnotifieritem || true; }
+        want settings && { pac_safe kcmutils krunner kirigami libkscreen libplasma plasma-activities plasma-activities-stats kjobwidgets kitemviews kcrash kauth \
+            plasma-pa plasma-nm bluez-qt plasma5support kscreen || warn "settings: Settings NG's packages were not installed"; }
         want kwin && { pac_safe kwin kdecoration libepoxy libdrm wayland vulkan-headers qt6-declarative kconfig kcoreaddons kservice kwindowsystem || true; }
         if want effects; then
             pac_safe qt6-tools vulkan-headers kwin || true
@@ -892,6 +914,9 @@ if [ "$DEPS" = 1 ]; then
             'cmake(KF6ItemViews)' 'cmake(KF6JobWidgets)' 'cmake(KF6DocTools)' 'pkgconfig(mount)' libacl-devel \
             || warn "dialog: could not install the build dependencies of KIO"; }
         want recent && { $SUDO zypper install -y 'cmake(KF6StatusNotifierItem)' || warn "recent: KStatusNotifierItem's development files were not installed (the tray icon is left out)"; }
+        want settings && { $SUDO zypper install -y 'cmake(KF6KCMUtils)' 'cmake(KF6Runner)' 'cmake(KF6Kirigami)' 'cmake(KF6Screen)' 'cmake(PlasmaQuick)' \
+            'cmake(PlasmaActivities)' 'cmake(PlasmaActivitiesStats)' 'cmake(KF6JobWidgets)' 'cmake(KF6ItemViews)' 'cmake(KF6Crash)' 'cmake(KF6Auth)' \
+            || warn "settings: Settings NG's development files were not installed"; }
         want kwin && { $SUDO zypper install -y 'cmake(KWin)' 'cmake(KDecoration3)' 'pkgconfig(epoxy)' 'cmake(Qt6Quick)' 'cmake(KF6Config)' 'cmake(KF6CoreAddons)' 'cmake(KF6Service)' 'cmake(KF6WindowSystem)' || warn "KWin NG: its development files were not installed"; }
         want effects && warn "effects: install the KWin development packages listed in the two projects' READMEs if the build fails"
     else
@@ -1029,7 +1054,7 @@ ready() { # title, log name, CMake package names: true when they are all there; 
             echo
             echo "    sudo curl -Lo /etc/yum.repos.d/morzilla-desktop-ng.repo \\"
             echo "        https://copr.fedorainfracloud.org/coprs/morzilla/desktop-ng/repo/fedora-\$(rpm -E %fedora)/morzilla-desktop-ng-fedora-\$(rpm -E %fedora).repo"
-            echo "    sudo rpm-ostree install kwin-ng breeze-ng dolphin-ng neoline-icons"
+            echo "    sudo rpm-ostree install kwin-ng breeze-ng dolphin-ng neoline-icons settings-ng"
             echo "    systemctl reboot"
             echo
             echo "KWin NG's package is built for Fedora's KWin: with another KWin build it stays off by itself."
@@ -1154,6 +1179,46 @@ if want recent; then
         DONE+=("Recent Files  from the next login \"Recent Files\" in Dolphin NG and Dialog NG tells what happened to your files")
         DONE+=("              KDE's own list back: Dolphin NG's settings, NG > Sidebar")
         echo "NG-RELOGIN"
+    fi
+fi
+
+# Settings NG (github.com/Morzilla/settings-ng): System Settings reorganised, a program of its own (ng-settings) beside
+# the system's System Settings, in a prefix of its own in the home folder. Its own pages are in a plugin folder that
+# the program finds by itself; its categories are found where the desktop keeps an application's data
+# (~/.local/share/ng-settings, a link into the prefix); its launcher in the menu.
+build_settings() {
+    # (every step is checked by hand: this runs where the shell's "stop at the first error" is switched off)
+    fetch settings-ng main || return 1
+    local prefix="$HOME/.local/settings-ng" build="$SRC/settings-ng/build"
+    cmake -S "$SRC/settings-ng" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DKDE_INSTALL_PLUGINDIR=lib/plugins \
+        -DKDE_INSTALL_USE_QT_SYS_PATHS=OFF -DBUILD_TESTING=OFF || return 1
+    cmake --build "$build" -j"$JOBS" || return 1
+    # installed beside and swapped in (the plugin folder, relative to the prefix, is compiled into the program as the
+    # prefix's own: the new tree is moved to that name before it is run)
+    rm -rf "$prefix.new" "$prefix.old"
+    cmake --install "$build" --prefix "$prefix.new" >/dev/null || return 1
+    [ -x "$prefix.new/bin/ng-settings" ] || { echo "the program (ng-settings) was not installed"; rm -rf "$prefix.new"; return 1; }
+    [ -n "$(find "$prefix.new" -name kcm_ngsettingshome.so | head -n1)" ] || { echo "the home page (kcm_ngsettingshome.so) was not installed"; rm -rf "$prefix.new"; return 1; }
+    # (the launchers KDE's build makes for each page would open them in the system's System Settings)
+    rm -f "$prefix.new"/share/applications/kcm_ng*.desktop
+    if [ -d "$prefix" ]; then mv "$prefix" "$prefix.old" || return 1; fi
+    if ! mv "$prefix.new" "$prefix"; then
+        [ -d "$prefix.old" ] && mv "$prefix.old" "$prefix"
+        return 1
+    fi
+    rm -rf "$prefix.old"
+    mkdir -p "$HOME/.local/share/applications" || return 1
+    ln -sfn "$prefix/share/ng-settings" "$HOME/.local/share/ng-settings" || { echo "the categories could not be linked ($HOME/.local/share/ng-settings)"; return 1; }
+    sed "s|^Exec=.*|Exec=$prefix/bin/ng-settings %u|" "$prefix/share/applications/org.ng.settings.desktop" > "$HOME/.local/share/applications/org.ng.settings.desktop" \
+        || { echo "the launcher could not be written"; return 1; }
+    command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1
+    return 0
+}
+if want settings; then
+    say "Settings NG"
+    if ready "Settings NG" settings-ng KF6KCMUtils KF6Screen PlasmaQuick PlasmaActivitiesStats && part "Settings NG" settings-ng build_settings; then
+        ok "Settings NG installed"
+        DONE+=("Settings NG   \"Settings NG\" in the menu, beside System Settings, which stays as it is")
     fi
 fi
 
