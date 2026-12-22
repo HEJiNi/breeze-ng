@@ -99,6 +99,7 @@ public Q_SLOTS:
     bool init() override;
 
 private Q_SLOTS:
+    void iconThemeChanged();
     void ngColoursChanged(int type, int arg);
     void ngReadHighlight();
     void ngReadIconInk();
