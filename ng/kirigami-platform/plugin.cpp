@@ -3336,6 +3336,38 @@ private:
 // Breeze NG Aurora: the filled part of a slider (volume, brightness...) in a gradient from the accent to the second
 // colour of the lights, laid over the Plasma style's one-colour fill. The gradient spans the filled part only, so its
 // two colours always show, whatever the value (2026-12-18, he asked: not from 0 to 100)
+// Kirigami's ActionTextField (the password field of the authentication dialog, 2026-12-22): its padding is a small space
+// and the width of the buttons on that side, so without buttons the text touched the pill's round end. Only a side with
+// no buttons at all is widened: elsewhere the binding makes room for buttons that come and go. Written past the field's
+// Behavior, which would slide the text along each time a dialog opens
+void actionFieldPadding(QQuickItem *field)
+{
+    const bool mirrored = QQmlProperty(field, QStringLiteral("LayoutMirroring.enabled"), qmlContext(field)).read().toBool();
+    for (const bool left : {true, false}) {
+        if (QQmlListReference(field, left != mirrored ? "leftActions" : "rightActions").count() > 0) {
+            continue;
+        }
+        const char *name = left ? "leftPadding" : "rightPadding";
+        const qreal now = field->property(name).toReal();
+        if (now < 3.0 || now > 6.5) { // (one the application chose)
+            continue;
+        }
+        const QMetaObject *meta = field->metaObject();
+        const int index = meta->indexOfProperty(name);
+        while (meta && meta->propertyOffset() > index) {
+            meta = meta->superClass();
+        }
+        if (index < 0 || !meta || !meta->d.static_metacall) {
+            continue;
+        }
+        qreal room = 12.0;
+        int status = -1;
+        int flags = 0;
+        void *arguments[] = {&room, nullptr, &status, &flags};
+        meta->d.static_metacall(field, QMetaObject::WriteProperty, index - meta->propertyOffset(), arguments);
+    }
+}
+
 // The two ends of Aurora's accent gradient (sliders, the chosen items of the panel): the accent and the second colour
 void auroraGradientColours(const Look &look, QColor *first, QColor *second)
 {
@@ -3361,6 +3393,8 @@ void auroraGradientColours(const Look &look, QColor *first, QColor *second)
 // tray) in the accent's gradient, as the sliders' filled part, laid over the Plasma style's one-colour sheet of the
 // same shape (make-plasma-style.py: widgets/tasks focus, widgets/tabbar active tab). Without this plugin the sheet
 // stays. (2026-12-18, asked for: "sul pannello plasma, puoi utilizzare i gradienti dei colori accent?")
+// A task's sheet stays the style's own, the scheme's background under the icon; the gradient is its edge and its mark
+// only: a full sheet of it hid the dark icons (2026-12-22)
 class ChosenGradient : public QQuickPaintedItem
 {
 public:
@@ -3401,6 +3435,7 @@ public:
         if (prefix.isEmpty()) {
             prefix = m_frame->property("prefix").toStringList().value(0);
         }
+        const bool hovered = m_task && prefix.endsWith(QLatin1String("hover"));
         // (a task's own state, under the pointer too: the task manager lays the "hover" picture over it then, and the
         // active task under the pointer lost its gradient, 2026-12-18. Its frame keeps the state in basePrefix
         // ("focus", "normal", "minimized"…); the location ("north-"…) stays read from the prefix in use)
@@ -3419,7 +3454,7 @@ public:
         // applicazioni aperte ma in seconod piano si vedono poco")
         if (m_task && !prefix.endsWith(QLatin1String("focus"))) {
             if (prefix.endsWith(QLatin1String("normal")) || prefix.endsWith(QLatin1String("hover")) || prefix.endsWith(QLatin1String("minimized"))) {
-                paintMark(painter, prefix, prefix.endsWith(QLatin1String("minimized")) ? 0.45 : 0.85, 8.0);
+                paintMark(painter, prefix, prefix.endsWith(QLatin1String("minimized")) ? 0.55 : 0.95, hovered ? 12.0 : 8.0);
             }
             return;
         }
@@ -3438,7 +3473,7 @@ public:
         QColor first;
         QColor second;
         auroraGradientColours(*m_look, &first, &second);
-        const qreal alpha = m_task ? 0.88 : 0.66;
+        const qreal alpha = m_task ? (hovered ? 0.04 : 0.14) : 0.66; // (a task: a veil only, off under the pointer)
         first.setAlphaF(alpha);
         second.setAlphaF(alpha);
         QLinearGradient gradient(shape.topLeft(), shape.bottomRight());
@@ -3448,11 +3483,15 @@ public:
         painter->setPen(Qt::NoPen);
         painter->setBrush(gradient);
         painter->drawRoundedRect(shape, radius, radius);
-        if (m_task) { // (the light edge of the style's sheet, kept, and a longer mark in white)
+        if (m_task) {
+            first.setAlphaF(0.95);
+            second.setAlphaF(0.95);
+            gradient.setColorAt(0, first);
+            gradient.setColorAt(1, second);
             painter->setBrush(Qt::NoBrush);
-            painter->setPen(QPen(QColor::fromRgbF(1, 1, 1, 0.35), 1.0));
-            painter->drawRoundedRect(shape.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
-            paintMark(painter, prefix, 0.95, 16.0);
+            painter->setPen(QPen(gradient, 1.5));
+            painter->drawRoundedRect(shape.adjusted(0.75, 0.75, -0.75, -0.75), radius - 0.75, radius - 0.75);
+            paintMark(painter, prefix, 1.0, 16.0);
         }
     }
 
@@ -3471,7 +3510,15 @@ public:
         }
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(QColor::fromRgbF(1, 1, 1, alpha));
+        QColor first;
+        QColor second;
+        auroraGradientColours(*m_look, &first, &second);
+        first.setAlphaF(alpha);
+        second.setAlphaF(alpha);
+        QLinearGradient gradient(mark.topLeft(), mark.bottomRight());
+        gradient.setColorAt(0, first);
+        gradient.setColorAt(1, second);
+        painter->setBrush(gradient);
         painter->drawRoundedRect(mark, thick / 2, thick / 2);
     }
 
@@ -4569,12 +4616,17 @@ private:
                     // A text field is a pill since 2026-12-03 (the widget style draws it, Helper::renderAuroraPillField). The
                     // style gives a field of widgets room for its round ends; Qt Quick's TextField has its own padding,
                     // 6 px, and its text stood on the curve. Twice that, where the field still has the plain padding
-                    // (a search field with an icon inside sets its own, and keeps it)
+                    // (a search field with an icon inside sets its own, and keeps it). Kirigami's ActionTextField, the
+                    // password field among them, counts 4 px and its buttons: see actionFieldPadding
                     if (look.aurora && item->inherits("QQuickTextField") && !item->property("_breeze_ng_pill").toBool()) {
                         item->setProperty("_breeze_ng_pill", true);
                         QPointer<QQuickItem> field(item);
                         QTimer::singleShot(0, item, [field] {
                             if (!field) {
+                                return;
+                            }
+                            if (field->metaObject()->indexOfProperty("leftActions") >= 0) {
+                                actionFieldPadding(field);
                                 return;
                             }
                             for (const char *name : {"leftPadding", "rightPadding"}) {
