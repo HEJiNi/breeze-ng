@@ -82,6 +82,8 @@ struct Look {
     bool dark = true;
     int body = 60; // settings of Breeze NG (breezengrc); resolved in colours(): the setting, or the scheme's preset
     int bodySet = -1; // as set (-1: the preset, 60 on a dark scheme and 40 on a light one)
+    int sidebar = 40; // the sidebars' own opacity (AuroraSidebarOpacity), resolved in colours() as the widget style does
+    int sidebarSet = -1; // as set (-1: the preset, 50 on a dark scheme and 40 on a light one)
     int panel = 5;
     bool lightGlass = false; // "Breeze NG Aurora Light"
     bool cornerLights = true; // AuroraCornerLights
@@ -358,6 +360,7 @@ void colours(Look &look)
     const bool dark = window.lightnessF() < 0.5;
     look.dark = dark;
     look.body = look.bodySet < 0 ? (dark ? 60 : 40) : qBound(10, look.bodySet, 100); // (as Helper::auroraBodyOpacity)
+    look.sidebar = look.sidebarSet < 0 ? (dark ? 50 : 40) : qBound(0, look.sidebarSet, 100);
     look.sheet = window;
     look.sheet.setAlphaF(qBound(10, look.body - ((dark && look.lightGlass) ? 22 : 0), 100) / 100.0); // as Helper::windowSheetAlpha in the widget style
     // Some components take a background colour and make it solid, or mix it with the text colour: "nothing" is the
@@ -414,6 +417,7 @@ Look readLook()
     }
     const KConfigGroup common = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common"));
     look.bodySet = common.readEntry("AuroraBodyOpacity", -1);
+    look.sidebarSet = common.readEntry("AuroraSidebarOpacity", -1);
     look.panel = qBound(0, common.readEntry("AuroraPanelVeil", 5), 40);
     look.lightGlass = lightGlass;
     look.lights = qBound(0, common.readEntry("AuroraLights", 100), 180) / 100.0;
@@ -630,6 +634,29 @@ std::atomic<int> LateActivation::s_waiting = 0;
 // The lights and the grain of Aurora behind the content of a Qt Quick window, as the widget style paints them in its
 // windows (Helper::renderAuroraLights) and the window decoration in the title bar: the same centres, so that the
 // title bar and the window are one sheet.
+// The sidebars of a Qt Quick application's window (a page or a drawer along an edge of it, narrow and tall), whose glass
+// the window's backdrop paints at the sidebars' own opacity (AuroraSidebarOpacity), as the widget style does for the
+// sidebars of windows of widgets and Dolphin NG for its panels: System Monitor's sidebar stood on the window's full
+// glass, denser than System Settings' beside it ("perché le due sidebar hanno opacità differenti?", 2026-12-22)
+QHash<QQuickWindow *, QList<QPointer<QQuickItem>>> &windowSides()
+{
+    static QHash<QQuickWindow *, QList<QPointer<QQuickItem>>> sides;
+    return sides;
+}
+
+// is this item a sidebar of its window: along its left or right edge, at most two fifths of its width, at least half of
+// its height
+bool isWindowSide(const QQuickItem *item)
+{
+    const QQuickWindow *window = item ? item->window() : nullptr;
+    if (!window || !item->isVisible() || window->width() <= 0) {
+        return false;
+    }
+    const QRectF at = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+    const bool edge = at.left() <= 2 || at.right() >= window->width() - 2;
+    return edge && at.width() > 0 && at.width() <= window->width() * 0.4 && at.height() >= window->height() * 0.5;
+}
+
 class AuroraBackdrop : public QQuickPaintedItem
 {
 public:
@@ -698,6 +725,7 @@ public:
         }
         if (m_quick) {
             paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, true);
+            paintSides(painter);
             paintThickness(painter);
             return;
         }
@@ -729,10 +757,50 @@ public:
             paintAuroraLights(&own, QRectF(0, 0, width(), height()), *m_look, active, true, false);
         }
         painter->drawImage(QPointF(0, 0), kept.picture);
+        paintSides(painter);
         paintThickness(painter);
     }
 
 private:
+    // the glass under the window's sidebars at the sidebars' own opacity: thinned where it is denser than they want,
+    // thickened with the window's colour where it is thinner (as Helper::renderSidebarCard in the widget style)
+    void paintSides(QPainter *painter) const
+    {
+        const auto found = windowSides().constFind(m_window);
+        if (found == windowSides().constEnd()) {
+            return;
+        }
+        const qreal window = qBound(10, m_look->body - ((m_look->dark && m_look->lightGlass) ? 22 : 0), 100) / 100.0;
+        const qreal wanted = m_look->sidebar / 100.0;
+        if (qAbs(wanted - window) < 0.005) {
+            return;
+        }
+        for (const QPointer<QQuickItem> &side : *found) {
+            if (!side || !isWindowSide(side)) {
+                continue;
+            }
+            QRectF at = side->mapRectToScene(QRectF(0, 0, side->width(), side->height()));
+            // (the edges that lie on the window's run past it: no rounding seen there)
+            const qreal radius = 8;
+            QRectF card = at.adjusted(at.left() <= 2 ? -radius : 0, at.top() <= 2 ? -radius : 0, at.right() >= width() - 2 ? radius : 0,
+                                      at.bottom() >= height() - 2 ? radius : 0);
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            painter->setPen(Qt::NoPen);
+            painter->setClipRect(at);
+            if (wanted < window) {
+                painter->setCompositionMode(QPainter::CompositionMode_DestinationOut);
+                painter->setBrush(QColor::fromRgbF(0, 0, 0, 1.0 - wanted / window));
+            } else {
+                QColor thicker = QGuiApplication::palette().color(QPalette::Window);
+                thicker.setAlphaF((wanted - window) / (1.0 - window + 1e-6));
+                painter->setBrush(thicker);
+            }
+            painter->drawRoundedRect(card, radius, radius);
+            painter->restore();
+        }
+    }
+
     // the thickness of the glass over the lights (Breeze NG's AuroraThickness): under the decoration's title bar the
     // window has no top edge of its own, the title bar draws that one
     void paintThickness(QPainter *painter) const
@@ -4711,6 +4779,32 @@ private:
                 guard->setCustomHighlightedTextColor(look.onSelection);
             }
             guard->setProperty("_breeze_ng_glass", window ? 4 : veiled ? 1 : view ? 3 : 2); // (the widget style's own pass leaves these alone)
+            // (a veiled view of an application's own window may be one of its sidebars: the window's backdrop paints the
+            // glass under it at the sidebars' opacity, see windowSides)
+            if (veiled) {
+                if (auto item = qobject_cast<QQuickItem *>(owner.data()); item && item->window() && !item->window()->inherits("QQuickWidgetOffscreenWindow")) {
+                    QQuickWindow *itemWindow = item->window();
+                    auto &sides = windowSides()[itemWindow];
+                    if (!sides.contains(QPointer<QQuickItem>(item))) {
+                        if (sides.isEmpty()) {
+                            QObject::connect(itemWindow, &QObject::destroyed, qApp, [itemWindow] {
+                                windowSides().remove(itemWindow);
+                            });
+                        }
+                        sides.append(QPointer<QQuickItem>(item));
+                        auto repaint = [itemWindow] {
+                            if (auto backdrop = qobject_cast<QQuickItem *>(itemWindow->property("_breeze_ng_backdrop").value<QObject *>())) {
+                                backdrop->update();
+                            }
+                        };
+                        QObject::connect(item, &QQuickItem::xChanged, item, repaint);
+                        QObject::connect(item, &QQuickItem::widthChanged, item, repaint);
+                        QObject::connect(item, &QQuickItem::heightChanged, item, repaint);
+                        QObject::connect(item, &QQuickItem::visibleChanged, item, repaint);
+                        repaint();
+                    }
+                }
+            }
             cardShadow(owner);
             messageGlass(owner);
             // the window this item is shown in: its glass is set up here too, when the window's own theme came
@@ -4769,7 +4863,7 @@ private:
                     QObject::connect(quickWindow, &QQuickWindow::colorChanged, quickWindow, clear, Qt::QueuedConnection);
                     quickWindow->setColor(Qt::transparent);
                     dropOpaqueRegion(quickWindow);
-                    new AuroraBackdrop(quickWindow, &m_look, m_notifier);
+                    quickWindow->setProperty("_breeze_ng_backdrop", QVariant::fromValue<QObject *>(new AuroraBackdrop(quickWindow, &m_look, m_notifier)));
                     topLine(quickWindow);
                     ringCharts(quickWindow, &m_look, m_notifier);
                     if (!qEnvironmentVariableIsSet("BREEZE_NG_QUICK_NO_COVERS")) {
