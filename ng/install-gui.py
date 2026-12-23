@@ -107,10 +107,10 @@ TEXT = {
                  ("gallery-4-recent-dark.jpg", "File Recenti, scuro: le operazioni di gruppo si aprono sui loro file"))),
     "welcome_points": (
         (("In your home folder", "Nothing of your distribution is replaced: its Dolphin and its Breeze stay as they are."),
-         ("You choose the parts", "File manager, style, icons, Open/Save window, Recent Files: each one on its own."),
+         ("You choose the parts", "File manager, style, icons, Open/Save window, settings, system monitor: each one on its own."),
          ("One click to go back", "Uninstall removes everything and puts Breeze back.")),
         (("Nella tua home", "Niente della distribuzione viene sostituito: il suo Dolphin e il suo Breeze restano come sono."),
-         ("Scegli tu le parti", "File manager, stile, icone, finestra Apri/Salva, File Recenti: ognuna per conto suo."),
+         ("Scegli tu le parti", "File manager, stile, icone, finestra Apri/Salva, impostazioni, monitor di sistema: ognuna per conto suo."),
          ("Un clic per tornare indietro", "Disinstalla toglie tutto e rimette Breeze."))),
     "notice": (
         "Dolphin NG and Breeze NG are GPL forks of KDE software, not affiliated with KDE. NeoLine and this installer are MIT. "
@@ -134,13 +134,38 @@ TEXT = {
     "recent": ("Recent Files", "File Recenti"),
     "recent_d": ("What happened to your files, and with which application", "Cosa è successo ai tuoi file, e con quale applicazione"),
     "kwin": ("KWin NG", "KWin NG"),
-    "kwin_d": ("Two effects of KWin's: a starting program shows the shape of its window at once, and title bars continue the window",
-               "Due effetti di KWin: un programma in avvio mostra subito la forma della sua finestra, e le barre del titolo continuano la finestra"),
+    "kwin_d": ("Two effects: a starting program shows its window's shape at once, title bars continue the window",
+               "Due effetti: chi si avvia mostra subito la forma della finestra, le barre del titolo la continuano"),
     "kwin_no": ("Wayland sessions only: not available in this one", "Solo nelle sessioni Wayland: non disponibile in questa"),
     "settings": ("Settings NG", "Impostazioni NG"),
     "settings_no": ("Needs Plasma 6.8 or later: this system has Plasma %s", "Richiede Plasma 6.8 o successivo: questo sistema ha Plasma %s"),
-    "settings_d": ("System Settings reorganised: nine categories, a home page, new sound and screen pages (Plasma 6.8 or later)",
-                   "Le Impostazioni di sistema riorganizzate: nove categorie, una home, nuove pagine per suono e schermi (Plasma 6.8 o successivo)"),
+    "settings_d": ("System Settings reorganised: nine categories, a home page and redrawn pages",
+                   "Le Impostazioni di sistema riorganizzate: nove categorie, una home e pagine ridisegnate"),
+    "monitor": ("System Monitor NG", "Monitor di sistema NG"),
+    # (its helper for the system's own processes runs as root: not safe in a home folder, left out by the installer)
+    "monitor_d": ("What is using the computer, app by app; close it or slow it down (not the system's own processes)",
+                  "Cosa sta usando il computer, app per app; lo chiudi o lo rallenti (non i processi di sistema)"),
+    "menu": ("Menu NG", "Menu NG"),
+    "menu_d": ("An application menu for the panel: pinned programs, last files, plain groups, one search",
+               "Un menu delle applicazioni per il pannello: programmi fissati, ultimi file, gruppi chiari, una sola ricerca"),
+    "menu_no": ("Needs KDE Frameworks 6.33 or later: this system has %s", "Richiede KDE Frameworks 6.33 o successivo: questo sistema ha %s"),
+    "qt": ("Corrected Qt", "Qt corretta"),
+    "qt_d": ("Your distribution's Qt with two corrections for see-through windows. A long build",
+             "La Qt della tua distribuzione con due correzioni per le finestre trasparenti. Compilazione lunga"),
+    "qt_no": ("The corrections are made for Qt 6.10 to 6.12: this system has %s", "Le correzioni sono fatte per Qt da 6.10 a 6.12: questo sistema ha %s"),
+    "qt_no_image": ("Not available on an image-based system", "Non disponibile su un sistema a immagine"),
+    "qt_n": ("With the glass looks some windows, the ones that mix ordinary controls with Qt Quick pages, come out grey instead of see-through, or show "
+             "old content through the glass. Two small corrections to Qt put that right.\n\n"
+             "This part builds Qt's drawing library and its Wayland part again, from your distribution's own source package: it takes a quarter of an hour or more, "
+             "and 3 GB of disk while it works. The result stays in your home folder; the system's Qt is not touched.\n\n"
+             "After every update of Qt the system's own is used again, until you run this installer once more. If a login does not stay up with "
+             "it, it switches itself off. It is new, tried on a few machines.",
+             "Con gli aspetti a vetro alcune finestre, quelle che mescolano controlli normali e pagine Qt Quick, vengono grigie invece che trasparenti, oppure "
+             "mostrano contenuti vecchi attraverso il vetro. Due piccole correzioni a Qt sistemano la cosa.\n\n"
+             "Questa parte ricompila la libreria di disegno di Qt e la sua parte per Wayland, dal pacchetto sorgente della tua distribuzione: ci vuole un quarto d'ora o più, "
+             "e 3 GB di disco mentre lavora. Il risultato resta nella tua home; la Qt di sistema non viene toccata.\n\n"
+             "Dopo ogni aggiornamento di Qt si torna a usare quella di sistema, finché non riesegui questo installer. Se un accesso non resta in piedi, "
+             "si spegne da sola. È nuova, provata su poche macchine."),
     "fsevents": ("In real time", "In tempo reale"),
     "fsevents_d": ("Sees what changes anywhere in the home, also with every program closed", "Vede cosa cambia in tutta la home, anche a programmi chiusi"),
     "fsevents_no_kernel": ("Not available here: this kernel does not offer what it needs (fanotify, Linux 5.13 or later)",
@@ -271,9 +296,9 @@ TEXT = {
                             "È spuntato tutto ciò che è installato. Togli la spunta a ciò che vuoi tenere."),
     "uninstall_some": ("Remove the ticked parts? The others stay as they are.", "Rimuovere le parti spuntate? Le altre restano come sono."),
     "uninstall_go": ("Remove", "Rimuovi"),
-    "uninstall_ask": ("Remove Dolphin NG, Breeze NG, the NeoLine icons, Dialog NG, Recent Files and their sources from your home folder, "
+    "uninstall_ask": ("Remove Dolphin NG, Breeze NG, the NeoLine icons, Dialog NG, Recent Files, KWin NG, Settings NG, System Monitor NG, Menu NG, the corrected Qt and their sources from your home folder, "
                       "and go back to Breeze?\n\nYour settings files are kept.",
-                      "Rimuovere Dolphin NG, Breeze NG, le icone NeoLine, Dialog NG, i File Recenti e i loro sorgenti dalla cartella home, "
+                      "Rimuovere Dolphin NG, Breeze NG, le icone NeoLine, Dialog NG, i File Recenti, KWin NG, Impostazioni NG, Monitor di sistema NG, Menu NG, la Qt corretta e i loro sorgenti dalla cartella home, "
                       "e tornare a Breeze?\n\nI file delle impostazioni restano."),
     "uninstall_service": ("\n\nThe real-time service of Recent Files is installed too: it is removed from the system, with its journal of "
                           "what changed. Your password is asked for that.",
@@ -522,22 +547,37 @@ class Combo(QComboBox):
 #   ("c", cx, cy, r, colour)                       a disc
 #   ("o", cx, cy, r, colour, width)                a ring
 #   ("p", ((x, y), ...), colour, width)            a line through points
-def plasma_version():
-    """Plasma's version, from the file name of its library (libPlasma.so.6.x.y); "" when it is not found."""
+def version_of(library):
+    """An installed library's version, from its file name (libPlasma.so.6.x.y); "" when it is not found."""
     import glob
-    for path in glob.glob("/usr/lib*/libPlasma.so.6") + glob.glob("/usr/lib/*/libPlasma.so.6"):
+    for path in glob.glob("/usr/lib*/%s.so.[0-9]" % library) + glob.glob("/usr/lib/*/%s.so.[0-9]" % library):
         name = os.path.basename(os.path.realpath(path))
-        if name.startswith("libPlasma.so."):
-            return name[len("libPlasma.so."):]
+        if name.startswith(library + ".so."):
+            return name[len(library + ".so."):]
     return ""
 
 
-def plasma_older_than(wanted):
-    have = plasma_version()
+def older_than(have, wanted):
     try:
         return bool(have) and tuple(int(n) for n in have.split(".")[:2]) < wanted
     except ValueError:
         return False
+
+
+def not_here():
+    """The parts this computer cannot have, by what its versions say, and the words for it: the installer would leave
+    them out (the same numbers are in install-desktop.sh, CANNOT); said here, on the tile, not only in the log."""
+    no = {}
+    plasma, frameworks, qt = version_of("libPlasma"), version_of("libKF6CoreAddons"), version_of("libQt6Core")
+    if older_than(plasma, (6, 8)):
+        no["settings"] = t("settings_no") % plasma
+    if older_than(frameworks, (6, 33)):
+        no["menu"] = t("menu_no") % frameworks
+    if os.path.exists("/run/ostree-booted"):
+        no["qt"] = t("qt_no_image")
+    elif older_than(qt, (6, 10)) or not older_than(qt, (6, 13)):
+        no["qt"] = t("qt_no") % (qt or "?")
+    return no
 
 
 INK = {"ground": "#232838", "S": "#323849", "L": "#56607a", "F": "#414960", "a": "#8ab8ee", "b": "#e08aa8", "c": "#a996f0", "d": "#7fd3a0", "e": "#e6b25c"}
@@ -566,6 +606,14 @@ ART = {
     "settings": [("r", 22, 12, 116, 66, 10, "S"), ("r", 28, 18, 34, 54, 6, "F")]
     + [("r", 32, 23 + i * 12, 7, 7, 2, "abcd"[i]) for i in range(4)] + [("r", 42, 24 + i * 12, 16, 5, 2.5, "L") for i in range(4)]
     + [("r", 68, 18, 64, 24, 6, "F"), ("r", 68, 46, 31, 26, 6, "F"), ("r", 101, 46, 31, 26, 6, "F"), ("c", 78, 30, 4, "a")],
+    "monitor": [("r", 22, 12, 116, 66, 10, "S"), ("p", ((30, 42), (42, 38), (52, 41), (62, 25), (72, 33), (84, 30), (94, 36), (106, 22), (118, 28), (130, 26)), "a", 3)]
+    + [("c", 34, 53 + i * 9, 3, "bcd"[i]) for i in range(3)] + [("r", 42, 51 + i * 9, 30, 4, 2, "L") for i in range(3)]
+    + [("r", 80, 51 + i * 9, 50, 4, 2, "F") for i in range(3)] + [("r", 80, 51 + i * 9, w, 4, 2, "bcd"[i]) for i, w in enumerate((38, 22, 10))],
+    "menu": [("r", 14, 74, 132, 8, 4, "S"), ("r", 17, 75.5, 9, 5, 2, "a"), ("r", 17, 8, 92, 62, 8, "S"), ("r", 23, 14, 80, 8, 4, "F"), ("r", 23, 28, 20, 5, 2.5, "a")]
+    + [("r", 23, 37 + i * 9, 17, 5, 2.5, "L") for i in range(3)] + [("r", 50 + i * 14, 28, 10, 10, 3, "abcd"[i]) for i in range(4)]
+    + [("r", 50, 44 + i * 9, 52, 5, 2.5, "F") for i in range(3)],
+    "qt": [("r", 44, 28, 76, 52, 9, "F"), ("c", 60, 46, 13, "c"), ("c", 108, 62, 11, "b"), ("r", 26, 14, 84, 52, 9, "a", 0.42), ("c", 100, 23, 3, "S"), ("r", 34, 20, 30, 6, 3, "S"),
+           ("p", ((126, 24), (131, 30), (142, 16)), "d", 4)],
     "fsevents": [("r", 16, 30, 26, 22, 5, "F"), ("r", 118, 30, 26, 22, 5, "F"), ("r", 67, 58, 26, 20, 5, "F"),
                  ("p", ((10, 44), (40, 44), (48, 26), (60, 62), (70, 38), (78, 50), (100, 50), (108, 40), (118, 50), (150, 50)), "e", 3), ("c", 136, 20, 6, "b"), ("o", 136, 20, 10, "b", 1.5)],
     "effects": [("c", 52, 40, 22, "b"), ("r", 84, 20, 42, 42, 6, "a"), ("r", 40, 34, 84, 44, 14, "S", 0.78), ("r", 52, 46, 40, 6, 3, "L"), ("r", 52, 58, 60, 6, 3, "F")],
@@ -582,7 +630,7 @@ class Art(QWidget):
         super().__init__()
         self.shapes = ART.get(key, [])
         self.on = True
-        self.setFixedHeight(92)
+        self.setFixedHeight(76)
 
     def set_on(self, on):
         self.on = bool(on)
@@ -853,7 +901,7 @@ def label(text, name=None, wrap=True):
 def installed():
     """Something of the NG desktop in the home folder (what --uninstall removes)."""
     home = os.path.expanduser("~")
-    return any(os.path.exists(os.path.join(home, p)) for p in (".local/breeze-ng", ".local/dolphin-ng", ".local/dialog-ng", ".local/ng-recent", ".local/ng-launch", ".local/kwin-ng", ".local/settings-ng", ".local/share/icons/NeoLine")) \
+    return any(os.path.exists(os.path.join(home, p)) for p in (".local/breeze-ng", ".local/dolphin-ng", ".local/dialog-ng", ".local/ng-recent", ".local/ng-launch", ".local/kwin-ng", ".local/settings-ng", ".local/system-monitor-ng", ".local/menu-ng", ".local/qt-ng", ".local/share/icons/NeoLine")) \
         or os.path.exists("/usr/local/libexec/ng-fseventsd")
 
 
@@ -972,11 +1020,14 @@ class Installer(QWidget):
         # the launch screen is a thing of Wayland's (the compositor tells which program starts): elsewhere its tile is off
         wayland = os.environ.get("XDG_SESSION_TYPE", "") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
         service_tags = (("tag_unavailable", "tagsys"),) if self.fsevents_no else (("tag_optional", "tag"), ("tag_system", "tagsys"))
+        no = self.no = not_here()
+        ours = lambda key: (key, (("tag_unavailable", "tagsys"),) if key in no else (("tag_new", "tagnew"), ("tag_home", "tag")), None)
         tiles = (("dolphin", (("tag_home", "tag"),), None), ("breeze", (("tag_recommended", "tagrec"), ("tag_home", "tag")), None), ("icons", (("tag_home", "tag"),), None),
                  ("dialog", (("tag_home", "tag"),), None), ("recent", (("tag_new", "tagnew"), ("tag_home", "tag")), None),
                  ("kwin", (("tag_new", "tagnew"), ("tag_home", "tag")) if wayland else (("tag_unavailable", "tagsys"),), None),
-                 ("settings", (("tag_new", "tagnew"), ("tag_home", "tag")), None),
+                 ours("settings"), ours("monitor"), ours("menu"),
                  ("fsevents", service_tags, None),
+                 ("qt", (("tag_unavailable", "tagsys"),) if "qt" in no else (("tag_optional", "tag"), ("tag_home", "tag")), None),
                  ("effects", (("tag_recommended", "tagrec"), ("tag_third", "tagsys"), ("tag_system", "tagsys")), "third_effects"),
                  ("transcribe", (("tag_third", "tagsys"), ("tag_size", "tag")), "third_transcribe"))
         grid = QGridLayout(); grid.setSpacing(12)
@@ -984,20 +1035,19 @@ class Installer(QWidget):
         self.tiles = {}
         for n, (key, tags, third) in enumerate(tiles):
             tile = Tile(key, tags, third)
-            tile.box.setChecked(key not in ("settings", "fsevents", "effects", "transcribe"))  # Settings NG (new), the service, the effects and the transcription are opt-in
+            tile.box.setChecked(key not in ("fsevents", "qt", "effects", "transcribe"))  # the service, the corrected Qt, the effects and the transcription are opt-in
             if key == "kwin" and not wayland:
                 tile.box.setChecked(False)
                 tile.box.setEnabled(False)
                 tile.text.setText(t("kwin_no"))
-            if key == "settings" and plasma_older_than((6, 8)):
-                # (the installer would leave it out: said here, on its tile, not only in the log)
+            if key in no:
                 tile.box.setChecked(False)
                 tile.box.setEnabled(False)
-                tile.text.setText(t("settings_no") % plasma_version())
+                tile.text.setText(no[key])
             tile.follow()
             self.parts[key] = tile.box
             self.tiles[key] = tile
-            if key in ("effects", "transcribe"):
+            if key in ("qt", "effects", "transcribe"):
                 # ticking it shows what it is and what it is not, to accept or cancel
                 tile.box.toggled.connect(lambda on, k=key, b=tile.box: on and self.confirm_part(k, b))
             tile.box.toggled.connect(lambda _on: self.summary())
@@ -1275,7 +1325,8 @@ class Installer(QWidget):
         found = []
         for key, paths in (("dolphin", (".local/dolphin-ng",)), ("breeze", (".local/breeze-ng",)), ("icons", tuple(".local/share/icons/" + name for name in ("NeoLine", "NeoLine-White", "NeoLine-Yellow", "Aurora-Filo", "Aurora-Vetro",
                                                                           "Aurora-Gemma", "Aurora-Pieno", "Aurora-Velo"))),
-                           ("dialog", (".local/dialog-ng",)), ("recent", (".local/ng-recent",)), ("kwin", (".local/kwin-ng", ".local/ng-launch")), ("settings", (".local/settings-ng",)),
+                           ("dialog", (".local/dialog-ng",)), ("recent", (".local/ng-recent",)), ("kwin", (".local/kwin-ng", ".local/ng-launch")), ("settings", (".local/settings-ng",)), ("monitor", (".local/system-monitor-ng",)),
+                           ("menu", (".local/menu-ng",)), ("qt", (".local/qt-ng",)),
                            ("fsevents", ("/usr/local/libexec/ng-fseventsd", "/etc/systemd/system/ng-fsevents.service")),
                            ("transcribe", (".local/share/ng-transcribe", ".local/src/whisper.cpp"))):
             if there(*paths):
