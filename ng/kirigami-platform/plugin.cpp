@@ -3341,6 +3341,26 @@ private:
 // Breeze NG Aurora: the filled part of a slider (volume, brightness...) in a gradient from the accent to the second
 // colour of the lights, laid over the Plasma style's one-colour fill. The gradient spans the filled part only, so its
 // two colours always show, whatever the value (2026-12-18, he asked: not from 0 to 100)
+// A search field anchored to the very top of a page that fills a view inside a window of widgets (System Settings'
+// Advanced connections): the widget style lays a card under that whole view, and the field lay on the card's edge.
+// Some room around it; the list under it is anchored to the field and follows (2026-12-23)
+void searchFieldMargins(QQuickItem *field)
+{
+    QQuickItem *content = field->parentItem();
+    QQuickItem *page = content ? content->parentItem() : nullptr;
+    if (!page || !page->inherits("QQuickPage") || !field->window() || page->parentItem() != field->window()->contentItem()
+        || !field->window()->inherits("QQuickWidgetOffscreenWindow") || !QByteArray(field->metaObject()->className()).startsWith("SearchField")
+        || !field->position().isNull()) {
+        return;
+    }
+    // (through the object, not as "anchors.margins": a name with a dot is looked up in the imports of the field's context,
+    // and that crashes where it has none, see actionFieldPadding)
+    auto *anchors = field->property("anchors").value<QObject *>();
+    if (anchors && qFuzzyIsNull(anchors->property("margins").toReal())) {
+        anchors->setProperty("margins", 8.0);
+    }
+}
+
 // Kirigami's ActionTextField (the password field of the authentication dialog, 2026-12-22): its padding is a small space
 // and the width of the buttons on that side, so without buttons the text touched the pill's round end. Only a side with
 // no buttons at all is widened: elsewhere the binding makes room for buttons that come and go. Written past the field's
@@ -4638,6 +4658,7 @@ private:
                             if (!field) {
                                 return;
                             }
+                            searchFieldMargins(field);
                             if (field->metaObject()->indexOfProperty("leftActions") >= 0) {
                                 actionFieldPadding(field);
                                 return;

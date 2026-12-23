@@ -3179,7 +3179,7 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                     // sidebar's card, milky with the tinted glow at its foot, stood apart there, Wi-Fi & Networks'
                     // list of connections, 2026-12-21)
                     if (!atSide) {
-                        _helper->renderAuroraPageCard(&painter, QRectF(child->geometry()), widget->palette(), false);
+                        _helper->renderAuroraPageCard(&painter, QRectF(child->geometry()), widget->palette(), false, 14, true);
                     } else {
                         _helper->renderAuroraSideCard(&painter, QRectF(child->geometry()), widget->palette(), _helper->sideCardEdges(widget, QRectF(child->geometry())), 6);
                     }

@@ -6,6 +6,7 @@
 
 #include "breezehelper.h"
 #include "../ng/auroralights.h"
+#include <QScrollArea>
 #include <QScopeGuard>
 #include <QDateTime>
 #include <QHash>
@@ -466,7 +467,7 @@ void Helper::renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, c
     Q_UNUSED(palette)
 }
 
-void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow, qreal radius) const
+void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow, qreal radius, bool light) const
 {
     // The card of Plasma's popups (the Kirigami plugin's PlasmaCard: the networks' list, his model of 2026-12-21): a
     // veil lighter and denser at the top, a hairline all round, no shadow; the menus' grain over it, so that its
@@ -477,7 +478,13 @@ void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const Q
     const QRectF card = rect.adjusted(0.5, 0.5, -0.5, -0.5);
     QLinearGradient fill(card.topLeft(), card.bottomLeft());
     QColor edge;
-    if (isDark(palette)) {
+    if (isDark(palette) && light) {
+        // (a list inside a page: a step lighter than the glass, as the cards of Settings NG's own pages. The dark veil
+        // over a tall list was nearly black, "la lista delle reti che è nera", 2026-12-23)
+        fill.setColorAt(0.0, QColor(255, 255, 255, 18));
+        fill.setColorAt(1.0, QColor(255, 255, 255, 18));
+        edge = QColor(255, 255, 255, 34);
+    } else if (isDark(palette)) {
         QColor top = palette.color(QPalette::Active, QPalette::Window).darker(125);
         QColor bottom = top.darker(150);
         top.setAlpha(120);
@@ -1224,6 +1231,14 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
                 if (scrollArea->property("_breeze_ng_veil").toBool()) {
                     panels->prepend(auroraVeilColor(scrollArea->palette(), false));
                 }
+                continue;
+            }
+            // (one that never filled itself and has no frame: the scroll area System Settings lays every page of widgets
+            // in. Taken for opaque, nothing under the page's card was cleared, and its veil piled up at every repaint:
+            // the list of Advanced connections was nearly black, "sempre la lista delle reti che è nera", 2026-12-23)
+            if (qobject_cast<const QScrollArea *>(scrollArea) && scrollArea->viewport() && !scrollArea->viewport()->autoFillBackground() && !scrollArea->autoFillBackground()
+                && scrollArea->frameShape() == QFrame::NoFrame && scrollArea->styleSheet().isEmpty() && scrollArea->viewport()->styleSheet().isEmpty()
+                && !scrollArea->property("_breeze_ng_veil").toBool()) {
                 continue;
             }
             return false; // an opaque surface of its own
