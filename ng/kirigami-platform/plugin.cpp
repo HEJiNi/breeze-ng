@@ -1522,11 +1522,12 @@ QQuickItem *kcmListPage(QQuickItem *item)
     int depth = 0;
     for (QQuickItem *up = item; up && depth < 30; up = up->parentItem(), ++depth) {
         for (const QMetaObject *meta = up->metaObject(); meta; meta = meta->superClass()) {
-            const QByteArray name(meta->className());
-            if (name.startsWith("ScrollViewKCM") || name.startsWith("GridViewKCM") || name.startsWith("SimpleKCM") || name.startsWith("AbstractKCM")) {
+            // (compared in place: this runs for every themed item, a few times each)
+            const char *name = meta->className();
+            if (!qstrncmp(name, "ScrollViewKCM", 13) || !qstrncmp(name, "GridViewKCM", 11) || !qstrncmp(name, "SimpleKCM", 9) || !qstrncmp(name, "AbstractKCM", 11)) {
                 return up;
             }
-            if (name.startsWith("QQuick")) {
+            if (!qstrncmp(name, "QQuick", 6)) {
                 break; // (past the types of QML: Qt's own)
             }
         }
