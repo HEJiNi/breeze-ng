@@ -50,6 +50,10 @@ Kirigami.ScrollablePage {
     property var __ngTextCards: []
     property var __ngPaddedLabels: []
     property var __ngTextWatched: []
+    // (an object the handlers keep themselves: while the page is taken down its functions can no longer be asked for,
+    // not even to see whether they are there, and each try logged an error)
+    readonly property var __ngLife: ({ closing: false })
+    Component.onDestruction: __ngLife.closing = true
 
     Component {
         id: __ngCardComponent
@@ -80,6 +84,9 @@ Kirigami.ScrollablePage {
         }
     }
     function __ngFitCards(): void {
+        if (__ngLife.closing) {
+            return; // (asked for just before the page was closed)
+        }
         const host = flickable ? flickable.contentItem : null;
         if (!host) {
             return;
@@ -147,8 +154,9 @@ Kirigami.ScrollablePage {
         const isLabel = String(item).startsWith("SelectableLabel");
         if (!__ngTextWatched.includes(item)) {
             __ngTextWatched.push(item);
+            const life = __ngLife;
             const refit = () => {
-                if (root) { // (null while the page is being taken down)
+                if (!life.closing) {
                     Qt.callLater(root.__ngFitCards);
                 }
             };
