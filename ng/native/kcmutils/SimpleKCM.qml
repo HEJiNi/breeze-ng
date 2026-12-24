@@ -49,6 +49,7 @@ Kirigami.ScrollablePage {
     property var __ngWatched: []
     property var __ngTextCards: []
     property var __ngPaddedLabels: []
+    property var __ngTextWatched: []
 
     Component {
         id: __ngCardComponent
@@ -138,10 +139,31 @@ Kirigami.ScrollablePage {
     // its letters (z -1), and scrolls with it. Not beside the text: a ScrollView measures its content only when it
     // holds one item, and with the card beside the text it no longer scrolled (2026-12-22)
     function __ngTextLabels(item, depth, host, out) {
-        if (!item || depth > 10 || !item.visible || item === host || __ngCards.includes(item) || __ngTextCards.includes(item)) {
+        if (!item || depth > 10 || item === host || __ngCards.includes(item) || __ngTextCards.includes(item)) {
             return;
         }
-        if (String(item).startsWith("SelectableLabel") && item.height > 150 && item.width > 0) {
+        // (the cards are fitted again when the text comes, goes or grows: Info Center makes it anew after each filter
+        // without a match, and a slow command gives it late)
+        const isLabel = String(item).startsWith("SelectableLabel");
+        if (!__ngTextWatched.includes(item)) {
+            __ngTextWatched.push(item);
+            const refit = () => {
+                if (root) { // (null while the page is being taken down)
+                    Qt.callLater(root.__ngFitCards);
+                }
+            };
+            item.visibleChanged.connect(refit);
+            if (isLabel) {
+                item.heightChanged.connect(refit);
+                item.widthChanged.connect(refit);
+            } else {
+                item.childrenChanged.connect(refit);
+            }
+        }
+        if (!item.visible) {
+            return;
+        }
+        if (isLabel && item.height > 150 && item.width > 0) {
             out.push(item);
             return;
         }
@@ -150,6 +172,11 @@ Kirigami.ScrollablePage {
         }
     }
     function __ngFitTextCards(host) {
+        // (a text that is gone took its card with it, and what is left of the two here is dead: a deleted item has no
+        // parent. Kept, destroy() on it threw and no card was fitted any more)
+        __ngTextCards = __ngTextCards.filter(card => card && card.parent);
+        __ngPaddedLabels = __ngPaddedLabels.filter(label => label && label.parent);
+        __ngTextWatched = __ngTextWatched.filter(item => item && item.parent);
         const labels = [];
         for (const child of root.children) {
             __ngTextLabels(child, 0, host, labels);
