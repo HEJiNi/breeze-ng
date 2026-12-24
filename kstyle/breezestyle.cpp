@@ -39,6 +39,7 @@
 #include <QBitmap>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDateTimeEdit>
 #include <QDial>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -598,7 +599,9 @@ void Style::polish(QWidget *widget)
     // Breeze NG: a spin box shows its value from the start while it is not being edited. Its field kept the cursor at
     // the end, where setting the value leaves it, and a value wider than the field lost its number ("repeats/s"
     // alone: his screenshot of the keyboard page, 2026-12-21; the Qt Quick spin box, ng/qqc2-style, is the same)
-    if (auto spin = qobject_cast<QAbstractSpinBox *>(widget); spin && !spin->property("_breeze_ng_spin_start").toBool()) {
+    // (not the date and time editors: there the cursor is in the section the arrows change, and at the start of the
+    // field they changed the hours after the minutes had been typed)
+    if (auto spin = qobject_cast<QAbstractSpinBox *>(widget); spin && !qobject_cast<QDateTimeEdit *>(widget) && !spin->property("_breeze_ng_spin_start").toBool()) {
         spin->setProperty("_breeze_ng_spin_start", true);
         if (QLineEdit *edit = spin->findChild<QLineEdit *>()) {
             QPointer<QLineEdit> field(edit);
