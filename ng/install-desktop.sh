@@ -1099,12 +1099,26 @@ if [ "$DEPS" = 1 ]; then
     elif command -v zypper >/dev/null; then
         # Simulated first: a named install goes to the newest version, and may upgrade Plasma's or KDE Frameworks' own
         # libraries without asking. Then the whole system is updated first, when that is agreed to (asked once on a
-        # terminal; --update-system without questions), or nothing is installed
+        # terminal; --update-system without questions), and the step is simulated again: what would still upgrade or
+        # remove something is not installed
         ZYP_ASKED=0
+        zyp_plan() { # packages; into "plan": what installing them would upgrade or remove. Fails when it cannot be known
+            local out status=0
+            out=$($SUDO env LC_ALL=C zypper --non-interactive install --dry-run "$@" 2>&1) || status=$?
+            # (read whatever the status is: with one repository out of reach it is 106, and the plan is good)
+            plan=$(grep -iE -A2 "going to be (upgraded|downgraded|removed)" <<<"$out") || plan=""
+            # (from 100 on zypper's status is news, not a failure)
+            if [ -z "$plan" ] && [ "$status" -ge 1 ] && [ "$status" -lt 100 ]; then
+                warn "zypper could not work out how to install these (status $status; nothing was changed):"
+                tail -n 12 <<<"$out" | sed 's/^/      /'
+                PKGS_WHY=unknown
+                return 1
+            fi
+        }
         zyp_safe() {
-            local plan update=up
+            local plan="" update=up
             PKGS_WHY=""
-            plan=$($SUDO env LC_ALL=C zypper --non-interactive install --dry-run "$@" 2>&1 | grep -iE -A2 "going to be (upgraded|downgraded|removed)") || plan=""
+            zyp_plan "$@" || return 1
             if [ -n "$plan" ]; then
                 warn "installing these would upgrade or remove packages of your system:"
                 printf '%s\n' "$plan" | sed -n '1,12s/^/      /p'
@@ -1112,14 +1126,22 @@ if [ "$DEPS" = 1 ]; then
                 if { [ -n "$TTY" ] && [ "$YES" = 0 ] && [ "$ZYP_ASKED" = 0 ] && ZYP_ASKED=1 && ask "  Update the whole system first (zypper $update)?" y; } \
                     || { [ -z "$TTY" ] && [ "${UPDATE_SYSTEM:-0}" = 1 ] && [ "$ZYP_ASKED" = 0 ] && ZYP_ASKED=1; }; then
                     # (from 100 on zypper's status is news, a restart is needed for one, not a failure)
-                    $SUDO zypper --non-interactive "$update" || [ $? -ge 100 ] || return 1
+                    $SUDO zypper --non-interactive "$update" || [ $? -ge 100 ] || { warn "the system could not be updated (see above): nothing was installed"; return 1; }
+                    zyp_plan "$@" || return 1
+                    if [ -n "$plan" ]; then
+                        PKGS_WHY=declined
+                        warn "nothing was installed: with the system updated, these would still upgrade or remove packages:"
+                        printf '%s\n' "$plan" | sed -n '1,12s/^/      /p'
+                        return 1
+                    fi
                 else
                     PKGS_WHY=declined
                     warn "nothing was installed: update the system (sudo zypper $update) and run this again"
                     return 1
                 fi
             fi
-            $SUDO zypper install -y "$@"
+            # (installed, with news: a restart is needed, a repository was out of reach, a package's own script failed)
+            $SUDO zypper install -y "$@" || case $? in 102|103|106|107) return 0 ;; *) return 1 ;; esac
         }
         zyp_safe git cmake gcc-c++ extra-cmake-modules python3 poppler-tools qt6-multimedia-devel qt6-svg-devel ImageMagick ffmpeg \
             || { warn "some build tools were not installed"; DEPS_MISSING=1; }
