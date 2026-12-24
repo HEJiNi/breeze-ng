@@ -1067,8 +1067,23 @@ void Style::polish(QApplication *application)
         auto apply = [] {
             QFont font = QApplication::font();
             if (!(font.styleStrategy() & QFont::NoSubpixelAntialias)) {
+                // (setting the application's font drops the fonts of single classes, the menus' and the tool bars' of
+                // KDE's Fonts page among them: those that differ are set again after it. Qt has no list of them: these
+                // are the classes the platform theme gives a font)
+                QList<QPair<const char *, QFont>> own;
+                for (const char *name : {"QMenu", "QMenuBar", "QMenuItem", "QMessageBox", "QMessageBoxLabel", "QTipLabel", "QStatusBar", "QTitleBar", "QMdiSubWindowTitleBar",
+                                         "QDockWidgetTitle", "QPushButton", "QCheckBox", "QRadioButton", "QToolButton", "QAbstractItemView", "QListView", "QHeaderView", "QListBox",
+                                         "QComboMenuItem", "QComboLineEdit", "QSmallFont", "QMiniFont"}) {
+                    if (QFont other = QApplication::font(name); other != font) {
+                        other.setStyleStrategy(QFont::StyleStrategy(other.styleStrategy() | QFont::NoSubpixelAntialias));
+                        own.append({name, other});
+                    }
+                }
                 font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
                 QApplication::setFont(font);
+                for (const auto &[name, other] : std::as_const(own)) {
+                    QApplication::setFont(other, name);
+                }
             }
         };
         QTimer::singleShot(0, application, apply);
