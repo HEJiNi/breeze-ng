@@ -25,6 +25,9 @@
 # it off by itself, and says so. By hand: Ctrl+Alt+F3, log in there, "~/.local/qt-ng/qt-ng off" (or delete
 # ~/.config/plasma-workspace/env/qt-ng.sh), then Ctrl+Alt+F1 or F2, or restart. None of this needs Qt.
 #
+# A program that brings a Qt 6 of its own (some from their maker's site, some in Python) may not start while this is on:
+# the session's libraries come before its own. Start it with "env -u LD_LIBRARY_PATH program", or switch this off.
+#
 # Environment: JOBS (parallel jobs, default half the processors), SRC (sources and build, default ~/.local/src/qt-ng;
 # a folder of its own, emptied after the build), QT_NG_KEEP=1 (keep that folder).
 set -uo pipefail
@@ -67,6 +70,9 @@ stamp() {
         [ "$t" -gt 86400 ] || sha256sum "$f"
     done
 }
+# "off", a check in the background and a login may come at the same moment: whoever changes the links does it alone, and
+# looks under the lock whether they are still wanted. (in a shell of its own, so nothing started later keeps the lock)
+under_lock() { { ( flock -w 5 9 && "$@" ) 9>"$PREFIX/.lock"; } 2>/dev/null; }
 built_for_this() { [ -s "$PREFIX/for" ] && [ -e "$PREFIX/lib/$GUI" ] && [ "$(stamp)" = "$(cat "$PREFIX/for")" ]; }
 
 # another Qt Gui ahead of the system's in this session (somebody's own build): that one is left in peace
@@ -92,9 +98,13 @@ link_on() {
 }
 link_off() { rm -f "${ACTIVE:?}/${GUI:?}" "${ACTIVE:?}/${WAY:?}" "${ACTIVE:?}"/.lib*; }
 
+follow() { # the links as they are to be now (under the lock); fails when they are not to be there
+    if built_for_this && [ ! -e "$PREFIX/off" ] && [ -r "$ENVFILE" ]; then link_on; else link_off; return 1; fi
+}
+
 switch_off() { # reason: kept off until "on", and told at the next desktop
-    link_off
     printf '%s: %s\n' "$(date '+%Y-%m-%d %H.%M')" "$1" >"$PREFIX/off"
+    under_lock link_off || link_off
     rm -f "${PREFIX:?}/trying"
 }
 
@@ -507,8 +517,8 @@ build() {
 
     # Beside the old ones, then swapped: running programs keep the files they have loaded. The mark of the Qt it was
     # built for comes last, and while it is away nothing of ours is used
-    link_off
     rm -rf "${PREFIX:?}/for" "${PREFIX:?}/lib.old"
+    under_lock link_off || link_off
     { [ ! -e "$PREFIX/lib" ] || mv -T "$PREFIX/lib" "$PREFIX/lib.old"; } && mv -T "$new" "$PREFIX/lib" || die "the libraries could not be put in $PREFIX/lib"
     rm -rf "${PREFIX:?}/lib.old"
     if [ "$HERE" != "$PREFIX" ]; then
@@ -520,11 +530,11 @@ build() {
     printf '%s\n' "$FROM" >"$PREFIX/source"
     printf '%s\n' "$started" >"$PREFIX/for"
     # (built again while it was on: in use again, for the programs started from now)
-    [ -r "$ENVFILE" ] && [ ! -e "$PREFIX/off" ] && link_on
+    under_lock follow
     [ "${QT_NG_KEEP:-0}" = 1 ] || drop_src
     say "installed in $PREFIX (Qt $VERSION)"
 }
-refuse() { rm -rf "${PREFIX:?}/lib.new"; die "not installed: $1"; }
+refuse() { rm -rf "${PREFIX:?}/lib.new"; rmdir "$PREFIX" 2>/dev/null; die "not installed: $1"; }
 
 # ---- the commands ---------------------------------------------------------------------------------------------------
 
@@ -553,7 +563,7 @@ END
     say "on: log out and in" ;;
 off)
     rm -f "${ENVFILE:?}" "${PREFIX:?}/trying"
-    link_off
+    under_lock link_off || link_off
     say "off: programs started from now use the distribution's Qt, the desktop from the next login" ;;
 login)
     # (nothing here may keep the login waiting or fail it: at worst the libraries are not used)
@@ -567,10 +577,12 @@ login)
     fi
     if ! built_for_this || other_qt >/dev/null; then link_off; exit 1; fi
     date >"$PREFIX/trying" || exit 1 # (a full disk: without the mark there is no way back)
-    link_on || { rm -f "${PREFIX:?}/trying"; exit 1; }
+    under_lock follow || { link_off; rm -f "${PREFIX:?}/trying"; exit 1; }
     aside qt-ng-stayed -- stayed || alone stayed
     # (Qt updated while the desktop is running: programs started afterwards must not get ours with it)
-    aside qt-ng-watch --path-property=PathChanged="$(libdir)" -- check || alone watch
+    # (an update writes hundreds of files there: with systemd's usual limits on how often a unit starts, five in ten
+    # seconds, the watch failed in the middle of it and was gone for the rest of the session)
+    aside qt-ng-watch --path-property=PathChanged="$(libdir)" --path-property=TriggerLimitIntervalSec=0 --property=StartLimitIntervalSec=0 -- check || alone watch
     exit 0 ;;
 stayed)
     # the login is good when the shell and KWin have been the same processes for a minute and a half
@@ -585,7 +597,13 @@ stayed)
     switch_off "the desktop did not come up, or kept restarting"
     rm -f "${PREFIX:?}/told" ;;
 check)
-    if built_for_this && [ ! -e "$PREFIX/off" ] && [ -r "$ENVFILE" ]; then link_on; else link_off; fi ;;
+    # (once more when Qt changed meanwhile: a change that comes while this runs does not start it again)
+    while :; do
+        seen=$(stamp)
+        under_lock follow || link_off
+        sleep 1
+        [ "$(stamp)" = "$seen" ] && break
+    done ;;
 watch)
     while [ -e "$ENVFILE" ] && { [ "$SECONDS" -lt 420 ] || [ -n "$(desktop_pids)" ]; }; do "$0" check; sleep 20; done ;;
 tell)
@@ -608,7 +626,8 @@ remove)
         timeout 5 systemctl --user stop qt-ng-watch.path qt-ng-watch.service qt-ng-stayed.service qt-ng-tell.timer >/dev/null 2>&1
     fi
     drop_src
+    under_lock link_off # (waits for a check that is at work: it would make the folder again)
     rm -rf "${PREFIX:?}" || die "$PREFIX could not be removed"
     say "removed: programs started from now use the distribution's Qt, the desktop from the next login" ;;
-*) sed -n '5,30p' "$HERE/qt-ng" | sed 's/^# \{0,1\}//'; [ -z "${1:-}" ] || exit 2 ;;
+*) sed -n '5,32p' "$HERE/qt-ng" | sed 's/^# \{0,1\}//'; [ -z "${1:-}" ] || exit 2 ;;
 esac

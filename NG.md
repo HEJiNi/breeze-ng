@@ -348,8 +348,9 @@ With Glass and Aurora Glass a window that mixes ordinary controls with Qt Quick 
 out grey instead of see-through, and a window that turns to glass after it was made can show old content behind it on
 Wayland. Both are in Qt, and two small patches ([ng/qt](ng/qt)) put them right. The rest of the desktop works without.
 
-[`ng/qt-ng`](ng/qt-ng) builds only the two libraries concerned, Qt Gui and the Wayland client, from the very source package
-of the Qt that is installed and with the same features; compares them with the system's (name, symbols, features), tries
+[`ng/qt-ng`](ng/qt-ng) builds only the two libraries concerned, Qt Gui and the Wayland client, from the source package
+of the very Qt that is installed (from Qt's own release of that version where the package cannot be had: `status` says
+which) and with the same features; compares them with the system's (name, symbols, features), tries
 them with a small program, and only then puts them in `~/.local/qt-ng`. It takes a quarter of an hour or more and 3 GB
 while it builds. The session loads them from the next login, and
 
@@ -357,6 +358,10 @@ while it builds. The session loads them from the next login, and
   run the installer once more;
 - a login that does not stay up for a minute and a half with them switches them off by itself, and says so;
 - by hand: `~/.local/qt-ng/qt-ng off`, `on`, `status`, `remove`; from a text console too (Ctrl+Alt+F3).
+
+One limit: the session's libraries come before those a program brings with it. A program with a Qt 6 of its own (some
+downloaded from their maker's site, some in Python) may not start while the correction is on: start it with
+`env -u LD_LIBRARY_PATH program`, or switch the correction off.
 
 It is new, tried on a few machines, and off until you tick it.
 
