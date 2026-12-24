@@ -3208,8 +3208,8 @@ bool Style::eventFilter(QObject *object, QEvent *event)
             // the cards of a Qt Quick view inside this window (System Settings' pages made of a list): see ngQuickCardsChanged
             const auto children = widget->findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
             for (const QWidget *child : children) {
-                QObject *shown = child->property("_breeze_ng_quick_cards_window").value<QObject *>();
-                if (!shown || !child->isVisible() || static_cast<QWindow *>(shown)->size() != child->size()) {
+                const QPointer<QObject> shown = child->property("_breeze_ng_quick_cards_window").value<QPointer<QObject>>();
+                if (!shown || !child->isVisible() || static_cast<QWindow *>(shown.data())->size() != child->size()) {
                     continue;
                 }
                 const QVariantList rects = shown->property("_breeze_ng_quick_cards").toList();
@@ -12454,19 +12454,37 @@ QList<QRect> Breeze::Style::ngFormCards(const QWidget *widget) const
     return cards;
 }
 
+// whether a window is the one a Qt Quick view (QQuickWidget) draws in off screen. The style does not link Qt Quick Widgets:
+// QQuickWidget::quickWindow() is looked up in the library the view itself comes from. Should it not be there, the view on
+// screen of the window's size, as ngGlassQuick
+static bool ngIsWindowOf(const QWidget *view, const QWindow *window)
+{
+    using QuickWindow = QWindow *(*)(const QWidget *);
+    static const QuickWindow quickWindow = [] {
+        void *library = dlopen("libQt6QuickWidgets.so.6", RTLD_LAZY | RTLD_NOLOAD);
+        return library ? reinterpret_cast<QuickWindow>(dlsym(library, "_ZNK12QQuickWidget11quickWindowEv")) : nullptr;
+    }();
+    return quickWindow ? quickWindow(view) == window : view->isVisible() && view->size() == window->size();
+}
+
 void Breeze::Style::ngQuickCardsChanged(QObject *window)
 {
     auto *shown = qobject_cast<QWindow *>(window);
     if (!shown) {
         return;
     }
-    // which view is it? (as ngGlassQuick: the style does not link Qt Quick Widgets, the view whose size is the window's)
+    // which view is it? Views of one size in a stack each have their own window: the one asked by its size alone showed
+    // another's cards. (A QPointer: the window may go before a view that holds it)
+    QWidget *view = nullptr;
     const auto widgets = QApplication::allWidgets();
-    for (QWidget *view : widgets) {
-        if (!view->inherits("QQuickWidget") || view->size() != shown->size() || !view->parentWidget()) {
-            continue;
+    for (QWidget *widget : widgets) {
+        if (widget->inherits("QQuickWidget") && widget->parentWidget() && ngIsWindowOf(widget, shown)) {
+            view = widget;
+            break;
         }
-        view->setProperty("_breeze_ng_quick_cards_window", QVariant::fromValue<QObject *>(window));
+    }
+    if (view) {
+        view->setProperty("_breeze_ng_quick_cards_window", QVariant::fromValue(QPointer<QObject>(window)));
         QWidget *host = view->parentWidget();
         if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
             qWarning("breeze-ng kcm style: %d cards for a view %dx%d at %d,%d in %s", int(window->property("_breeze_ng_quick_cards").toList().size()), view->width(), view->height(), view->x(), view->y(),

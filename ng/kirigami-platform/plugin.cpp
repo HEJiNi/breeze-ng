@@ -1431,7 +1431,16 @@ private:
         }
         window->setProperty("_breeze_ng_quick_cards", rects);
         if (QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>()) {
-            QMetaObject::invokeMethod(style, "ngQuickCardsChanged", Qt::QueuedConnection, Q_ARG(QObject *, window));
+            // (the window kept by a QPointer: a view that goes away takes its cards first, which come here, and its
+            // window right after, before the queued call)
+            QMetaObject::invokeMethod(
+                style,
+                [style, shown = QPointer<QQuickWindow>(window)] {
+                    if (shown) {
+                        QMetaObject::invokeMethod(style, "ngQuickCardsChanged", Qt::DirectConnection, Q_ARG(QObject *, shown.data()));
+                    }
+                },
+                Qt::QueuedConnection);
         }
     }
 
