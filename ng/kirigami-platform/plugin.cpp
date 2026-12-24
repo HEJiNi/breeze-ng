@@ -1194,7 +1194,8 @@ public:
                             continue;
                         }
                         area = area.united(child->mapRectToItem(host, QRectF(0, 0, child->width(), child->height())));
-                        if (depth < 6) {
+                        // (not into what clips or scrolls: a list inside a form is as tall as its view, not as its rows)
+                        if (depth < 6 && !child->clip() && !child->inherits("QQuickFlickable")) {
                             take(child, depth + 1);
                         }
                     }
