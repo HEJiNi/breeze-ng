@@ -467,6 +467,18 @@ void Helper::renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, c
     Q_UNUSED(palette)
 }
 
+QColor Helper::auroraPageCardColorAt(const QPalette &palette, qreal t) const
+{
+    QColor top(255, 255, 255, 115), bottom(255, 255, 255, 56);
+    if (isDark(palette)) {
+        top = palette.color(QPalette::Active, QPalette::Window).darker(125);
+        bottom = top.darker(150);
+        top.setAlpha(120);
+        bottom.setAlpha(100);
+    }
+    return KColorUtils::mix(top, bottom, qBound(0.0, t, 1.0));
+}
+
 void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow, qreal radius, bool light) const
 {
     // The card of Plasma's popups (the Kirigami plugin's PlasmaCard: the networks' list, his model of 2026-12-21): a
@@ -485,19 +497,15 @@ void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const Q
         fill.setColorAt(1.0, QColor(255, 255, 255, 18));
         edge = QColor(255, 255, 255, 34);
     } else if (isDark(palette)) {
-        QColor top = palette.color(QPalette::Active, QPalette::Window).darker(125);
-        QColor bottom = top.darker(150);
-        top.setAlpha(120);
-        bottom.setAlpha(100);
-        fill.setColorAt(0.0, top);
-        fill.setColorAt(1.0, bottom);
+        fill.setColorAt(0.0, auroraPageCardColorAt(palette, 0.0));
+        fill.setColorAt(1.0, auroraPageCardColorAt(palette, 1.0));
         edge = QColor(255, 255, 255, 22);
     } else {
         // (2026-12-21, each container a step less see-through than what holds it: the window's glass, then the card,
         // then the controls on it. The card a third of the way, 45 % at the top to 22 %; it was 33 % to 10 %, hardly
         // a step above the glass under it, with the controls at 94 % far above both)
-        fill.setColorAt(0.0, QColor(255, 255, 255, 115));
-        fill.setColorAt(1.0, QColor(255, 255, 255, 56));
+        fill.setColorAt(0.0, auroraPageCardColorAt(palette, 0.0));
+        fill.setColorAt(1.0, auroraPageCardColorAt(palette, 1.0));
         edge = QColor(255, 255, 255, 150);
     }
     const qreal round = qMin(radius, 10.0);
@@ -1208,7 +1216,7 @@ QColor Helper::messageTint(const QWidget *message) const
     return tint;
 }
 
-bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *panels, const QWidget **widgetOut, const QWidget **windowOut) const
+bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *panels, const QWidget **widgetOut, const QWidget **windowOut, const QRectF &cleared) const
 {
     if (!painter || !painter->device() || painter->device()->devType() != QInternal::Widget) {
         return false;
@@ -1219,6 +1227,7 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
         return false;
     }
     *base = alphaColor(window->palette().color(QPalette::Window), windowSheetAlpha());
+    const QPoint centre = (cleared.isValid() ? painter->transform().mapRect(cleared) : QRectF(widget->rect())).center().toPoint();
     // a control inside a tab page or a group box sits on that panel, not on the bare window: what lies under it is the
     // window sheet with the panel's fill over it (clearing to the bare sheet would punch a hole in the panel)
     const QWidget *child = widget;
@@ -1229,7 +1238,17 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
             // that slides from entry to entry piled up at every frame into a solid block over the text.
             if (scrollArea->viewport() && scrollArea->viewport()->property("_breeze_ng_unfilled").toBool() && !scrollArea->autoFillBackground()) {
                 if (scrollArea->property("_breeze_ng_veil").toBool()) {
-                    panels->prepend(auroraVeilColor(scrollArea->palette(), false));
+                    // (the frame of a list, a tree or a table is the page card, Style::drawFramePrimitive; one that fills
+                    // its window has no frame and stands on the glass)
+                    const auto view = qobject_cast<const QAbstractItemView *>(scrollArea);
+                    if (_aurora && view && !view->property(PropertyNames::sidePanelView).toBool() && !view->property(PropertyNames::bordersSides).isValid()) {
+                        if (view->frameWidth() <= 0) {
+                            continue;
+                        }
+                        panels->prepend(auroraPageCardColorAt(scrollArea->palette(), widget->mapTo(scrollArea, centre).y() / qreal(qMax(1, scrollArea->height()))));
+                    } else {
+                        panels->prepend(auroraVeilColor(scrollArea->palette(), false));
+                    }
                 }
                 continue;
             }
@@ -1263,7 +1282,7 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
             // fields became pills, the dark slot and a whiter sheet, made a square patch round the hover's pill: a
             // button with a dark edge on a dark scheme, 2026-12-18)
             const QPalette &own = parent->palette();
-            panels->prepend(!_aurora ? inputBackground(own) : isDark(own) ? alphaColor(ink(own), 0.09) : QColor(255, 255, 255, 178));
+            panels->prepend(!_aurora ? inputBackground(own) : isDark(own) ? alphaColor(ink(own), 0.09) : auroraControlFrost(own, NgControlFrost));
             continue;
         }
         if (_aurora && parent->inherits("QDockWidget") && !static_cast<const QDockWidget *>(parent)->isFloating()) {
@@ -1291,6 +1310,17 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
                 panels->insert(1, relief);
             }
             continue;
+        }
+        if (_aurora && parent->property("_breeze_ng_form_host").toBool()) {
+            // a page of widgets with its forms on cards (Style::ngFormCards): the card the control stands on, if any
+            const QPoint at = widget->mapTo(parent, centre);
+            const auto cards = parent->property("_breeze_ng_form_cards").value<QList<QRect>>();
+            for (const QRect &card : cards) {
+                if (card.contains(at)) {
+                    panels->prepend(auroraPageCardColorAt(parent->palette(), (at.y() - card.top()) / qreal(card.height())));
+                    break;
+                }
+            }
         }
         if (parent->inherits("QTabWidget") && child->inherits("QTabBar")) {
             continue; // the tab bar is beside the panel of its tab widget, not on it
@@ -1360,7 +1390,7 @@ void Helper::clearUnder(QPainter *painter, const QRectF &rect) const
         QList<QColor> panels;
         const QWidget *widget = nullptr;
         const QWidget *window = nullptr;
-        if (!glassLayers(painter, &base, &panels, &widget, &window)) {
+        if (!glassLayers(painter, &base, &panels, &widget, &window, rect)) {
             return;
         }
         painter->save();

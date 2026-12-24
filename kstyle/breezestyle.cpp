@@ -3207,6 +3207,10 @@ bool Style::eventFilter(QObject *object, QEvent *event)
 
         if (event->type() == QEvent::Paint && widget->property("_breeze_ng_form_host").toBool() && _helper->isAurora()) {
             const QList<QRect> cards = ngFormCards(widget);
+            // (for Helper::glassLayers: what is cleared under a control of the form is laid with the card in it)
+            if (widget->property("_breeze_ng_form_cards").value<QList<QRect>>() != cards) {
+                widget->setProperty("_breeze_ng_form_cards", QVariant::fromValue(cards));
+            }
             if (!cards.isEmpty()) {
                 QPainter painter(widget);
                 painter.setClipRegion(static_cast<QPaintEvent *>(event)->region());

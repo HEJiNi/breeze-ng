@@ -216,6 +216,8 @@ public:
     //* tinge of the accent, no gradient (a gradient of a few levels of alpha showed bands), a light hairline and the
     //* panels' soft shadow, radius 14. \a shadow false: the card alone (the caller lays the shadows first)
     void renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow = true, qreal radius = 14, bool light = false) const;
+    //* the colour of that card at a height \a t (0 top, 1 bottom), for what is cleared and laid again on it
+    QColor auroraPageCardColorAt(const QPalette &palette, qreal t) const;
     void renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, const QPalette &palette) const;
     bool auroraFullSelection() const;
 
@@ -578,7 +580,8 @@ private:
     bool _aurora = false; // Breeze NG
     bool _bareGlass = false; // Breeze NG: no blur behind the windows, see setBareGlass()
     bool _auroraLight = false; // Breeze NG: the lighter glass of "Breeze NG Aurora Light"
-    bool glassLayers(const QPainter *painter, QColor *base, QList<QColor> *panels, const QWidget **widget, const QWidget **window) const;
+    //* (\a cleared: the part of the widget the layers are for, the whole widget when it is not valid)
+    bool glassLayers(const QPainter *painter, QColor *base, QList<QColor> *panels, const QWidget **widget, const QWidget **window, const QRectF &cleared = QRectF()) const;
 
     //* event filter
     PaletteChangedEventFilter *_eventFilter;
