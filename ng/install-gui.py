@@ -7,6 +7,7 @@ A small wizard on top of install-desktop.sh (which does the work): pick the part
 It draws itself (Fusion + its own colours), because the theme it installs is not there yet.
 Start it with install-gui.sh, which finds a Python with Qt bindings and falls back to the text installer.
 """
+import glob
 import os
 import re
 import shutil
@@ -138,7 +139,7 @@ TEXT = {
                "Due effetti: chi si avvia mostra subito la forma della finestra, le barre del titolo la continuano"),
     "kwin_no": ("Wayland sessions only: not available in this one", "Solo nelle sessioni Wayland: non disponibile in questa"),
     "settings": ("Settings NG", "Impostazioni NG"),
-    "settings_no": ("Needs Plasma 6.8 or later: this system has Plasma %s", "Richiede Plasma 6.8 o successivo: questo sistema ha Plasma %s"),
+    "too_old": ("Needs %s or later: this system has %s", "Richiede %s o successivo: questo sistema ha %s"),
     "settings_d": ("System Settings reorganised: nine categories, a home page and redrawn pages",
                    "Le Impostazioni di sistema riorganizzate: nove categorie, una home e pagine ridisegnate"),
     "monitor": ("System Monitor NG", "Monitor di sistema NG"),
@@ -148,7 +149,6 @@ TEXT = {
     "menu": ("Menu NG", "Menu NG"),
     "menu_d": ("An application menu for the panel: pinned programs, last files, plain groups, one search",
                "Un menu delle applicazioni per il pannello: programmi fissati, ultimi file, gruppi chiari, una sola ricerca"),
-    "menu_no": ("Needs KDE Frameworks 6.33 or later: this system has %s", "Richiede KDE Frameworks 6.33 o successivo: questo sistema ha %s"),
     "qt": ("Corrected Qt", "Qt corretta"),
     "qt_d": ("Your distribution's Qt with two corrections for see-through windows. A long build",
              "La Qt della tua distribuzione con due correzioni per le finestre trasparenti. Compilazione lunga"),
@@ -156,16 +156,20 @@ TEXT = {
     "qt_no_image": ("Not available on an image-based system", "Non disponibile su un sistema a immagine"),
     "qt_n": ("With the glass looks some windows, the ones that mix ordinary controls with Qt Quick pages, come out grey instead of see-through, or show "
              "old content through the glass. Two small corrections to Qt put that right.\n\n"
-             "This part builds Qt's drawing library and its Wayland part again, from your distribution's own source package: it takes a quarter of an hour or more, "
+             "This part builds Qt's drawing library and its Wayland part again, from your distribution's own source package (from Qt's own release where that cannot be had): it takes a quarter of an hour or more, "
              "and 3 GB of disk while it works. The result stays in your home folder; the system's Qt is not touched.\n\n"
              "After every update of Qt the system's own is used again, until you run this installer once more. If a login does not stay up with "
-             "it, it switches itself off. It is new, tried on a few machines.",
+             "it, it switches itself off. It is new, tried on a few machines.\n\n"
+             "A program that brings a Qt 6 of its own (some downloaded from their maker's site, some in Python) may not start while this is on. "
+             "Start it with: env -u LD_LIBRARY_PATH program",
              "Con gli aspetti a vetro alcune finestre, quelle che mescolano controlli normali e pagine Qt Quick, vengono grigie invece che trasparenti, oppure "
              "mostrano contenuti vecchi attraverso il vetro. Due piccole correzioni a Qt sistemano la cosa.\n\n"
-             "Questa parte ricompila la libreria di disegno di Qt e la sua parte per Wayland, dal pacchetto sorgente della tua distribuzione: ci vuole un quarto d'ora o più, "
+             "Questa parte ricompila la libreria di disegno di Qt e la sua parte per Wayland, dal pacchetto sorgente della tua distribuzione (dalla versione pubblicata da Qt dove non è disponibile): ci vuole un quarto d'ora o più, "
              "e 3 GB di disco mentre lavora. Il risultato resta nella tua home; la Qt di sistema non viene toccata.\n\n"
              "Dopo ogni aggiornamento di Qt si torna a usare quella di sistema, finché non riesegui questo installer. Se un accesso non resta in piedi, "
-             "si spegne da sola. È nuova, provata su poche macchine."),
+             "si spegne da sola. È nuova, provata su poche macchine.\n\n"
+             "Un programma che si porta dietro una sua Qt 6 (alcuni scaricati dal sito di chi li fa, alcuni in Python) può non avviarsi mentre questa è attiva. "
+             "Avvialo con: env -u LD_LIBRARY_PATH programma"),
     "fsevents": ("In real time", "In tempo reale"),
     "fsevents_d": ("Sees what changes anywhere in the home, also with every program closed", "Vede cosa cambia in tutta la home, anche a programmi chiusi"),
     "fsevents_no_kernel": ("Not available here: this kernel does not offer what it needs (fanotify, Linux 5.13 or later)",
@@ -549,7 +553,6 @@ class Combo(QComboBox):
 #   ("p", ((x, y), ...), colour, width)            a line through points
 def version_of(library):
     """An installed library's version, from its file name (libPlasma.so.6.x.y); "" when it is not found."""
-    import glob
     for path in glob.glob("/usr/lib*/%s.so.[0-9]" % library) + glob.glob("/usr/lib/*/%s.so.[0-9]" % library):
         name = os.path.basename(os.path.realpath(path))
         if name.startswith(library + ".so."):
@@ -569,10 +572,17 @@ def not_here():
     them out (the same numbers are in install-desktop.sh, CANNOT); said here, on the tile, not only in the log."""
     no = {}
     plasma, frameworks, qt = version_of("libPlasma"), version_of("libKF6CoreAddons"), version_of("libQt6Core")
-    if older_than(plasma, (6, 8)):
-        no["settings"] = t("settings_no") % plasma
-    if older_than(frameworks, (6, 33)):
-        no["menu"] = t("menu_no") % frameworks
+
+    def needs(parts, *lowest):
+        for name, have, version in lowest:
+            if older_than(have, version):
+                for part in parts:
+                    no.setdefault(part, t("too_old") % ("%s %d.%d" % ((name,) + version), have))
+
+    needs(("settings",), ("Plasma", plasma, (6, 8)), ("Qt", qt, (6, 11)), ("KDE Frameworks", frameworks, (6, 30)))
+    needs(("menu",), ("KDE Frameworks", frameworks, (6, 33)))
+    # (NEED_QT and NEED_KF there: every part that is built, which is all but the icons)
+    needs([part for part in ART if part != "icons"], ("Qt", qt, (6, 10)), ("KDE Frameworks", frameworks, (6, 23)))
     if os.path.exists("/run/ostree-booted"):
         no["qt"] = t("qt_no_image")
     elif older_than(qt, (6, 10)) or not older_than(qt, (6, 13)):
@@ -898,11 +908,46 @@ def label(text, name=None, wrap=True):
     return lab
 
 
-def installed():
-    """Something of the NG desktop in the home folder (what --uninstall removes)."""
+# What each part leaves on the disk (the keys of install-desktop.sh --only), in the home folder unless it is a whole path:
+# the launchers and the links too, which stay when a part's own folder was deleted by hand, and which --uninstall removes
+ON_DISK = (
+    ("dolphin", (".local/dolphin-ng",)),
+    ("breeze", (".local/breeze-ng",)),
+    ("icons", tuple(".local/share/icons/" + name for name in ("NeoLine", "NeoLine-White", "NeoLine-Yellow", "NeoLine-Accent-Light", "NeoLine-Accent-Dark",
+                                                              "Aurora-Filo", "Aurora-Vetro", "Aurora-Gemma", "Aurora-Pieno", "Aurora-Velo"))),
+    ("dialog", (".local/dialog-ng",)),
+    ("recent", (".local/ng-recent",)),
+    ("kwin", (".local/kwin-ng", ".local/ng-launch")),
+    ("settings", (".local/settings-ng", ".local/share/applications/org.ng.settings.desktop")),
+    ("monitor", (".local/system-monitor-ng",)),
+    ("menu", (".local/menu-ng", ".config/plasma-workspace/env/menu-ng.sh")),
+    ("qt", (".local/qt-ng/qt-ng",)),
+    ("fsevents", ("/usr/local/libexec/ng-fseventsd", "/etc/systemd/system/ng-fsevents.service")),
+    ("transcribe", (".local/share/ng-transcribe", ".local/src/whisper.cpp")),
+)
+
+
+def left_behind(part):
+    """What a part leaves that is ours only if it leads into the part's own folder (the same tests as --uninstall)."""
     home = os.path.expanduser("~")
-    return any(os.path.exists(os.path.join(home, p)) for p in (".local/breeze-ng", ".local/dolphin-ng", ".local/dialog-ng", ".local/ng-recent", ".local/ng-launch", ".local/kwin-ng", ".local/settings-ng", ".local/system-monitor-ng", ".local/menu-ng", ".local/qt-ng", ".local/share/icons/NeoLine")) \
-        or os.path.exists("/usr/local/libexec/ng-fseventsd")
+    if part == "settings":
+        # (links to a folder that may be gone: they are read, not followed)
+        units = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "systemd", "user")
+        links = [os.path.join(units, "ng-settings-history.service")] + glob.glob(os.path.join(glob.escape(units), "*.wants", "ng-settings-history.service"))
+        own = tuple(os.path.join(one, ".local/settings-ng/") for one in (home, os.path.realpath(home)))
+        return os.path.islink(os.path.join(home, ".local/share/ng-settings")) or any(os.path.islink(link) and os.readlink(link).startswith(own) for link in links)
+    if part == "monitor":
+        try:
+            with open(os.path.join(home, ".local/share/applications/org.ng.systemmonitor.desktop"), encoding="utf-8", errors="replace") as launcher:
+                return ".local/system-monitor-ng/bin/ng-system-monitor" in launcher.read()
+        except OSError:
+            return False
+    return False
+
+
+def installed_parts():
+    home = os.path.expanduser("~")
+    return [part for part, paths in ON_DISK if any(os.path.lexists(os.path.join(home, path)) for path in paths) or left_behind(part)]
 
 
 class Installer(QWidget):
@@ -1021,19 +1066,21 @@ class Installer(QWidget):
         wayland = os.environ.get("XDG_SESSION_TYPE", "") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
         service_tags = (("tag_unavailable", "tagsys"),) if self.fsevents_no else (("tag_optional", "tag"), ("tag_system", "tagsys"))
         no = self.no = not_here()
-        ours = lambda key: (key, (("tag_unavailable", "tagsys"),) if key in no else (("tag_new", "tagnew"), ("tag_home", "tag")), None)
+        ours = lambda key: (key, (("tag_new", "tagnew"), ("tag_home", "tag")), None)
         tiles = (("dolphin", (("tag_home", "tag"),), None), ("breeze", (("tag_recommended", "tagrec"), ("tag_home", "tag")), None), ("icons", (("tag_home", "tag"),), None),
                  ("dialog", (("tag_home", "tag"),), None), ("recent", (("tag_new", "tagnew"), ("tag_home", "tag")), None),
                  ("kwin", (("tag_new", "tagnew"), ("tag_home", "tag")) if wayland else (("tag_unavailable", "tagsys"),), None),
                  ours("settings"), ours("monitor"), ours("menu"),
                  ("fsevents", service_tags, None),
-                 ("qt", (("tag_unavailable", "tagsys"),) if "qt" in no else (("tag_optional", "tag"), ("tag_home", "tag")), None),
+                 ("qt", (("tag_optional", "tag"), ("tag_home", "tag")), None),
                  ("effects", (("tag_recommended", "tagrec"), ("tag_third", "tagsys"), ("tag_system", "tagsys")), "third_effects"),
                  ("transcribe", (("tag_third", "tagsys"), ("tag_size", "tag")), "third_transcribe"))
         grid = QGridLayout(); grid.setSpacing(12)
         self.parts = {}
         self.tiles = {}
         for n, (key, tags, third) in enumerate(tiles):
+            if key in no:
+                tags = (("tag_unavailable", "tagsys"),)
             tile = Tile(key, tags, third)
             tile.box.setChecked(key not in ("fsevents", "qt", "effects", "transcribe"))  # the service, the corrected Qt, the effects and the transcription are opt-in
             if key == "kwin" and not wayland:
@@ -1086,10 +1133,12 @@ class Installer(QWidget):
         recent, service = self.parts["recent"], self.parts["fsevents"]
         if (not recent.isChecked() or self.fsevents_no) and service.isChecked():
             service.setChecked(False)
-        service.setEnabled(recent.isChecked() and not self.fsevents_no)
+        service.setEnabled(recent.isChecked() and not self.fsevents_no and "fsevents" not in self.no)
         tile = self.tiles["fsevents"]
         if self.fsevents_no:  # (this computer cannot run it: said on the tile, which stays off)
             tile.text.setText(t("fsevents_no_kernel") if self.fsevents_no == "kernel" else t("fsevents_no_fs") % self.fsevents_no.partition(":")[2])
+        elif "fsevents" in self.no:
+            tile.text.setText(self.no["fsevents"])
         else:
             tile.text.setText(t("fsevents_d") if recent.isChecked() else t("fsevents_needs"))
         tile.follow()
@@ -1306,7 +1355,7 @@ class Installer(QWidget):
         i = self.pages.currentIndex()
         self.back.setVisible(0 < i < 3 and not SETUP)
         self.quit.setVisible(i < 3)  # while installing, the main button itself is Cancel, then Close
-        self.uninstall.setVisible(i == 0 and installed())
+        self.uninstall.setVisible(i == 0 and bool(installed_parts()))
         self.next.setText((t("setup_apply") if SETUP else t("install")) if i == 2 else t("cancel") if i == 3 else t("next"))
         for n, pill in enumerate(self.steps):
             pill.setText(("✓ " if n < i else "") + t("step_names")[n])
@@ -1318,25 +1367,10 @@ class Installer(QWidget):
             self.next.setObjectName(""); self.next.style().unpolish(self.next); self.next.style().polish(self.next)
 
     # ---- the work
-    def installed_parts(self):
-        """The parts that are installed, by what each leaves on the disk (the keys of install-desktop.sh --only)."""
-        home = os.path.expanduser("~")
-        there = lambda *paths: any(os.path.exists(p if p.startswith("/") else os.path.join(home, p)) for p in paths)
-        found = []
-        for key, paths in (("dolphin", (".local/dolphin-ng",)), ("breeze", (".local/breeze-ng",)), ("icons", tuple(".local/share/icons/" + name for name in ("NeoLine", "NeoLine-White", "NeoLine-Yellow", "Aurora-Filo", "Aurora-Vetro",
-                                                                          "Aurora-Gemma", "Aurora-Pieno", "Aurora-Velo"))),
-                           ("dialog", (".local/dialog-ng",)), ("recent", (".local/ng-recent",)), ("kwin", (".local/kwin-ng", ".local/ng-launch")), ("settings", (".local/settings-ng",)), ("monitor", (".local/system-monitor-ng",)),
-                           ("menu", (".local/menu-ng",)), ("qt", (".local/qt-ng",)),
-                           ("fsevents", ("/usr/local/libexec/ng-fseventsd", "/etc/systemd/system/ng-fsevents.service")),
-                           ("transcribe", (".local/share/ng-transcribe", ".local/src/whisper.cpp"))):
-            if there(*paths):
-                found.append(key)
-        return found
-
     def ask_uninstall(self):
         # which parts: every installed one ticked, to take the ticks off what is to stay (2026-12-09, asked for on the
         # store's page: "what do I do to uninstall one modification, like the launch screen?")
-        parts = self.installed_parts()
+        parts = installed_parts()
         ask = QDialog(self)
         ask.setWindowTitle(t("uninstall"))
         v = QVBoxLayout(ask); v.setSpacing(10); v.setContentsMargins(22, 20, 22, 18)
