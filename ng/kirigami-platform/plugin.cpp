@@ -662,6 +662,24 @@ bool isWindowSide(const QQuickItem *item)
     return edge && at.width() > 0 && at.width() <= window->width() * 0.4 && at.height() >= window->height() * 0.5;
 }
 
+// the window's backdrop painted again when an item that may be one of its sidebars is one, or was at the last look: any
+// veiled list or card of a page is asked about, and each repaint is a picture as large as the window
+void repaintSides(QQuickItem *item, const QPointer<QQuickWindow> &window)
+{
+    if (!window || item->window() != window) {
+        return; // (the item has outlived the window, or is shown in another now)
+    }
+    const bool side = isWindowSide(item);
+    if (side || item->property("_breeze_ng_window_side").toBool()) {
+        if (auto backdrop = qobject_cast<QQuickItem *>(window->property("_breeze_ng_backdrop").value<QObject *>())) {
+            backdrop->update();
+        }
+    }
+    if (side != item->property("_breeze_ng_window_side").toBool()) {
+        item->setProperty("_breeze_ng_window_side", side);
+    }
+}
+
 class AuroraBackdrop : public QQuickPaintedItem
 {
 public:
@@ -4879,25 +4897,26 @@ private:
             if (veiled) {
                 if (auto item = qobject_cast<QQuickItem *>(owner.data()); item && item->window() && !item->window()->inherits("QQuickWidgetOffscreenWindow")) {
                     QQuickWindow *itemWindow = item->window();
+                    const bool known = windowSides().contains(itemWindow);
                     auto &sides = windowSides()[itemWindow];
+                    sides.removeAll(QPointer<QQuickItem>()); // (the items of pages gone since)
+                    const QPointer<QQuickWindow> shown(itemWindow);
                     if (!sides.contains(QPointer<QQuickItem>(item))) {
-                        if (sides.isEmpty()) {
+                        if (!known) {
                             QObject::connect(itemWindow, &QObject::destroyed, qApp, [itemWindow] {
                                 windowSides().remove(itemWindow);
                             });
                         }
                         sides.append(QPointer<QQuickItem>(item));
-                        auto repaint = [itemWindow] {
-                            if (auto backdrop = qobject_cast<QQuickItem *>(itemWindow->property("_breeze_ng_backdrop").value<QObject *>())) {
-                                backdrop->update();
-                            }
+                        auto repaint = [item, shown] {
+                            repaintSides(item, shown);
                         };
                         QObject::connect(item, &QQuickItem::xChanged, item, repaint);
                         QObject::connect(item, &QQuickItem::widthChanged, item, repaint);
                         QObject::connect(item, &QQuickItem::heightChanged, item, repaint);
                         QObject::connect(item, &QQuickItem::visibleChanged, item, repaint);
-                        repaint();
                     }
+                    repaintSides(item, shown); // (at each pass: the first often comes before the item has its place)
                 }
             }
             cardShadow(owner);
