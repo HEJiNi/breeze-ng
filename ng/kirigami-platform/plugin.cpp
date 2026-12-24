@@ -649,35 +649,17 @@ QHash<QQuickWindow *, QList<QPointer<QQuickItem>>> &windowSides()
     return sides;
 }
 
-// is this item a sidebar of its window: along its left or right edge, at most two fifths of its width, at least half of
-// its height
-bool isWindowSide(const QQuickItem *item)
+// where an item is a sidebar of this window: along its left or right edge, at most two fifths of its width, at least half
+// of its height. Nothing for any other item, a hidden one, or one that is no longer in this window
+QRectF windowSideRect(const QQuickItem *item, const QQuickWindow *window)
 {
-    const QQuickWindow *window = item ? item->window() : nullptr;
-    if (!window || !item->isVisible() || window->width() <= 0) {
-        return false;
+    if (!item || !window || item->window() != window || !item->isVisible() || window->width() <= 0) {
+        return QRectF();
     }
     const QRectF at = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
     const bool edge = at.left() <= 2 || at.right() >= window->width() - 2;
-    return edge && at.width() > 0 && at.width() <= window->width() * 0.4 && at.height() >= window->height() * 0.5;
-}
-
-// the window's backdrop painted again when an item that may be one of its sidebars is one, or was at the last look: any
-// veiled list or card of a page is asked about, and each repaint is a picture as large as the window
-void repaintSides(QQuickItem *item, const QPointer<QQuickWindow> &window)
-{
-    if (!window || item->window() != window) {
-        return; // (the item has outlived the window, or is shown in another now)
-    }
-    const bool side = isWindowSide(item);
-    if (side || item->property("_breeze_ng_window_side").toBool()) {
-        if (auto backdrop = qobject_cast<QQuickItem *>(window->property("_breeze_ng_backdrop").value<QObject *>())) {
-            backdrop->update();
-        }
-    }
-    if (side != item->property("_breeze_ng_window_side").toBool()) {
-        item->setProperty("_breeze_ng_window_side", side);
-    }
+    const bool side = edge && at.width() > 0 && at.width() <= window->width() * 0.4 && at.height() >= window->height() * 0.5;
+    return side ? at : QRectF();
 }
 
 class AuroraBackdrop : public QQuickPaintedItem
@@ -730,6 +712,17 @@ public:
             }
         });
         fit();
+    }
+
+    // Painted again if this item is a sidebar elsewhere than where it was last painted as one, is one now, or is none
+    // any more: hidden, gone, or in another window. Compared with what was painted, not with an earlier look at the
+    // item: a window made wider turns a page into a sidebar with no change of the item. (Any veiled list or card of a
+    // page is asked about, and each repaint is a picture as large as the window.)
+    void checkSide(const QQuickItem *item)
+    {
+        if (windowSideRect(item, m_window) != m_paintedSides.value(item)) {
+            update();
+        }
     }
 
     void paint(QPainter *painter) override
@@ -787,22 +780,24 @@ public:
 private:
     // the glass under the window's sidebars at the sidebars' own opacity: thinned where it is denser than they want,
     // thickened with the window's colour where it is thinner (as Helper::renderSidebarCard in the widget style)
-    void paintSides(QPainter *painter) const
+    void paintSides(QPainter *painter)
     {
+        m_paintedSides.clear();
         const auto found = windowSides().constFind(m_window);
         if (found == windowSides().constEnd()) {
             return;
+        }
+        for (const QPointer<QQuickItem> &side : *found) {
+            if (const QRectF at = windowSideRect(side, m_window); !at.isEmpty()) {
+                m_paintedSides.insert(side, at);
+            }
         }
         const qreal window = qBound(10, m_look->body - ((m_look->dark && m_look->lightGlass) ? 22 : 0), 100) / 100.0;
         const qreal wanted = m_look->sidebar / 100.0;
         if (qAbs(wanted - window) < 0.005) {
             return;
         }
-        for (const QPointer<QQuickItem> &side : *found) {
-            if (!side || !isWindowSide(side)) {
-                continue;
-            }
-            QRectF at = side->mapRectToScene(QRectF(0, 0, side->width(), side->height()));
+        for (const QRectF &at : std::as_const(m_paintedSides)) {
             // (the edges that lie on the window's run past it: no rounding seen there)
             const qreal radius = 8;
             QRectF card = at.adjusted(at.left() <= 2 ? -radius : 0, at.top() <= 2 ? -radius : 0, at.right() >= width() - 2 ? radius : 0,
@@ -840,6 +835,9 @@ private:
 
     QQuickWindow *m_window;
     Look *m_look; // (the plugin's own: a change of the settings reaches what is already shown)
+    // the sidebars as last painted, and where. The items are only compared, never read: they may be gone. (Written
+    // while the scene is synchronised, the windows' thread waiting)
+    QHash<const QQuickItem *, QRectF> m_paintedSides;
     QTimer m_settle;
     std::atomic<bool> m_quick = false; // (read where the item is painted, which may be the thread that renders)
     std::atomic<bool> m_new = true; // just opened, not yet told whether it is the active window
@@ -850,6 +848,19 @@ private:
     };
     Kept m_kept[2]; // the fine picture: in the background, in front (touched only where the item is painted)
 };
+
+// the backdrop of a window asked to look again at an item that may be one of its sidebars. The item may have outlived the
+// window, and while a window is taken down the backdrop may go before the item: both pointers are guarded
+void repaintSide(const QQuickItem *item, const QPointer<QQuickWindow> &window)
+{
+    if (!window) {
+        return;
+    }
+    const auto guard = window->property("_breeze_ng_backdrop").value<QPointer<QObject>>();
+    if (auto backdrop = dynamic_cast<AuroraBackdrop *>(guard.data())) {
+        backdrop->checkSide(item);
+    }
+}
 
 // What the plugin lays into other people's scenes (lights, cards, sheets): taken out again before the application
 // tears its windows down. Left in, plasmashell crashed now and then when it stopped (in the destruction of a system
@@ -4911,14 +4922,15 @@ private:
                         }
                         sides.append(QPointer<QQuickItem>(item));
                         auto repaint = [item, shown] {
-                            repaintSides(item, shown);
+                            repaintSide(item, shown);
                         };
                         QObject::connect(item, &QQuickItem::xChanged, item, repaint);
                         QObject::connect(item, &QQuickItem::widthChanged, item, repaint);
                         QObject::connect(item, &QQuickItem::heightChanged, item, repaint);
                         QObject::connect(item, &QQuickItem::visibleChanged, item, repaint);
+                        QObject::connect(item, &QQuickItem::windowChanged, item, repaint); // (taken out, or being destroyed)
                     }
-                    repaintSides(item, shown); // (at each pass: the first often comes before the item has its place)
+                    repaintSide(item, shown); // (at each pass: the first often comes before the item has its place)
                 }
             }
             cardShadow(owner);
@@ -4979,7 +4991,7 @@ private:
                     QObject::connect(quickWindow, &QQuickWindow::colorChanged, quickWindow, clear, Qt::QueuedConnection);
                     quickWindow->setColor(Qt::transparent);
                     dropOpaqueRegion(quickWindow);
-                    quickWindow->setProperty("_breeze_ng_backdrop", QVariant::fromValue<QObject *>(new AuroraBackdrop(quickWindow, &m_look, m_notifier)));
+                    quickWindow->setProperty("_breeze_ng_backdrop", QVariant::fromValue(QPointer<QObject>(new AuroraBackdrop(quickWindow, &m_look, m_notifier))));
                     topLine(quickWindow);
                     ringCharts(quickWindow, &m_look, m_notifier);
                     if (!qEnvironmentVariableIsSet("BREEZE_NG_QUICK_NO_COVERS")) {
