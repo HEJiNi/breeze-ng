@@ -1110,7 +1110,12 @@ if [ "$DEPS" = 1 ]; then
             # (from 100 on zypper's status is news, not a failure)
             if [ -z "$plan" ] && [ "$status" -ge 1 ] && [ "$status" -lt 100 ]; then
                 warn "zypper could not work out how to install these (status $status; nothing was changed):"
-                tail -n 12 <<<"$out" | sed 's/^/      /'
+                # (from the first "Problem:" on, where there is one: the end of it is only what zypper proposes)
+                if grep -q "Problem:" <<<"$out"; then
+                    sed -n '/Problem:/,$p' <<<"$out" | head -n 40 | sed 's/^/      /' || true
+                else
+                    tail -n 12 <<<"$out" | sed 's/^/      /'
+                fi
                 PKGS_WHY=unknown
                 return 1
             fi
