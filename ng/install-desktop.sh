@@ -1208,6 +1208,7 @@ command -v git >/dev/null || die "git is needed to download the sources."
 launch_old_out
 
 # ---- 2. sources
+shell_word() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; } # a path as a literal for a shell script, whatever is in it
 fetch() { # name branch
     # the sources here are the installer's own copy: brought to the branch's last commit whatever happened to them (a
     # "git pull --ff-only" that failed left the old copy in place, and the old version was built again without a word)
@@ -1450,7 +1451,7 @@ build_recent() {
     [ -n "$plugin" ] || { echo "the list's plugin (ngrecent.so) was not installed"; return 1; }
     plugins=$(dirname "$(dirname "$(dirname "$plugin")")")
     mkdir -p "$HOME/.config/plasma-workspace/env" "$HOME/.local/share/dbus-1/services" "$HOME/.config/autostart" || return 1
-    printf 'export QT_PLUGIN_PATH="%s${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"\n' "$plugins" > "$HOME/.config/plasma-workspace/env/ng-recent.sh" \
+    printf 'export QT_PLUGIN_PATH=%s"${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"\n' "$(shell_word "$plugins")" > "$HOME/.config/plasma-workspace/env/ng-recent.sh" \
         || { echo "the session could not be told where the list's plugin is ($HOME/.config/plasma-workspace/env/ng-recent.sh)"; return 1; }
     printf '[D-BUS Service]\nName=org.ng.Recent1\nExec=%s/bin/ng-recentd\n' "$prefix" > "$HOME/.local/share/dbus-1/services/org.ng.Recent1.service" \
         || { echo "the service of the list could not be registered ($HOME/.local/share/dbus-1/services/org.ng.Recent1.service)"; return 1; }
@@ -1510,8 +1511,6 @@ launcher() { # desktop file, program, arguments
     command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1
     return 0
 }
-
-shell_word() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; } # a path as a literal for a shell script, whatever is in it
 
 # Settings NG (github.com/Morzilla/settings-ng): System Settings reorganised, a program of its own (ng-settings) beside
 # the system's System Settings, in a prefix of its own in the home folder. Its own pages are in a plugin folder that
