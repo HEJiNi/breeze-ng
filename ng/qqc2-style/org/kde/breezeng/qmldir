@@ -5,6 +5,8 @@ import org.kde.desktop
 ComboBox 1.0 ComboBox.qml
 Menu 1.0 Menu.qml
 MenuItem 1.0 MenuItem.qml
+SpinBox 1.0 SpinBox.qml
 Switch 1.0 Switch.qml
 SwitchDelegate 1.0 SwitchDelegate.qml
 internal NgSwitchIndicator NgSwitchIndicator.qml
+internal NgJoinedShadow NgJoinedShadow.qml

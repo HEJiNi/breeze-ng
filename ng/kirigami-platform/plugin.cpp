@@ -82,6 +82,8 @@ struct Look {
     bool dark = true;
     int body = 60; // settings of Breeze NG (breezengrc); resolved in colours(): the setting, or the scheme's preset
     int bodySet = -1; // as set (-1: the preset, 60 on a dark scheme and 40 on a light one)
+    int sidebar = 40; // the sidebars' own opacity (AuroraSidebarOpacity), resolved in colours() as the widget style does
+    int sidebarSet = -1; // as set (-1: the preset, 50 on a dark scheme and 40 on a light one)
     int panel = 5;
     bool lightGlass = false; // "Breeze NG Aurora Light"
     bool cornerLights = true; // AuroraCornerLights
@@ -269,6 +271,8 @@ void titleOnly(PlatformTheme *theme, int accentText, const QColor &secondLight)
     }
 }
 
+bool qtGlassFixed(); // (below: Breeze NG's Qt Gui with the glass blending fixed)
+
 void tintText(PlatformTheme *theme, int accentText, const QColor &secondLight)
 {
     // (an icon of a button that is on has its text colour set by checkedIcon: left to it)
@@ -332,8 +336,13 @@ void tintText(PlatformTheme *theme, int accentText, const QColor &secondLight)
     // colour had 16 % more ink there than in Discover's own window (measured on a screenshot, 2026-12-03: 257 against
     // 221), and read as bold beside it. The dark text of a light scheme is that much lighter there.
     qreal lightness = text.lightnessF();
-    if (const auto *item = qobject_cast<const QQuickItem *>(theme->parent()); item && item->window() && item->window()->inherits("QQuickWidgetOffscreenWindow")) {
+    // (not with Breeze NG's Qt Gui, qtGlassFixed: the heaviness was the view's opacity added to the window's)
+    if (const auto *item = qobject_cast<const QQuickItem *>(theme->parent()); item && item->window() && item->window()->inherits("QQuickWidgetOffscreenWindow") && !qtGlassFixed()) {
         lightness += (1.0 - lightness) * 0.16;
+    }
+    // (for a comparison: the tinted text's lightness set outright, BREEZE_NG_TEXT_LIGHTNESS=0.17)
+    if (const QByteArray set = qgetenv("BREEZE_NG_TEXT_LIGHTNESS"); !set.isEmpty()) {
+        lightness = qBound(0.0, set.toDouble(), 0.49);
     }
     QColor tinted = QColor::fromHslF(accent.hslHueF(), 0.24, lightness);
     tinted.setAlphaF(text.alphaF());
@@ -351,6 +360,7 @@ void colours(Look &look)
     const bool dark = window.lightnessF() < 0.5;
     look.dark = dark;
     look.body = look.bodySet < 0 ? (dark ? 60 : 40) : qBound(10, look.bodySet, 100); // (as Helper::auroraBodyOpacity)
+    look.sidebar = look.sidebarSet < 0 ? (dark ? 50 : 40) : qBound(0, look.sidebarSet, 100);
     look.sheet = window;
     look.sheet.setAlphaF(qBound(10, look.body - ((dark && look.lightGlass) ? 22 : 0), 100) / 100.0); // as Helper::windowSheetAlpha in the widget style
     // Some components take a background colour and make it solid, or mix it with the text colour: "nothing" is the
@@ -407,6 +417,7 @@ Look readLook()
     }
     const KConfigGroup common = KSharedConfig::openConfig(QStringLiteral("breezengrc"))->group(QStringLiteral("Common"));
     look.bodySet = common.readEntry("AuroraBodyOpacity", -1);
+    look.sidebarSet = common.readEntry("AuroraSidebarOpacity", -1);
     look.panel = qBound(0, common.readEntry("AuroraPanelVeil", 5), 40);
     look.lightGlass = lightGlass;
     look.lights = qBound(0, common.readEntry("AuroraLights", 100), 180) / 100.0;
@@ -439,14 +450,23 @@ bool floats(const QObject *object)
 {
     bool floating = false;
     for (int depth = 0; object && depth < 64; object = object->parent(), ++depth) {
+        // (by what it is as well as by its name: a dialog made in a file of its own is a type of that file's name,
+        // the printers' "CUPS Server Settings" is a Kirigami.Dialog called Global, and it was left as glass over the
+        // page, the page's text showing through it; 2026-12-21)
         const QByteArray name = object->metaObject()->className();
-        if (name.contains("Drawer")) {
+        // (a menu opened from a sidebar is a child of it, but lies over the page: KDE's System Monitor's, which had the
+        // page showing through it; 2026-12-22)
+        if (object->inherits("QQuickMenu")) {
+            return true;
+        }
+        if (name.contains("Drawer") || object->inherits("QQuickDrawer")) {
             const QVariant modal = object->property("modal");
             if (modal.isValid()) {
                 return modal.toBool();
             }
             floating = true;
-        } else if (name.contains("Popup") || name.contains("Dialog") || name.contains("Menu") || name.contains("ToolTip") || name.contains("Overlay") || name.contains("Sheet")) {
+        } else if (name.contains("Popup") || name.contains("Dialog") || name.contains("Menu") || name.contains("ToolTip") || name.contains("Overlay") || name.contains("Sheet")
+                   || object->inherits("QQuickPopup")) {
             floating = true;
         }
     }
@@ -619,6 +639,29 @@ std::atomic<int> LateActivation::s_waiting = 0;
 // The lights and the grain of Aurora behind the content of a Qt Quick window, as the widget style paints them in its
 // windows (Helper::renderAuroraLights) and the window decoration in the title bar: the same centres, so that the
 // title bar and the window are one sheet.
+// The sidebars of a Qt Quick application's window (a page or a drawer along an edge of it, narrow and tall), whose glass
+// the window's backdrop paints at the sidebars' own opacity (AuroraSidebarOpacity), as the widget style does for the
+// sidebars of windows of widgets and Dolphin NG for its panels: System Monitor's sidebar stood on the window's full
+// glass, denser than System Settings' beside it ("perché le due sidebar hanno opacità differenti?", 2026-12-22)
+QHash<QQuickWindow *, QList<QPointer<QQuickItem>>> &windowSides()
+{
+    static QHash<QQuickWindow *, QList<QPointer<QQuickItem>>> sides;
+    return sides;
+}
+
+// where an item is a sidebar of this window: along its left or right edge, at most two fifths of its width, at least half
+// of its height. Nothing for any other item, a hidden one, or one that is no longer in this window
+QRectF windowSideRect(const QQuickItem *item, const QQuickWindow *window)
+{
+    if (!item || !window || item->window() != window || !item->isVisible() || window->width() <= 0) {
+        return QRectF();
+    }
+    const QRectF at = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+    const bool edge = at.left() <= 2 || at.right() >= window->width() - 2;
+    const bool side = edge && at.width() > 0 && at.width() <= window->width() * 0.4 && at.height() >= window->height() * 0.5;
+    return side ? at : QRectF();
+}
+
 class AuroraBackdrop : public QQuickPaintedItem
 {
 public:
@@ -671,6 +714,17 @@ public:
         fit();
     }
 
+    // Painted again if this item is a sidebar elsewhere than where it was last painted as one, is one now, or is none
+    // any more: hidden, gone, or in another window. Compared with what was painted, not with an earlier look at the
+    // item: a window made wider turns a page into a sidebar with no change of the item. (Any veiled list or card of a
+    // page is asked about, and each repaint is a picture as large as the window.)
+    void checkSide(const QQuickItem *item)
+    {
+        if (windowSideRect(item, m_window) != m_paintedSides.value(item)) {
+            update();
+        }
+    }
+
     void paint(QPainter *painter) override
     {
         if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
@@ -687,6 +741,7 @@ public:
         }
         if (m_quick) {
             paintAuroraLights(painter, QRectF(0, 0, width(), height()), *m_look, active, true, true);
+            paintSides(painter);
             paintThickness(painter);
             return;
         }
@@ -718,10 +773,52 @@ public:
             paintAuroraLights(&own, QRectF(0, 0, width(), height()), *m_look, active, true, false);
         }
         painter->drawImage(QPointF(0, 0), kept.picture);
+        paintSides(painter);
         paintThickness(painter);
     }
 
 private:
+    // the glass under the window's sidebars at the sidebars' own opacity: thinned where it is denser than they want,
+    // thickened with the window's colour where it is thinner (as Helper::renderSidebarCard in the widget style)
+    void paintSides(QPainter *painter)
+    {
+        m_paintedSides.clear();
+        const auto found = windowSides().constFind(m_window);
+        if (found == windowSides().constEnd()) {
+            return;
+        }
+        for (const QPointer<QQuickItem> &side : *found) {
+            if (const QRectF at = windowSideRect(side, m_window); !at.isEmpty()) {
+                m_paintedSides.insert(side, at);
+            }
+        }
+        const qreal window = qBound(10, m_look->body - ((m_look->dark && m_look->lightGlass) ? 22 : 0), 100) / 100.0;
+        const qreal wanted = m_look->sidebar / 100.0;
+        if (qAbs(wanted - window) < 0.005) {
+            return;
+        }
+        for (const QRectF &at : std::as_const(m_paintedSides)) {
+            // (the edges that lie on the window's run past it: no rounding seen there)
+            const qreal radius = 8;
+            QRectF card = at.adjusted(at.left() <= 2 ? -radius : 0, at.top() <= 2 ? -radius : 0, at.right() >= width() - 2 ? radius : 0,
+                                      at.bottom() >= height() - 2 ? radius : 0);
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            painter->setPen(Qt::NoPen);
+            painter->setClipRect(at);
+            if (wanted < window) {
+                painter->setCompositionMode(QPainter::CompositionMode_DestinationOut);
+                painter->setBrush(QColor::fromRgbF(0, 0, 0, 1.0 - wanted / window));
+            } else {
+                QColor thicker = QGuiApplication::palette().color(QPalette::Window);
+                thicker.setAlphaF((wanted - window) / (1.0 - window + 1e-6));
+                painter->setBrush(thicker);
+            }
+            painter->drawRoundedRect(card, radius, radius);
+            painter->restore();
+        }
+    }
+
     // the thickness of the glass over the lights (Breeze NG's AuroraThickness): under the decoration's title bar the
     // window has no top edge of its own, the title bar draws that one
     void paintThickness(QPainter *painter) const
@@ -738,6 +835,9 @@ private:
 
     QQuickWindow *m_window;
     Look *m_look; // (the plugin's own: a change of the settings reaches what is already shown)
+    // the sidebars as last painted, and where. The items are only compared, never read: they may be gone. (Written
+    // while the scene is synchronised, the windows' thread waiting)
+    QHash<const QQuickItem *, QRectF> m_paintedSides;
     QTimer m_settle;
     std::atomic<bool> m_quick = false; // (read where the item is painted, which may be the thread that renders)
     std::atomic<bool> m_new = true; // just opened, not yet told whether it is the active window
@@ -748,6 +848,19 @@ private:
     };
     Kept m_kept[2]; // the fine picture: in the background, in front (touched only where the item is painted)
 };
+
+// the backdrop of a window asked to look again at an item that may be one of its sidebars. The item may have outlived the
+// window, and while a window is taken down the backdrop may go before the item: both pointers are guarded
+void repaintSide(const QQuickItem *item, const QPointer<QQuickWindow> &window)
+{
+    if (!window) {
+        return;
+    }
+    const auto guard = window->property("_breeze_ng_backdrop").value<QPointer<QObject>>();
+    if (auto backdrop = dynamic_cast<AuroraBackdrop *>(guard.data())) {
+        backdrop->checkSide(item);
+    }
+}
 
 // What the plugin lays into other people's scenes (lights, cards, sheets): taken out again before the application
 // tears its windows down. Left in, plasmashell crashed now and then when it stopped (in the destruction of a system
@@ -1049,6 +1162,389 @@ private:
     QPointer<QQuickItem> m_table;
     Look *m_look;
 };
+
+// A card of the glass under one part of a System Settings page made of a list (KCMUtils' ScrollViewKCM and
+// GridViewKCM: the keyboard's page, his screenshot of 2026-12-21): the form above the list, the list with its title,
+// the form under it. The very card of a group box of widgets, asked of the widget style (Style::ngPaintCard), so that
+// the two cannot drift apart. Under its host's content, the host's size less the given margins
+// Breeze NG's build of Qt Gui with the alpha of translucent views blended over the window as it should be
+// (ng-testpc/qt-vetro.patch: the stock one adds a view's opacity to the window's, QBackingStoreDefaultCompositor),
+// marked by a symbol of its own. With it, what Qt Quick paints see-through inside a window of widgets comes out right,
+// and the ways round it are not needed. BREEZE_NG_QUICK_CARDS=1 says so without looking
+bool qtGlassFixed()
+{
+    static const bool fixed = dlsym(RTLD_DEFAULT, "ng_qt_glass_blend") != nullptr || qEnvironmentVariableIsSet("BREEZE_NG_QUICK_CARDS");
+    return fixed;
+}
+
+class KcmCard : public QQuickPaintedItem
+{
+public:
+    KcmCard(QQuickItem *host, const QMarginsF &inset, QObject *notifier)
+        : QQuickPaintedItem(host)
+        , m_inset(inset)
+        , m_host(host)
+    {
+        setZ(-1);
+        setAntialiasing(true);
+        setObjectName(QStringLiteral("breeze-ng-kcm-card"));
+        QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
+        // (the card is the host's rectangle less the margins: a negative one makes it reach out of the host. With
+        // margins that reach out, a form's: what its rows lay past its width too, Animations' buttons beside the
+        // selects stood out of the card)
+        m_fit = [this, host] {
+            QRectF area(0, 0, host->width(), host->height());
+            if (m_inset.left() < 0) {
+                // (the host's children but the card itself: it is one of them, and taking it in moved it at each
+                // move, for ever: kcmshell6 crashed on every page with a form)
+                // (down to the rows' own children: Animations' buttons are a form entry's trailing items, five levels down)
+                std::function<void(QQuickItem *, int)> take = [&](QQuickItem *node, int depth) {
+                    const auto children = node->childItems();
+                    for (QQuickItem *child : children) {
+                        if (child == this || !child->isVisible() || child->opacity() <= 0 || child->width() <= 0 || child->height() <= 0) {
+                            continue;
+                        }
+                        area = area.united(child->mapRectToItem(host, QRectF(0, 0, child->width(), child->height())));
+                        // (not into what clips or scrolls: a list inside a form is as tall as its view, not as its rows)
+                        if (depth < 6 && !child->clip() && !child->inherits("QQuickFlickable")) {
+                            take(child, depth + 1);
+                        }
+                    }
+                };
+                take(host, 0);
+            }
+            QRectF card = area.marginsRemoved(m_inset);
+            if (m_inset.top() < 0 || m_inset.bottom() < 0) {
+                // (reaching out of the host, not onto what lies above or under it in the page: Window Behaviour's tab
+                // bar sits right over its form, and the card ran under the tabs' names)
+                qreal top = card.top(), bottom = card.bottom();
+                int depth = 0;
+                for (QQuickItem *chain = host; chain && chain->parentItem() && depth < 6; chain = chain->parentItem(), ++depth) {
+                    const auto siblings = chain->parentItem()->childItems();
+                    for (QQuickItem *other : siblings) {
+                        if (other == chain || other == this || !other->isVisible() || other->opacity() <= 0 || other->width() <= 0 || other->height() <= 0
+                            || other->objectName().startsWith(QLatin1String("breeze-ng-"))) {
+                            continue;
+                        }
+                        const QRectF there = other->mapRectToItem(host, QRectF(0, 0, other->width(), other->height()));
+                        if (there.right() <= card.left() || there.left() >= card.right()) {
+                            continue;
+                        }
+                        if (there.bottom() <= 0.5) {
+                            top = qMax(top, there.bottom() + 4);
+                        } else if (there.top() >= host->height() - 0.5) {
+                            bottom = qMin(bottom, there.top() - 4);
+                        }
+                    }
+                }
+                card.setTop(qMin(top, 0.0));
+                card.setBottom(qMax(bottom, host->height()));
+            }
+            // two cards one over the other (two forms of a page, the groups of a form) closer than 8 px: each stops at
+            // the middle of what lies between their hosts, 4 px short of it. (Both reckon the middle from their hosts'
+            // own rectangles, so that they agree.) The widget style does the same where it paints the cards; here for
+            // the cards Qt Quick paints, which overlapped: Display Configuration, 2026-12-21
+            const QRectF own = QRectF(0, 0, host->width(), host->height()).marginsRemoved(m_inset);
+            for (KcmCard *other : std::as_const(cards())) {
+                if (other == this || !other->m_host || other->m_host->window() != host->window() || !other->m_host->isVisible()) {
+                    continue;
+                }
+                const QRectF there = other->m_host->mapRectToItem(host, QRectF(0, 0, other->m_host->width(), other->m_host->height()).marginsRemoved(other->m_inset));
+                if (there.right() <= card.left() || there.left() >= card.right()) {
+                    continue;
+                }
+                if (there.top() >= own.center().y() && there.top() - own.bottom() < 8) {
+                    card.setBottom(qMin(card.bottom(), (own.bottom() + there.top()) / 2 - 4));
+                } else if (there.bottom() <= own.center().y() && own.top() - there.bottom() < 8) {
+                    card.setTop(qMax(card.top(), (own.top() + there.bottom()) / 2 + 4));
+                }
+            }
+            // reaching a little out of the view that scrolls it (the first card of a page, by its margin): drawn whole
+            // inside it, as the widget style does with the cards it paints (Mouse's first card lost its top)
+            for (QQuickItem *up = host->parentItem(); up; up = up->parentItem()) {
+                if (!up->clip()) {
+                    continue;
+                }
+                const QRectF view = up->mapRectToItem(host, QRectF(0, 0, up->width(), up->height()));
+                constexpr qreal reach = 48;
+                if (card.top() < view.top() + 1 && view.top() - card.top() <= reach) {
+                    card.setTop(view.top() + 1);
+                }
+                if (card.bottom() > view.bottom() - 1 && card.bottom() - view.bottom() <= reach) {
+                    card.setBottom(view.bottom() - 1);
+                }
+                break;
+            }
+            if (m_inset.left() < 0) {
+                // a form's card is as wide as the column it stands in, 12 px in from each side, whatever the form's
+                // own width: all the cards of a page alike ("la larghezza delle schede sempre uguale, al 100% della
+                // finestra ma con un po' di margine", 2026-12-21). The column: the view that scrolls the form, else
+                // the page
+                for (QQuickItem *up = host->parentItem(); up; up = up->parentItem()) {
+                    if (up->clip() || up->property("_breeze_ng_kcm_walk").isValid()) {
+                        const QRectF column = up->mapRectToItem(host, QRectF(0, 0, up->width(), up->height()));
+                        if (column.width() > 48) {
+                            card.setLeft(column.left() + 12);
+                            card.setRight(column.right() - 12);
+                        }
+                        break;
+                    }
+                }
+            }
+            setPosition(card.topLeft());
+            setSize(card.size());
+            update();
+        };
+        auto fit = [this] {
+            m_fit();
+        };
+        connect(host, &QQuickItem::widthChanged, this, fit);
+        connect(host, &QQuickItem::heightChanged, this, fit);
+        connect(host, &QQuickItem::childrenRectChanged, this, fit);
+        // (the column a form's card spans: fitted again when any item up to it changes width or place)
+        for (QQuickItem *up = host->parentItem(); up; up = up->parentItem()) {
+            connect(up, &QQuickItem::widthChanged, this, fit);
+            connect(up, &QQuickItem::xChanged, this, fit);
+        }
+        cards().insert(this);
+        fit();
+        // (the cards beside it fitted again: they stop short of this one now)
+        for (KcmCard *other : std::as_const(cards())) {
+            if (other != this && other->m_host && other->m_host->window() == host->window()) {
+                QPointer<KcmCard> again(other);
+                QTimer::singleShot(0, other, [again] {
+                    if (again && again->m_fit) {
+                        again->m_fit();
+                    }
+                });
+            }
+        }
+        // (where it lies in its window: told again when it, or any item it stands in, moves, grows or hides)
+        for (QQuickItem *up = this; up; up = up->parentItem()) {
+            for (auto signal : {&QQuickItem::xChanged, &QQuickItem::yChanged, &QQuickItem::widthChanged, &QQuickItem::heightChanged, &QQuickItem::visibleChanged}) {
+                connect(up, signal, this, &KcmCard::schedule);
+            }
+        }
+        connect(this, &QQuickItem::windowChanged, this, &KcmCard::schedule);
+        schedule();
+    }
+
+    ~KcmCard() override
+    {
+        cards().remove(this);
+        if (m_window) {
+            publish(m_window);
+        }
+    }
+
+    void paint(QPainter *painter) override
+    {
+        // a view inside a window of widgets (System Settings): its see-through paint is added to the window's glass,
+        // not laid over it, and a card turned a solid grey there (his screenshot, 2026-12-21). The widget style paints
+        // it under the view instead, on the glass itself (published(), Style::ngQuickCardsChanged)
+        if (window() && window()->inherits("QQuickWidgetOffscreenWindow") && !qtGlassFixed()) {
+            return;
+        }
+        QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>();
+        const QRectF card(0, 0, width(), height());
+        if (!style || card.width() < 16 || card.height() < 16) {
+            return;
+        }
+        QMetaObject::invokeMethod(style, "ngPaintCard", Qt::DirectConnection, Q_ARG(QPainter *, painter), Q_ARG(QRectF, card),
+                                  Q_ARG(QPalette, QGuiApplication::palette()));
+    }
+
+private:
+    static QSet<KcmCard *> &cards()
+    {
+        static QSet<KcmCard *> all;
+        return all;
+    }
+
+    void schedule()
+    {
+        if (m_scheduled) {
+            return;
+        }
+        m_scheduled = true;
+        QTimer::singleShot(0, this, [this] {
+            m_scheduled = false;
+            QQuickWindow *shown = window();
+            if (m_window && m_window != shown) {
+                publish(m_window);
+            }
+            m_window = shown;
+            if (shown) {
+                publish(shown);
+            }
+        });
+    }
+
+    // the cards of a view inside a window of widgets, in the view's coordinates, on its offscreen window; the widget
+    // style is told when they change
+    static void publish(QQuickWindow *window)
+    {
+                // (with Breeze NG's Qt Gui, qtGlassFixed: the cards are painted by Qt Quick itself, nothing to publish)
+        if (!window->inherits("QQuickWidgetOffscreenWindow") || qtGlassFixed()) {
+            return;
+        }
+        QList<QPair<QRectF, QRectF>> found; // (the whole card, the part of it shown)
+        for (KcmCard *card : std::as_const(cards())) {
+            if (card->window() != window || !card->isVisible() || !card->parentItem() || !card->parentItem()->isVisible()) {
+                continue;
+            }
+            QRectF rect = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()));
+            if (rect.width() < 16 || rect.height() < 16) {
+                continue;
+            }
+            // (a card that scrolls with a page is cut where the view that scrolls it ends: the item that clips)
+            QRectF limit(0, 0, window->width(), window->height());
+            bool shownAll = true;
+            for (QQuickItem *up = card->parentItem(); up; up = up->parentItem()) {
+                shownAll = shownAll && up->isVisible() && up->opacity() > 0;
+                // (not the card's own host: a list's scroll view clips, and the card, as large as it, was pulled 10 px
+                // in from it, out of line with the cards above and under it)
+                if (up->clip() && up != card->parentItem()) {
+                    limit &= up->mapRectToScene(QRectF(0, 0, up->width(), up->height()));
+                }
+            }
+            // (out of it by no more than its own margin, at rest: the card is drawn whole inside it, its corners round;
+            // the first card of a page reached past the top of its view and lost the top of its corners)
+            // (10 px in from the view's sides: a card that ran to the side looked cut there)
+            constexpr qreal reach = 48, margin = 10;
+            if (rect.top() < limit.top() + margin && limit.top() - rect.top() <= reach) {
+                rect.setTop(limit.top() + 1);
+            }
+            if (rect.bottom() > limit.bottom() - 1 && rect.bottom() - limit.bottom() <= reach) {
+                rect.setBottom(limit.bottom() - 1);
+            }
+            if (rect.left() < limit.left() + margin && limit.left() - rect.left() <= reach) {
+                rect.setLeft(limit.left() + margin);
+            }
+            if (rect.right() > limit.right() - margin && rect.right() - limit.right() <= reach) {
+                rect.setRight(limit.right() - margin);
+            }
+            const QRectF shown = rect & limit;
+            if (shownAll && !shown.isEmpty()) {
+                // (the whole card and the part of it to show: its corners stay round where it is cut)
+                found.append({rect, shown});
+            }
+        }
+        // two cards one over the other (two forms of a page, the groups of a form) closer than 8 px: cut at the middle
+        // of what lies between them, 8 px apart
+        for (int i = 0; i < found.size(); ++i) {
+            for (int j = 0; j < found.size(); ++j) {
+                QRectF &upper = found[i].first, &lower = found[j].first;
+                if (i == j || upper.top() >= lower.top() || upper.right() <= lower.left() || lower.right() <= upper.left()) {
+                    continue;
+                }
+                if (lower.top() - upper.bottom() < 8 && upper.bottom() < lower.bottom()) {
+                    const qreal middle = (upper.bottom() + lower.top()) / 2;
+                    upper.setBottom(middle - 4);
+                    lower.setTop(middle + 4);
+                    found[i].second &= upper;
+                    found[j].second &= lower;
+                }
+            }
+        }
+        QVariantList rects;
+        for (const auto &card : std::as_const(found)) {
+            if (!card.second.isEmpty()) {
+                rects.append(QVariant(QVariantList{card.first, card.second})); // (one entry: append() of a list would add its items)
+            }
+        }
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+            qWarning("breeze-ng kcm: %d cards published on %s %dx%d", int(rects.size()), window->metaObject()->className(), window->width(), window->height());
+        }
+        if (window->property("_breeze_ng_quick_cards").toList() == rects) {
+            return;
+        }
+        window->setProperty("_breeze_ng_quick_cards", rects);
+        if (QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>()) {
+            // (the window kept by a QPointer: a view that goes away takes its cards first, which come here, and its
+            // window right after, before the queued call)
+            QMetaObject::invokeMethod(
+                style,
+                [style, shown = QPointer<QQuickWindow>(window)] {
+                    if (shown) {
+                        QMetaObject::invokeMethod(style, "ngQuickCardsChanged", Qt::DirectConnection, Q_ARG(QObject *, shown.data()));
+                    }
+                },
+                Qt::QueuedConnection);
+        }
+    }
+
+    QMarginsF m_inset;
+    QPointer<QQuickItem> m_host;
+    std::function<void()> m_fit;
+    QPointer<QQuickWindow> m_window;
+    bool m_scheduled = false;
+};
+
+// the hairline under a list's title on a card (kcmCards), in from the card's sides: Kirigami's, under its band, ran
+// from side to side of the list and went with the band
+class TitleLine : public QQuickPaintedItem
+{
+public:
+    TitleLine(QQuickItem *title, QObject *notifier)
+        : QQuickPaintedItem(title)
+    {
+        setAntialiasing(false);
+        setObjectName(QStringLiteral("breeze-ng-title-line"));
+        QObject::connect(notifier, SIGNAL(changed()), this, SLOT(update()));
+        auto fit = [this, title] {
+            setPosition(QPointF(0, title->height() - 1));
+            setSize(QSizeF(title->width(), 1));
+            update();
+        };
+        connect(title, &QQuickItem::widthChanged, this, fit);
+        connect(title, &QQuickItem::heightChanged, this, fit);
+        fit();
+    }
+
+    void paint(QPainter *painter) override
+    {
+        QColor ink = QGuiApplication::palette().color(QPalette::Active, QPalette::WindowText);
+        ink.setAlphaF(ink.lightnessF() < 0.5 ? 0.12 : 0.14);
+        painter->fillRect(QRectF(12, 0, qMax(0.0, width() - 24), 1), ink);
+    }
+};
+
+// a form: Kirigami's FormLayout, or a group of the newer Kirigami forms (FormGroup). A page's own form is a type made
+// from one
+bool isForm(const QQuickItem *node)
+{
+    for (const QMetaObject *meta = node->metaObject(); meta; meta = meta->superClass()) {
+        const QByteArray type(meta->className());
+        if (type.startsWith("FormLayout_") || type == "FormLayout" || type.startsWith("FormGroup_") || type.startsWith("GridFormGroup_")) {
+            return true;
+        }
+        if (type.startsWith("QQuick")) {
+            return false;
+        }
+    }
+    return false;
+}
+
+// the settings page (KCMUtils' SimpleKCM, ScrollViewKCM, GridViewKCM, AbstractKCM) an item is in, if any. A page's own
+// root is a type of its own (its main.qml), with KCMUtils' type among the ones it derives from
+QQuickItem *kcmListPage(QQuickItem *item)
+{
+    int depth = 0;
+    for (QQuickItem *up = item; up && depth < 30; up = up->parentItem(), ++depth) {
+        for (const QMetaObject *meta = up->metaObject(); meta; meta = meta->superClass()) {
+            // (compared in place: this runs for every themed item, a few times each)
+            const char *name = meta->className();
+            if (!qstrncmp(name, "ScrollViewKCM", 13) || !qstrncmp(name, "GridViewKCM", 11) || !qstrncmp(name, "SimpleKCM", 9) || !qstrncmp(name, "AbstractKCM", 11)) {
+                return up;
+            }
+            if (!qstrncmp(name, "QQuick", 6)) {
+                break; // (past the types of QML: Qt's own)
+            }
+        }
+    }
+    return nullptr;
+}
 
 // the table an item is a cell of (its own item or its background's), if any
 QQuickItem *tableOf(QObject *owner)
@@ -1420,7 +1916,8 @@ void dumpItems(QQuickItem *item, int depth)
             for (const QObject *c : o->children()) {
                 if (c->inherits("Kirigami::Platform::PlatformTheme")) {
                     chain += "[theme set " + QByteArray::number(c->property("colorSet").toInt()) + " kind " + QByteArray::number(c->property("_breeze_ng_glass").toInt()) + " inherit "
-                        + QByteArray::number(c->property("inherit").toBool()) + " bg " + c->property("backgroundColor").value<QColor>().name(QColor::HexArgb).toLatin1() + "]";
+                        + QByteArray::number(c->property("inherit").toBool()) + " bg " + c->property("backgroundColor").value<QColor>().name(QColor::HexArgb).toLatin1() + " text "
+                        + c->property("textColor").value<QColor>().name(QColor::HexArgb).toLatin1() + "]";
                 }
             }
             chain += " < ";
@@ -1761,6 +2258,14 @@ void sideRowAir(QObject *owner, QObject *notifier)
             return;
         }
         std::function<void(QQuickItem *, int)> visit = [&](QQuickItem *node, int depth) {
+            // (a sidebar's list a little in from its top: its first row stood right against the line under the page's
+            // title, System Settings' second column, 2026-12-21)
+            if (side && node->inherits("QQuickListView") && !node->property("_breeze_ng_top_air").toBool()) {
+                node->setProperty("_breeze_ng_top_air", true);
+                if (node->property("topMargin").toReal() < 1) {
+                    node->setProperty("topMargin", 6.0);
+                }
+            }
             // (given again when its insets are not ours any more: a list reuses its rows as it scrolls or reloads,
             // and a reused row got its own insets back while keeping our mark: its icon stood further left)
             // A section header of a sidebar (Kirigami.ListSectionHeader: "Input & Output" in System Settings): Kirigami
@@ -2518,9 +3023,24 @@ int oursAbove(const QObject *owner)
 // which comes and goes with every small repaint near it (seen on Spectacle: its body went dark and back at each blink
 // of a text cursor in another window). Qt Wayland sets the opaque region from the window's mask while the format has
 // no alpha: so the mask is one pixel for a moment, which leaves an opaque region of one pixel, and then is dropped.
+// Breeze NG's Qt Wayland client takes a stale opaque region back by itself, and says so with a symbol of its own.
+// The Wayland client is loaded with the platform plugin, not in the global scope: it is looked for by name.
+bool qtWaylandOpaqueFixed()
+{
+    static const bool fixed = [] {
+        void *library = dlopen("libQt6WaylandClient.so.6", RTLD_LAZY | RTLD_NOLOAD);
+        const bool found = library && dlsym(library, "ng_qt_wayland_opaque");
+        if (library) {
+            dlclose(library);
+        }
+        return found;
+    }();
+    return fixed;
+}
+
 void dropOpaqueRegion(QWindow *window)
 {
-    if (!window || !window->handle() || !QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+    if (!window || !window->handle() || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")) || qtWaylandOpaqueFixed()) {
         return;
     }
     QSurfaceFormat format = window->requestedFormat();
@@ -2861,6 +3381,66 @@ private:
 // Breeze NG Aurora: the filled part of a slider (volume, brightness...) in a gradient from the accent to the second
 // colour of the lights, laid over the Plasma style's one-colour fill. The gradient spans the filled part only, so its
 // two colours always show, whatever the value (2026-12-18, he asked: not from 0 to 100)
+// A search field anchored to the very top of a page that fills a view inside a window of widgets (System Settings'
+// Advanced connections): the widget style lays a card under that whole view, and the field lay on the card's edge.
+// Some room around it; the list under it is anchored to the field and follows (2026-12-23)
+void searchFieldMargins(QQuickItem *field)
+{
+    QQuickItem *content = field->parentItem();
+    QQuickItem *page = content ? content->parentItem() : nullptr;
+    if (!page || !page->inherits("QQuickPage") || !field->window() || page->parentItem() != field->window()->contentItem()
+        || !field->window()->inherits("QQuickWidgetOffscreenWindow") || !QByteArray(field->metaObject()->className()).startsWith("SearchField")
+        || !field->position().isNull()) {
+        return;
+    }
+    // (through the object, not as "anchors.margins": a name with a dot is looked up in the imports of the field's context,
+    // and that crashes where it has none, see actionFieldPadding)
+    auto *anchors = field->property("anchors").value<QObject *>();
+    if (anchors && qFuzzyIsNull(anchors->property("margins").toReal())) {
+        anchors->setProperty("margins", 8.0);
+    }
+}
+
+// Kirigami's ActionTextField (the password field of the authentication dialog, 2026-12-22): its padding is a small space
+// and the width of the buttons on that side, so without buttons the text touched the pill's round end. Only a side with
+// no buttons at all is widened: elsewhere the binding makes room for buttons that come and go. Written past the field's
+// Behavior, which would slide the text along each time a dialog opens
+void actionFieldPadding(QQuickItem *field)
+{
+    // (from the attached object, which the field's own bindings have made: asked for by name, "LayoutMirroring.enabled",
+    // Qt looks it up in the imports of the field's context, and crashes where that has none, as in a KCM's compiled page)
+    bool mirrored = QGuiApplication::isRightToLeft();
+    const QObjectList attached = field->children();
+    for (const QObject *object : attached) {
+        if (object->inherits("QQuickLayoutMirroringAttached")) {
+            mirrored = object->property("enabled").toBool();
+        }
+    }
+    for (const bool left : {true, false}) {
+        if (QQmlListReference(field, left != mirrored ? "leftActions" : "rightActions").count() > 0) {
+            continue;
+        }
+        const char *name = left ? "leftPadding" : "rightPadding";
+        const qreal now = field->property(name).toReal();
+        if (now < 3.0 || now > 6.5) { // (one the application chose)
+            continue;
+        }
+        const QMetaObject *meta = field->metaObject();
+        const int index = meta->indexOfProperty(name);
+        while (meta && meta->propertyOffset() > index) {
+            meta = meta->superClass();
+        }
+        if (index < 0 || !meta || !meta->d.static_metacall) {
+            continue;
+        }
+        qreal room = 12.0;
+        int status = -1;
+        int flags = 0;
+        void *arguments[] = {&room, nullptr, &status, &flags};
+        meta->d.static_metacall(field, QMetaObject::WriteProperty, index - meta->propertyOffset(), arguments);
+    }
+}
+
 // The two ends of Aurora's accent gradient (sliders, the chosen items of the panel): the accent and the second colour
 void auroraGradientColours(const Look &look, QColor *first, QColor *second)
 {
@@ -2886,6 +3466,8 @@ void auroraGradientColours(const Look &look, QColor *first, QColor *second)
 // tray) in the accent's gradient, as the sliders' filled part, laid over the Plasma style's one-colour sheet of the
 // same shape (make-plasma-style.py: widgets/tasks focus, widgets/tabbar active tab). Without this plugin the sheet
 // stays. (2026-12-18, asked for: "sul pannello plasma, puoi utilizzare i gradienti dei colori accent?")
+// A task's sheet stays the style's own, the scheme's background under the icon; the gradient is its edge and its mark
+// only: a full sheet of it hid the dark icons (2026-12-22)
 class ChosenGradient : public QQuickPaintedItem
 {
 public:
@@ -2926,6 +3508,7 @@ public:
         if (prefix.isEmpty()) {
             prefix = m_frame->property("prefix").toStringList().value(0);
         }
+        const bool hovered = m_task && prefix.endsWith(QLatin1String("hover"));
         // (a task's own state, under the pointer too: the task manager lays the "hover" picture over it then, and the
         // active task under the pointer lost its gradient, 2026-12-18. Its frame keeps the state in basePrefix
         // ("focus", "normal", "minimized"…); the location ("north-"…) stays read from the prefix in use)
@@ -2944,7 +3527,7 @@ public:
         // applicazioni aperte ma in seconod piano si vedono poco")
         if (m_task && !prefix.endsWith(QLatin1String("focus"))) {
             if (prefix.endsWith(QLatin1String("normal")) || prefix.endsWith(QLatin1String("hover")) || prefix.endsWith(QLatin1String("minimized"))) {
-                paintMark(painter, prefix, prefix.endsWith(QLatin1String("minimized")) ? 0.45 : 0.85, 8.0);
+                paintMark(painter, prefix, prefix.endsWith(QLatin1String("minimized")) ? 0.55 : 0.95, hovered ? 12.0 : 8.0);
             }
             return;
         }
@@ -2963,7 +3546,7 @@ public:
         QColor first;
         QColor second;
         auroraGradientColours(*m_look, &first, &second);
-        const qreal alpha = m_task ? 0.88 : 0.66;
+        const qreal alpha = m_task ? (hovered ? 0.04 : 0.14) : 0.66; // (a task: a veil only, off under the pointer)
         first.setAlphaF(alpha);
         second.setAlphaF(alpha);
         QLinearGradient gradient(shape.topLeft(), shape.bottomRight());
@@ -2973,11 +3556,15 @@ public:
         painter->setPen(Qt::NoPen);
         painter->setBrush(gradient);
         painter->drawRoundedRect(shape, radius, radius);
-        if (m_task) { // (the light edge of the style's sheet, kept, and a longer mark in white)
+        if (m_task) {
+            first.setAlphaF(0.95);
+            second.setAlphaF(0.95);
+            gradient.setColorAt(0, first);
+            gradient.setColorAt(1, second);
             painter->setBrush(Qt::NoBrush);
-            painter->setPen(QPen(QColor::fromRgbF(1, 1, 1, 0.35), 1.0));
-            painter->drawRoundedRect(shape.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
-            paintMark(painter, prefix, 0.95, 16.0);
+            painter->setPen(QPen(gradient, 1.5));
+            painter->drawRoundedRect(shape.adjusted(0.75, 0.75, -0.75, -0.75), radius - 0.75, radius - 0.75);
+            paintMark(painter, prefix, 1.0, 16.0);
         }
     }
 
@@ -2996,7 +3583,15 @@ public:
         }
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(QColor::fromRgbF(1, 1, 1, alpha));
+        QColor first;
+        QColor second;
+        auroraGradientColours(*m_look, &first, &second);
+        first.setAlphaF(alpha);
+        second.setAlphaF(alpha);
+        QLinearGradient gradient(mark.topLeft(), mark.bottomRight());
+        gradient.setColorAt(0, first);
+        gradient.setColorAt(1, second);
+        painter->setBrush(gradient);
         painter->drawRoundedRect(mark, thick / 2, thick / 2);
     }
 
@@ -3174,6 +3769,32 @@ public:
         if (qApp) {
             qApp->installEventFilter(this);
         }
+        if (m_look.aurora) {
+            greyText();
+        }
+    }
+
+    // Aurora: the application's text without sub-pixel smoothing. Text smoothed for the colours of the screen's
+    // sub-pixels is right only over an opaque ground it knows; over the glass of a see-through window it came out with
+    // orange and blue rims round every letter (a chroma of 130 out of 255, measured on a menu, 2026-12-21: "i testi si
+    // vedono/leggono male, sono poco definiti"). Grey smoothing on the glass, as the same text is anywhere else drawn
+    // over something it cannot see. Asked again whenever the application's font changes (the platform theme sets it
+    // anew from the settings). BREEZE_NG_SUBPIXEL_TEXT=1 leaves it as it was.
+    static void greyText()
+    {
+        if (!qGuiApp || qEnvironmentVariableIsSet("BREEZE_NG_SUBPIXEL_TEXT") || qGuiApp->property("_breeze_ng_grey_text").toBool()) {
+            return;
+        }
+        qGuiApp->setProperty("_breeze_ng_grey_text", true);
+        auto apply = [] {
+            QFont font = QGuiApplication::font();
+            if (!(font.styleStrategy() & QFont::NoSubpixelAntialias)) {
+                font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+                QGuiApplication::setFont(font);
+            }
+        };
+        apply();
+        QObject::connect(qGuiApp, &QGuiApplication::fontChanged, qGuiApp, apply, Qt::QueuedConnection);
     }
 
     // The application's palette changed (a new colour scheme, a new accent). What the plugin paints itself, the
@@ -3723,6 +4344,317 @@ private:
         QTimer::singleShot(500, theme, apply);
     }
 
+    // A System Settings page made of a list (KCMUtils' ScrollViewKCM, GridViewKCM: Keyboard, Autostart, …) laid on
+    // cards, as the mockup of 2026-12-21: the form above the list on one, the list with its title on another, the form
+    // under it on a third, a little in from the page's sides. The list's title (Kirigami's InlineViewHeader) loses
+    // its band, a block of solid grey on the glass, and keeps its hairline; the lines between the parts go (the gaps
+    // between the cards part them). Pages laid out otherwise (a form alone, SimpleKCM) are not touched.
+    // the rows of a list on a card stand in from its edges: the scroll view's padding, 6 px more on each side (Sound's
+    // sections and sliders touched the card's left edge, his screenshot of 2026-12-21)
+    static void listRoom(QQuickItem *scroll)
+    {
+        for (const char *name : {"leftPadding", "rightPadding", "topPadding", "bottomPadding"}) {
+            QQmlProperty padding(scroll, QString::fromLatin1(name));
+            if (padding.isValid()) {
+                padding.write(padding.read().toReal() + 6);
+            }
+        }
+    }
+
+    // A list's title (Kirigami's InlineViewHeader), in any application: its band, a block of solid grey on the glass,
+    // is hidden with the hairline under it, and a hairline of our own takes its place, in from the sides. A title
+    // that heads a list in a scroll view puts the list on a card of the glass (KcmCard) and scrolls with the rows:
+    // fixed over them, as Kirigami lays it, rows would pass under its words with nothing between
+    void listTitle(QQuickItem *title)
+    {
+        if (title->property("_breeze_ng_list_title").toBool()) {
+            return;
+        }
+        title->setProperty("_breeze_ng_list_title", true);
+        QPointer<QQuickItem> guard(title);
+        QTimer::singleShot(0, title, [guard, this] {
+            if (!guard || !m_look.aurora) {
+                return;
+            }
+            if (auto *band = guard->property("background").value<QQuickItem *>()) {
+                band->setVisible(false);
+            }
+            new TitleLine(guard, m_notifier);
+            // (the title in semibold, as the mockup's: a heading of level 2 in the plain weight read as a label)
+            const auto parts = guard->findChildren<QQuickItem *>();
+            for (QQuickItem *part : parts) {
+                if (isHeading(part)) {
+                    QQmlProperty(part, QStringLiteral("font.weight")).write(int(QFont::DemiBold));
+                }
+            }
+            QQuickItem *content = guard->parentItem();
+            QQuickItem *view = content ? content->parentItem() : nullptr;
+            if (!view || view->property("headerItem").value<QQuickItem *>() != guard.data()) {
+                // a title over a view beside it, not its header (the wallpaper's "Images" over its grid): the view
+                // right under it, in the same parent, on a card. (Looked for again later: when the title is made, the
+                // layout has not placed the items under it yet)
+                QPointer<QQuickItem> title = guard;
+                auto cardBelow = [title, this] {
+                    if (!title || !title->parentItem()) {
+                        return;
+                    }
+                    QQuickItem *below = nullptr;
+                    qreal belowY = 0;
+                    const auto siblings = title->parentItem()->childItems();
+                    if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+                        for (QQuickItem *other : siblings) {
+                            QByteArray kids;
+                            for (QQuickItem *part : other->childItems()) {
+                                kids += QByteArray(part->metaObject()->className()) + " ";
+                            }
+                            qWarning("breeze-ng kcm title sibling: %s y %.0f h %.0f (title y %.0f h %.0f) kids %s", other->metaObject()->className(), other->y(), other->height(), title->y(),
+                                     title->height(), kids.constData());
+                        }
+                    }
+                    for (QQuickItem *other : siblings) {
+                        if (other == title.data() || !other->isVisible() || other->y() < title->y() + title->height() - 1 || (below && other->y() >= belowY)) {
+                            continue;
+                        }
+                        // (the scroll view itself, or a frame round it: the wallpaper's grid is in a Rectangle)
+                        QQuickItem *scroll = other->inherits("QQuickScrollView") ? other : nullptr;
+                        const auto inside = other->childItems();
+                        for (QQuickItem *part : inside) {
+                            if (!scroll && part->inherits("QQuickScrollView") && part->isVisible()) {
+                                scroll = part;
+                            }
+                        }
+                        if (scroll) {
+                            below = scroll;
+                            belowY = other->y();
+                        }
+                    }
+                    if (below && !below->property("_breeze_ng_kcm_card").toBool()) {
+                        below->setProperty("_breeze_ng_kcm_card", true);
+                        below->setClip(true);
+                        listRoom(below);
+                        new KcmCard(below, QMarginsF(), m_notifier);
+                    }
+                };
+                cardBelow();
+                QTimer::singleShot(500, guard.data(), cardBelow);
+                QTimer::singleShot(1500, guard.data(), cardBelow);
+                return;
+            }
+            if (view->property("headerPositioning").isValid()) {
+                view->setProperty("headerPositioning", 0); // (ListView.InlineHeader)
+            }
+            QQuickItem *scroll = view->parentItem();
+            if (scroll && scroll->inherits("QQuickScrollView") && !scroll->property("_breeze_ng_kcm_card").toBool() && scroll->objectName() != QLatin1String("ng-native-card")) {
+                scroll->setProperty("_breeze_ng_kcm_card", true);
+                scroll->setClip(true);
+                listRoom(scroll);
+                new KcmCard(scroll, QMarginsF(), m_notifier);
+            }
+        });
+    }
+
+    // the forms and lists inside a settings page, each on a card (a page laid out by hand, as Accessibility's: a list
+    // of sections beside a form; a page that is a form, SimpleKCM). Looked for again a moment after new items appear
+    // in the page (a section loaded in its place). The outermost form only; a list's card is the scroll view's
+    void kcmInnerCards(QQuickItem *page)
+    {
+        // (Breeze NG's own SimpleKCM, ng/native/kcmutils, lays its forms on cards itself)
+        if (page->property("_breeze_ng_kcm_walk").toBool() || page->property("ngNativeForms").toBool()) {
+            return;
+        }
+        page->setProperty("_breeze_ng_kcm_walk", true);
+        QPointer<QQuickItem> guard(page);
+        QTimer::singleShot(150, page, [guard, this] {
+            if (!guard) {
+                return;
+            }
+            guard->setProperty("_breeze_ng_kcm_walk", false);
+            if (!m_look.aurora) {
+                return;
+            }
+            std::function<void(QQuickItem *, int)> walk = [&](QQuickItem *node, int depth) {
+                if (!node || depth > 40 || !node->isVisible() || node->property("_breeze_ng_kcm_card").toBool() || node->objectName() == QLatin1String("ng-native-card")) {
+                    return;
+                }
+                const QByteArray name(node->metaObject()->className());
+                static const bool debug = qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM");
+                if (debug && depth < 14) {
+                    qWarning("breeze-ng kcm walk: %*s%s %.0fx%.0f", depth * 2, "", name.constData(), node->width(), node->height());
+                }
+                // a form: Kirigami's FormLayout, or a group of the newer Kirigami forms (FormGroup: a page of them, as
+                // Accessibility's sections, has a card for each group). A page's own form is a type made from one
+                if (isForm(node) && node->width() > 40 && node->height() > 20) {
+                    node->setProperty("_breeze_ng_kcm_card", true);
+                    new KcmCard(node, QMarginsF(-16, -12, -16, -12), m_notifier);
+                    return;
+                }
+                if (node->inherits("QQuickScrollView")) {
+                    auto *view = node->property("contentItem").value<QQuickItem *>();
+                    // (a list, a grid, or text: the pages of Info Centre that show a command's output)
+                    bool text = view && view->inherits("QQuickTextEdit");
+                    if (view && !text && view->inherits("QQuickFlickable")) {
+                        if (auto *inside = view->property("contentItem").value<QQuickItem *>()) {
+                            const auto rows = inside->childItems();
+                            // (the text itself, or a control around it: Kirigami's SelectableLabel)
+                            text = std::any_of(rows.begin(), rows.end(), [](QQuickItem *row) {
+                                if (!row->isVisible()) {
+                                    return false;
+                                }
+                                const auto inner = row->childItems();
+                                return row->inherits("QQuickTextEdit") || std::any_of(inner.begin(), inner.end(), [](QQuickItem *part) {
+                                    return part->inherits("QQuickTextEdit");
+                                });
+                            });
+                        }
+                    }
+                    if (view && (view->inherits("QQuickListView") || view->inherits("QQuickGridView") || text) && node->width() > 40) {
+                        node->setProperty("_breeze_ng_kcm_card", true);
+                        node->setClip(true);
+                        listRoom(node);
+                        new KcmCard(node, QMarginsF(), m_notifier);
+                        return;
+                    }
+                }
+                const auto children = node->childItems();
+                for (QQuickItem *child : children) {
+                    walk(child, depth + 1);
+                }
+            };
+            auto *content = guard->property("contentItem").value<QQuickItem *>();
+            walk(content ? content : guard.data(), 0);
+        });
+    }
+
+    void kcmCards(QQuickItem *page)
+    {
+        kcmInnerCards(page);
+        // (Breeze NG's own KCMUtils pages, ng/native/kcmutils, lay their header, list and footer on cards themselves)
+        if (page->property("_breeze_ng_kcm").toBool() || page->property("ngNativeCards").toBool()) {
+            return;
+        }
+        page->setProperty("_breeze_ng_kcm", true);
+        QPointer<QQuickItem> guard(page);
+        auto apply = std::make_shared<std::function<void()>>();
+        *apply = [guard, this, weak = std::weak_ptr<std::function<void()>>(apply)] {
+            if (!guard || !m_look.aurora) {
+                return;
+            }
+            constexpr qreal side = 12; // (from the page's sides to a card)
+            constexpr qreal gap = 4; // (above and under a card: two cards one over the other stand 8 px apart)
+            // the form above the list and the one under it: KCMUtils puts each in a Padding of a Column, a line beside it
+            for (const char *part : {"header", "footer"}) {
+                auto *column = guard->property(part).value<QQuickItem *>();
+                if (!column) {
+                    continue;
+                }
+                const auto children = column->childItems();
+                for (QQuickItem *child : children) {
+                    const QByteArray name(child->metaObject()->className());
+                    if (name.startsWith("Separator")) {
+                        child->setOpacity(0); // (its visibility is a binding of the page's: left to it)
+                        continue;
+                    }
+                    if (!name.startsWith("Padding") || child->property("_breeze_ng_kcm_card").toBool()) {
+                        continue;
+                    }
+                    auto *content = child->property("contentItem").value<QQuickItem *>();
+                    // (a form, or a layout that holds one: Desktop Switching's options, File Search's choices above
+                    // its list)
+                    std::function<bool(QQuickItem *, int)> holdsForm = [&](QQuickItem *node, int depth) {
+                        if (!node || depth > 3) {
+                            return false;
+                        }
+                        if (isForm(node)) {
+                            return true;
+                        }
+                        const auto kids = node->childItems();
+                        return std::any_of(kids.begin(), kids.end(), [&](QQuickItem *kid) {
+                            return holdsForm(kid, depth + 1);
+                        });
+                    };
+                    if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+                        qWarning("breeze-ng kcm %s: %s %.0fx%.0f visible %d form %d", part, content ? content->metaObject()->className() : "-", content ? content->width() : 0.0,
+                                 content ? content->height() : 0.0, content ? int(content->isVisible()) : 0, int(holdsForm(content, 0)));
+                    }
+                    if (!content || !content->isVisible() || content->height() < 8 || !holdsForm(content, 0)) {
+                        continue;
+                    }
+                    child->setProperty("_breeze_ng_kcm_card", true);
+                    child->setProperty("leftPadding", side + 18);
+                    child->setProperty("rightPadding", side + 18);
+                    child->setProperty("topPadding", gap + 12);
+                    child->setProperty("bottomPadding", gap + 12);
+                    new KcmCard(child, QMarginsF(side, gap, side, gap), m_notifier);
+                }
+            }
+            // the list: on a card as wide as the forms' cards, between them (a page made of a list only)
+            bool listPage = false;
+            for (const QMetaObject *meta = guard->metaObject(); meta && !listPage; meta = meta->superClass()) {
+                listPage = QByteArray(meta->className()).startsWith("ScrollViewKCM") || QByteArray(meta->className()).startsWith("GridViewKCM");
+            }
+            if (!listPage) {
+                return;
+            }
+            auto *content = guard->property("contentItem").value<QQuickItem *>();
+            const auto children = content ? content->childItems() : QList<QQuickItem *>();
+            static const bool debug = qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM");
+            for (QQuickItem *scroll : children) {
+                if (debug) {
+                    qWarning("breeze-ng kcm: page child %s %.0fx%.0f", scroll->metaObject()->className(), scroll->width(), scroll->height());
+                }
+                // (KCMUtils' veil of the View colours under the whole list, when the list has no frame: the card is it now)
+                if (scroll->inherits("QQuickRectangle") && qAbs(scroll->width() - content->width()) < 1 && qAbs(scroll->height() - content->height()) < 1) {
+                    scroll->setOpacity(0);
+                    continue;
+                }
+                if (!scroll->inherits("QQuickScrollView")) {
+                    continue;
+                }
+                if (!scroll->property("_breeze_ng_kcm_card").toBool()) {
+                    scroll->setProperty("_breeze_ng_kcm_card", true);
+                    guard->setProperty("leftPadding", side);
+                    guard->setProperty("rightPadding", side);
+                    guard->setProperty("topPadding", gap);
+                    guard->setProperty("bottomPadding", gap);
+                    scroll->setClip(true);
+                    listRoom(scroll);
+                    new KcmCard(scroll, QMarginsF(), m_notifier);
+                }
+                // the list's title: no band. (made when the list has its model: looked for again at each pass)
+                auto *view = scroll->property("contentItem").value<QQuickItem *>();
+                auto *title = view ? view->property("headerItem").value<QQuickItem *>() : nullptr;
+                if (debug) {
+                    qWarning("breeze-ng kcm: view %s, title %s", view ? view->metaObject()->className() : "-", title ? title->metaObject()->className() : "-");
+                }
+                if (title && QByteArray(title->metaObject()->className()).startsWith("InlineViewHeader")) {
+                    listTitle(title);
+                }
+                if (view && !view->property("_breeze_ng_kcm_watch").toBool() && view->metaObject()->indexOfSignal("headerItemChanged()") >= 0) {
+                    view->setProperty("_breeze_ng_kcm_watch", true);
+                    // (the relay holds the pass itself, alive as long as the view)
+                    if (auto again = weak.lock()) {
+                        auto *relay = new Relay(view, [again] {
+                            QTimer::singleShot(0, [again] {
+                                (*again)();
+                            });
+                        });
+                        QObject::connect(view, SIGNAL(headerItemChanged()), relay, SLOT(fire()));
+                    }
+                }
+            }
+        };
+        QTimer::singleShot(0, page, [apply] {
+            (*apply)();
+        });
+        QTimer::singleShot(400, page, [apply] {
+            (*apply)();
+        });
+        // (a header loaded later: File Search's choices above its list)
+        QTimer::singleShot(1500, page, [apply] {
+            (*apply)();
+        });
+    }
+
     void glass(PlatformTheme *theme, QObject *parent)
     {
         QPointer<PlatformTheme> guard(theme);
@@ -3757,12 +4689,18 @@ private:
                     // A text field is a pill since 2026-12-03 (the widget style draws it, Helper::renderAuroraPillField). The
                     // style gives a field of widgets room for its round ends; Qt Quick's TextField has its own padding,
                     // 6 px, and its text stood on the curve. Twice that, where the field still has the plain padding
-                    // (a search field with an icon inside sets its own, and keeps it)
+                    // (a search field with an icon inside sets its own, and keeps it). Kirigami's ActionTextField, the
+                    // password field among them, counts 4 px and its buttons: see actionFieldPadding
                     if (look.aurora && item->inherits("QQuickTextField") && !item->property("_breeze_ng_pill").toBool()) {
                         item->setProperty("_breeze_ng_pill", true);
                         QPointer<QQuickItem> field(item);
                         QTimer::singleShot(0, item, [field] {
                             if (!field) {
+                                return;
+                            }
+                            searchFieldMargins(field);
+                            if (field->metaObject()->indexOfProperty("leftActions") >= 0) {
+                                actionFieldPadding(field);
                                 return;
                             }
                             for (const char *name : {"leftPadding", "rightPadding"}) {
@@ -3772,6 +4710,21 @@ private:
                                 }
                             }
                         });
+                    }
+                    // a settings page made of a list (System Settings, a Plasma widget's settings, Info Centre): its
+                    // parts on cards (kcmCards); a list's title anywhere: on the list's card, without its band
+                    if (look.aurora && itemWindow) {
+                        if (QQuickItem *page = kcmListPage(item)) {
+                            kcmCards(page);
+                        }
+                        // (the theme asked about is the title's band's, or the title's own)
+                        int depth = 0;
+                        for (QQuickItem *up = item; up && depth < 2; up = up->parentItem(), ++depth) {
+                            if (QByteArray(up->metaObject()->className()).startsWith("InlineViewHeader")) {
+                                listTitle(up);
+                                break;
+                            }
+                        }
                     }
                     // (debugging: the coloured items of a view inside a window of widgets too, once per view)
                     if (itemWindow && itemWindow->inherits("QQuickWidgetOffscreenWindow") && qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_QUICK")) {
@@ -3864,6 +4817,15 @@ private:
                         menu = up;
                     }
                 }
+                // (the entries a menu makes from actions, Kirigami's ActionsMenu: Discover's sort menu, his screenshot of
+                // 2026-12-21, are made by an Instantiator and are not the menu's QObject children. Up the items, then:
+                // a popup's item is the popup's child)
+                int depth = 0;
+                for (QQuickItem *up = qobject_cast<QQuickItem *>(owner.data()); up && !menu && depth < 16; up = up->parentItem(), ++depth) {
+                    if (up->parent() && up->parent()->inherits("QQuickMenu")) {
+                        menu = up->parent();
+                    }
+                }
                 QObject *style = QCoreApplication::instance()->property("_breeze_ng_style").value<QObject *>();
                 QColor sheet;
                 if (menu && style && QMetaObject::invokeMethod(style, "ngMenuSheetColour", Qt::DirectConnection, Q_RETURN_ARG(QColor, sheet)) && sheet.isValid()) {
@@ -3943,6 +4905,34 @@ private:
                 guard->setCustomHighlightedTextColor(look.onSelection);
             }
             guard->setProperty("_breeze_ng_glass", window ? 4 : veiled ? 1 : view ? 3 : 2); // (the widget style's own pass leaves these alone)
+            // (a veiled view of an application's own window may be one of its sidebars: the window's backdrop paints the
+            // glass under it at the sidebars' opacity, see windowSides)
+            if (veiled) {
+                if (auto item = qobject_cast<QQuickItem *>(owner.data()); item && item->window() && !item->window()->inherits("QQuickWidgetOffscreenWindow")) {
+                    QQuickWindow *itemWindow = item->window();
+                    const bool known = windowSides().contains(itemWindow);
+                    auto &sides = windowSides()[itemWindow];
+                    sides.removeAll(QPointer<QQuickItem>()); // (the items of pages gone since)
+                    const QPointer<QQuickWindow> shown(itemWindow);
+                    if (!sides.contains(QPointer<QQuickItem>(item))) {
+                        if (!known) {
+                            QObject::connect(itemWindow, &QObject::destroyed, qApp, [itemWindow] {
+                                windowSides().remove(itemWindow);
+                            });
+                        }
+                        sides.append(QPointer<QQuickItem>(item));
+                        auto repaint = [item, shown] {
+                            repaintSide(item, shown);
+                        };
+                        QObject::connect(item, &QQuickItem::xChanged, item, repaint);
+                        QObject::connect(item, &QQuickItem::widthChanged, item, repaint);
+                        QObject::connect(item, &QQuickItem::heightChanged, item, repaint);
+                        QObject::connect(item, &QQuickItem::visibleChanged, item, repaint);
+                        QObject::connect(item, &QQuickItem::windowChanged, item, repaint); // (taken out, or being destroyed)
+                    }
+                    repaintSide(item, shown); // (at each pass: the first often comes before the item has its place)
+                }
+            }
             cardShadow(owner);
             messageGlass(owner);
             // the window this item is shown in: its glass is set up here too, when the window's own theme came
@@ -4001,7 +4991,7 @@ private:
                     QObject::connect(quickWindow, &QQuickWindow::colorChanged, quickWindow, clear, Qt::QueuedConnection);
                     quickWindow->setColor(Qt::transparent);
                     dropOpaqueRegion(quickWindow);
-                    new AuroraBackdrop(quickWindow, &m_look, m_notifier);
+                    quickWindow->setProperty("_breeze_ng_backdrop", QVariant::fromValue(QPointer<QObject>(new AuroraBackdrop(quickWindow, &m_look, m_notifier))));
                     topLine(quickWindow);
                     ringCharts(quickWindow, &m_look, m_notifier);
                     if (!qEnvironmentVariableIsSet("BREEZE_NG_QUICK_NO_COVERS")) {

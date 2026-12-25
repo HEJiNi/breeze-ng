@@ -167,6 +167,8 @@ public:
     qreal auroraVeil(const QPalette &palette, bool button) const;
     //* Breeze NG Aurora: the veil as a colour. Dark schemes: white ink at auroraVeil(). Light schemes: frost, white
     //* too and much denser (black ink on light glass read as grey, a dirty panel): surfaces are lighter than the glass
+    QColor auroraControlFrost(const QPalette &palette, qreal alpha) const;
+    static constexpr qreal NgControlFrost = 0.62;
     QColor auroraVeilColor(const QPalette &palette, bool button, qreal factor = 1.0, qreal more = 0.0) const;
     //* the same for an amount of ink worked out elsewhere (a button's fill with its hover and press)
     QColor auroraSheet(const QPalette &palette, qreal inkAlpha) const;
@@ -210,6 +212,13 @@ public:
     QColor auroraCardColorAt(const QPalette &palette, qreal t) const;
     //* paint a card of the glass in \a rect (radius \a radius): its gradient and its edge, lighter along the top
     void renderAuroraCard(QPainter *painter, const QRectF &rect, const QPalette &palette, qreal radius) const;
+    //* Breeze NG Aurora: the card of a part of a settings page (the mockup of 2026-12-21): one flat sheet of frost with a
+    //* tinge of the accent, no gradient (a gradient of a few levels of alpha showed bands), a light hairline and the
+    //* panels' soft shadow, radius 14. \a shadow false: the card alone (the caller lays the shadows first)
+    void renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow = true, qreal radius = 14, bool light = false) const;
+    //* the colour of that card at a height \a t (0 top, 1 bottom), for what is cleared and laid again on it
+    QColor auroraPageCardColorAt(const QPalette &palette, qreal t) const;
+    void renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, const QPalette &palette) const;
     bool auroraFullSelection() const;
 
     //* Breeze NG Aurora: the card of a sidebar on the glass, as the sidebar of Dolphin NG (6 px in from \a rect, round
@@ -571,7 +580,8 @@ private:
     bool _aurora = false; // Breeze NG
     bool _bareGlass = false; // Breeze NG: no blur behind the windows, see setBareGlass()
     bool _auroraLight = false; // Breeze NG: the lighter glass of "Breeze NG Aurora Light"
-    bool glassLayers(const QPainter *painter, QColor *base, QList<QColor> *panels, const QWidget **widget, const QWidget **window) const;
+    //* (\a cleared: the part of the widget the layers are for, the whole widget when it is not valid)
+    bool glassLayers(const QPainter *painter, QColor *base, QList<QColor> *panels, const QWidget **widget, const QWidget **window, const QRectF &cleared = QRectF()) const;
 
     //* event filter
     PaletteChangedEventFilter *_eventFilter;

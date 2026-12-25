@@ -39,11 +39,14 @@
 #include <QBitmap>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDateTimeEdit>
 #include <QDial>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QProxyStyle>
 #include <QFormLayout>
+#include <dlfcn.h>
+#include <QGridLayout>
 #include <QGraphicsItem>
 #include <QGraphicsProxyWidget>
 #include <QGraphicsView>
@@ -342,6 +345,19 @@ private:
     using QObject::QObject;
     static void drop(QWidget *window)
     {
+        // (Breeze NG's Qt Wayland client takes it back by itself, and says so with a symbol of its own, looked for by
+        // name: the Wayland client comes with the platform plugin, not in the global scope)
+        static const bool qtFixed = [] {
+            void *library = dlopen("libQt6WaylandClient.so.6", RTLD_LAZY | RTLD_NOLOAD);
+            const bool found = library && dlsym(library, "ng_qt_wayland_opaque");
+            if (library) {
+                dlclose(library);
+            }
+            return found;
+        }();
+        if (qtFixed) {
+            return;
+        }
         QWindow *handle = window ? window->windowHandle() : nullptr;
         if (!handle || !handle->handle() || !handle->isVisible() || !window->property("_breeze_ng_glass").toBool() || !window->mask().isEmpty()) {
             return;
@@ -422,6 +438,14 @@ Style::Style()
     // call the slot directly; this initial call will set up things that also
     // need to be reset when the system palette changes
     loadConfiguration();
+
+    // (Breeze NG's Kirigami plugin finds the style through the application, see polish(QApplication *). An application
+    // of Qt Quick that makes the style itself, for qqc2-desktop-style to draw with, never has it polish the
+    // application: Discover's menus had no text colour for their selection and kept white on the light sheet, his
+    // screenshot of 2026-12-21. Told here too, unless a style already is)
+    if (qApp && !qApp->property("_breeze_ng_style").value<QObject *>()) {
+        qApp->setProperty("_breeze_ng_style", QVariant::fromValue<QObject *>(this));
+    }
 }
 
 //______________________________________________________________
@@ -563,6 +587,37 @@ void Style::polish(QWidget *widget)
     }
     if (qobject_cast<QPushButton *>(widget) || qobject_cast<QToolButton *>(widget)) {
         addEventFilter(widget); // Breeze NG Aurora: the pointer's moves inside a button, see eventFilter()
+    }
+
+    // Breeze NG Aurora: a page of widgets whose layout is a form, or holds forms (a settings page of widgets, a page
+    // of a configuration dialog): its forms on cards, see ngFormCards
+    if (_helper->isAurora() && !widget->isWindow() && widget->layout() && !qobject_cast<QGroupBox *>(widget) && !widget->property("_breeze_ng_form_host").toBool()) {
+        widget->setProperty("_breeze_ng_form_host", true);
+        addEventFilter(widget);
+    }
+
+    // Breeze NG: a spin box shows its value from the start while it is not being edited. Its field kept the cursor at
+    // the end, where setting the value leaves it, and a value wider than the field lost its number ("repeats/s"
+    // alone: his screenshot of the keyboard page, 2026-12-21; the Qt Quick spin box, ng/qqc2-style, is the same)
+    // (not the date and time editors: there the cursor is in the section the arrows change, and at the start of the
+    // field they changed the hours after the minutes had been typed)
+    if (auto spin = qobject_cast<QAbstractSpinBox *>(widget); spin && !qobject_cast<QDateTimeEdit *>(widget) && !spin->property("_breeze_ng_spin_start").toBool()) {
+        spin->setProperty("_breeze_ng_spin_start", true);
+        if (QLineEdit *edit = spin->findChild<QLineEdit *>()) {
+            QPointer<QLineEdit> field(edit);
+            auto home = [field] {
+                if (field && !field->hasFocus()) {
+                    field->setCursorPosition(0);
+                }
+            };
+            connect(edit, &QLineEdit::textChanged, edit, [field, home] {
+                if (field) {
+                    QTimer::singleShot(0, field.data(), home); // (after the spin box has placed the cursor itself)
+                }
+            });
+            connect(edit, &QLineEdit::editingFinished, edit, home);
+            QTimer::singleShot(0, edit, home);
+        }
     }
 
     // enforce translucency for drag and drop window
@@ -851,8 +906,13 @@ void Style::polish(QWidget *widget)
             _blurHelper->registerWidget(widget);
         }
 
-    } else if (qobject_cast<QTabBar *>(widget)) {
+    } else if (auto tabBar = qobject_cast<QTabBar *>(widget)) {
         addEventFilter(widget); // Breeze NG Glass: see eventFilter()
+        // (Aurora: a tab widget's tabs as wide as their labels, see SH_TabBar_Alignment)
+        // (a page's tabs only: not a bar of documents whose tabs close or move)
+        if (_helper->isAurora() && qobject_cast<QTabWidget *>(tabBar->parentWidget()) && !tabBar->tabsClosable() && !tabBar->isMovable()) {
+            tabBar->setExpanding(false);
+        }
 
     } else if (widget->objectName() == QLatin1String("qt_calendar_navigationbar")) {
         // Breeze NG: Qt paints the month bar of a calendar as a block of the highlight colour; make it part of the sheet
@@ -974,7 +1034,10 @@ void Style::polish(QPalette &palette)
             for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) {
                 const QColor text = palette.color(group, role);
                 if (text.alpha() == 255 && text.lightnessF() > 0.16 && text.lightnessF() < 0.5) {
-                    palette.setColor(group, role, QColor::fromHslF(qMax<qreal>(0.0, text.hslHueF()), text.hslSaturationF(), text.lightnessF() * 0.62));
+                    // (for a comparison: the lightness set outright, BREEZE_NG_TEXT_LIGHTNESS=0.17)
+                    const QByteArray set = qgetenv("BREEZE_NG_TEXT_LIGHTNESS");
+                    const qreal lightness = set.isEmpty() ? text.lightnessF() * 0.62 : qBound(0.0, set.toDouble(), 0.49);
+                    palette.setColor(group, role, QColor::fromHslF(qMax<qreal>(0.0, text.hslHueF()), text.hslSaturationF(), lightness));
                 }
             }
         }
@@ -999,6 +1062,36 @@ void Style::polish(QApplication *application)
     // (Breeze NG's Kirigami plugin has no widgets library to ask for the style with: it finds it here, and calls
     // ngPaintSideCard through the meta object)
     application->setProperty("_breeze_ng_style", QVariant::fromValue<QObject *>(this));
+    // Breeze NG Aurora: text without sub-pixel smoothing, on the glass of every window (orange and blue rims round the
+    // letters over a ground the smoothing cannot see; the Kirigami plugin does the same for Qt Quick, greyText).
+    // BREEZE_NG_SUBPIXEL_TEXT=1 leaves it as it was
+    if (_helper->isAurora() && !qEnvironmentVariableIsSet("BREEZE_NG_SUBPIXEL_TEXT") && !application->property("_breeze_ng_grey_text").toBool()) {
+        application->setProperty("_breeze_ng_grey_text", true);
+        auto apply = [] {
+            QFont font = QApplication::font();
+            if (!(font.styleStrategy() & QFont::NoSubpixelAntialias)) {
+                // (setting the application's font drops the fonts of single classes, the menus' and the tool bars' of
+                // KDE's Fonts page among them: those that differ are set again after it. Qt has no list of them: these
+                // are the classes the platform theme gives a font)
+                QList<QPair<const char *, QFont>> own;
+                for (const char *name : {"QMenu", "QMenuBar", "QMenuItem", "QMessageBox", "QMessageBoxLabel", "QTipLabel", "QStatusBar", "QTitleBar", "QMdiSubWindowTitleBar",
+                                         "QDockWidgetTitle", "QPushButton", "QCheckBox", "QRadioButton", "QToolButton", "QAbstractItemView", "QListView", "QHeaderView", "QListBox",
+                                         "QComboMenuItem", "QComboLineEdit", "QSmallFont", "QMiniFont"}) {
+                    if (QFont other = QApplication::font(name); other != font) {
+                        other.setStyleStrategy(QFont::StyleStrategy(other.styleStrategy() | QFont::NoSubpixelAntialias));
+                        own.append({name, other});
+                    }
+                }
+                font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+                QApplication::setFont(font);
+                for (const auto &[name, other] : std::as_const(own)) {
+                    QApplication::setFont(other, name);
+                }
+            }
+        };
+        QTimer::singleShot(0, application, apply);
+        connect(application, &QGuiApplication::fontChanged, application, apply, Qt::QueuedConnection);
+    }
     _toolsAreaManager->registerApplication(application);
     _helper->installEventFilter(application);
 }
@@ -2000,6 +2093,11 @@ int Style::styleHint(StyleHint hint, const QStyleOption *option, const QWidget *
     case SH_GroupBox_TextLabelVerticalAlignment:
         return Qt::AlignVCenter;
     case SH_TabBar_Alignment:
+        // Breeze NG Aurora: the tabs of a tab widget are a segmented control, as wide as their labels and in the
+        // middle (stretched over the width, two tabs were two half-window pills, the current one a long white bar)
+        if (_helper->isAurora() && qobject_cast<const QTabWidget *>(widget)) {
+            return Qt::AlignCenter;
+        }
         return StyleConfigData::tabBarDrawCenteredTabs() ? Qt::AlignCenter : Qt::AlignLeft;
     case SH_ToolBox_SelectedPageTitleBold:
         return false;
@@ -3095,7 +3193,84 @@ bool Style::eventFilter(QObject *object, QEvent *event)
                     // field first: the card covers the whole view, or the field stood out of it, 2026-12-04)
                     const int left = child->mapTo(child->window(), QPoint(0, 0)).x();
                     const bool atSide = left <= 8 || left + child->width() >= child->window()->width() - 8;
-                    _helper->renderAuroraSideCard(&painter, QRectF(child->geometry()), widget->palette(), _helper->sideCardEdges(widget, QRectF(child->geometry())), atSide ? 6 : 0);
+                    // (a panel inside a page is on the page's card, as the other parts of the settings pages: the
+                    // sidebar's card, milky with the tinted glow at its foot, stood apart there, Wi-Fi & Networks'
+                    // list of connections, 2026-12-21)
+                    if (!atSide) {
+                        _helper->renderAuroraPageCard(&painter, QRectF(child->geometry()), widget->palette(), false, 14, true);
+                    } else {
+                        _helper->renderAuroraSideCard(&painter, QRectF(child->geometry()), widget->palette(), _helper->sideCardEdges(widget, QRectF(child->geometry())), 6);
+                    }
+                }
+            }
+        }
+
+        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_form_host").toBool() && _helper->isAurora()) {
+            const QList<QRect> cards = ngFormCards(widget);
+            // (for Helper::glassLayers: what is cleared under a control of the form is laid with the card in it)
+            if (widget->property("_breeze_ng_form_cards").value<QList<QRect>>() != cards) {
+                widget->setProperty("_breeze_ng_form_cards", QVariant::fromValue(cards));
+            }
+            if (!cards.isEmpty()) {
+                QPainter painter(widget);
+                painter.setClipRegion(static_cast<QPaintEvent *>(event)->region());
+                // (the bare glass under all, then the shadows, then the cards: see the cards of Qt Quick views below)
+                for (const QRect &card : cards) {
+                    _helper->clearUnder(&painter, QRectF(card.adjusted(-12, -12, 12, 12)) & QRectF(widget->rect()));
+                }
+                for (const QRect &card : cards) {
+                    _helper->renderAuroraPageCardShadow(&painter, QRectF(card), widget->palette());
+                }
+                for (const QRect &card : cards) {
+                    _helper->renderAuroraPageCard(&painter, QRectF(card), widget->palette(), false);
+                }
+            }
+        }
+        if (event->type() == QEvent::Paint && widget->property("_breeze_ng_card_host").toBool() && _helper->isAurora()) {
+            // the cards of a Qt Quick view inside this window (System Settings' pages made of a list): see ngQuickCardsChanged
+            const auto children = widget->findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
+            for (const QWidget *child : children) {
+                const QPointer<QObject> shown = child->property("_breeze_ng_quick_cards_window").value<QPointer<QObject>>();
+                if (!shown || !child->isVisible() || static_cast<QWindow *>(shown.data())->size() != child->size()) {
+                    continue;
+                }
+                const QVariantList rects = shown->property("_breeze_ng_quick_cards").toList();
+                if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+                    qWarning("breeze-ng kcm style: paint of %s, %d cards", widget->metaObject()->className(), int(rects.size()));
+                }
+                if (rects.isEmpty()) {
+                    continue;
+                }
+                QPainter painter(widget);
+                painter.setClipRegion(static_cast<QPaintEvent *>(event)->region());
+                painter.setClipRect(child->geometry(), Qt::IntersectClip);
+                // each: the whole card and the part of it shown, both in the view (cut where the view that scrolls
+                // it ends). First the bare glass under every card and its shadow, then the shadows, then the cards:
+                // a card's clearing would wipe its neighbour's shadow, and laying over what was there piled it up
+                QList<QPair<QRectF, QRectF>> cards;
+                const QPointF at = child->geometry().topLeft();
+                for (const QVariant &entry : rects) {
+                    const QVariantList pair = entry.toList();
+                    if (pair.size() == 2) {
+                        cards.append({pair.at(0).toRectF().translated(at), pair.at(1).toRectF().translated(at)});
+                    }
+                }
+                for (const auto &card : std::as_const(cards)) {
+                    _helper->clearUnder(&painter, card.second.adjusted(-12, -12, 12, 12) & QRectF(child->geometry()));
+                }
+                for (const auto &card : std::as_const(cards)) {
+                    painter.save();
+                    painter.setClipRect(card.second.adjusted(-12, -12, 12, 12), Qt::IntersectClip);
+                    if (card.second == card.first) {
+                        _helper->renderAuroraPageCardShadow(&painter, card.first, widget->palette());
+                    }
+                    painter.restore();
+                }
+                for (const auto &card : std::as_const(cards)) {
+                    painter.save();
+                    painter.setClipRect(card.second, Qt::IntersectClip);
+                    _helper->renderAuroraPageCard(&painter, card.first, widget->palette(), false);
+                    painter.restore();
                 }
             }
         }
@@ -5530,6 +5705,12 @@ QSize Style::spinBoxSizeFromContents(const QStyleOption *option, const QSize &co
     if (_helper->isAurora() && !flat) {
         // (two round buttons, one at each end, in place of the one column of arrows; or the pill's round ends)
         size.rwidth() += showButtons ? 2 * 34 - Metrics::SpinBox_ArrowButtonWidth - 2 * frameWidth : 2 * Metrics::NgPillInset;
+        // (and room for the value between the buttons: a little air round it, never less than three digits. Held to
+        // its size, the Keyboard page's spare layouts showed its two buttons and no number between them, 2026-12-21)
+        if (showButtons) {
+            const int digits = option->fontMetrics.horizontalAdvance(QStringLiteral("000"));
+            size.setWidth(qMax(size.width() + 8, 2 * 34 + digits + 8));
+        }
     }
 
     return size;
@@ -6185,6 +6366,13 @@ bool Style::drawFramePrimitive(const QStyleOption *option, QPainter *painter, co
             _frameShadowFactory->updateState(widget, hasFocus, mouseOver, opacity, mode);
         }
 
+        // Breeze NG Aurora: the frame of a list, a tree or a table in a glass window is the card of the settings pages
+        // (Helper::renderAuroraPageCard, at the frame's radius: the view's rows reach its corners), so that a page of
+        // widgets matches the pages of Qt Quick beside it (Device Actions, USB devices: a bare veil, 2026-12-21)
+        if (_helper->isAurora() && qobject_cast<const QAbstractItemView *>(widget) && widget->window()->property("_breeze_ng_glass").toBool()) {
+            _helper->renderAuroraPageCard(painter, QRectF(rect), palette, false, _helper->frameRadius(PenWidth::Frame) + 2);
+            return true;
+        }
         // Breeze NG Aurora: inside a glass window a frame is a veil, not a box of the Base colour (see polishScrollArea
         // and the general rule in polish(): what keeps a solid background of its own covers the veil anyway)
         const bool veil = widget && (widget->property("_breeze_ng_veil").toBool() || (_helper->isAurora() && widget->window()->property("_breeze_ng_glass").toBool()));
@@ -7469,7 +7657,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter 
         // sidebar gave 156,164,173 on screen where 169,172,192 was due). The pill keeps its colour and gives up as
         // much of its opacity as the glass under it already has: the sum is then what a blend would have made.
         const QObject *control = option->styleObject ? option->styleObject->property("control").value<QObject *>() : nullptr;
-        if (_helper->isAurora() && control && control->property("_breeze_ng_in_widgets").toBool() && color.alpha() > 0 && color.alpha() < 255 && painter->device()) {
+        // (dark schemes only, where it was measured: on a light one it took so much of the pill's opacity that the
+        // selection of System Settings' sidebar came out a white pill beside the gradient of the lists in its pages,
+        // "le selezioni degli elementi nelle sidebar/panel sono differenti", 2026-12-21)
+        // (not with Breeze NG's Qt Gui, which blends the view's opacity over the window as it should: the symbol it
+        // carries, see the Kirigami plugin's qtGlassFixed)
+        static const bool glassFixed = dlsym(RTLD_DEFAULT, "ng_qt_glass_blend") != nullptr;
+        if (_helper->isAurora() && !glassFixed && _helper->isDark(palette) && control && control->property("_breeze_ng_in_widgets").toBool() && color.alpha() > 0 && color.alpha() < 255 && painter->device()) {
             const bool dark = _helper->isDark(palette);
             const int set = StyleConfigData::auroraSidebarOpacity();
             const qreal card = (set < 0 ? (dark ? 50 : 40) : qBound(0, set, 100)) / 100.0;
@@ -9300,6 +9494,33 @@ bool Style::drawScrollBarSliderControl(const QStyleOption *option, QPainter *pai
 
     const auto mode(_animations->scrollBarEngine().animationMode(widget, SC_ScrollBarSlider));
     const qreal opacity(_animations->scrollBarEngine().opacity(widget, SC_ScrollBarSlider));
+
+    // Breeze NG Aurora: a slim pill of the accent's ink, round at both ends, that widens under the pointer and takes the
+    // two colours of the accent as a slider's filled part ("mi fai anche le scrollbar più belline?", 2026-12-21: a
+    // dark grey stick it was)
+    if (_helper->isAurora()) {
+        const qreal grown = qBound(0.0, grooveAnimationOpacity, 1.0);
+        const bool pressed = enabled && (state & State_Sunken) && handleActive;
+        const qreal thickness = 5.0 + 3.0 * grown;
+        const QRectF along = horizontal ? QRectF(rect.left(), rect.center().y() - thickness / 2.0 + 0.5, rect.width(), thickness)
+                                        : QRectF(rect.center().x() - thickness / 2.0 + 0.5, rect.top(), thickness, rect.height());
+        const QRectF pill = along.adjusted(horizontal ? 2 : 0, horizontal ? 0 : 2, horizontal ? -2 : 0, horizontal ? 0 : -2);
+        const qreal radius = thickness / 2.0;
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setPen(Qt::NoPen);
+        // (in the accent's two colours at rest too, slim: "la scrollbar falla con i colori accent sottile", 2026-12-21;
+        // a little see-through at rest, whole under the pointer or held)
+        const qreal lit = enabled ? (pressed ? 1.0 : qMax(grown, (mouseOver && handleActive) ? 1.0 : 0.0)) : 0.0;
+        painter->setOpacity(enabled ? 0.72 + 0.28 * lit : 0.25);
+        const QPointF from = pill.topLeft();
+        const QPointF to = horizontal ? pill.topRight() : pill.bottomLeft();
+        painter->setBrush(_helper->auroraFillBrush(_helper->auroraAccent(palette, 1.0), from, to, palette));
+        painter->drawRoundedRect(pill, radius, radius);
+        painter->restore();
+        return true;
+    }
+
     auto color = _helper->scrollBarHandleColor(palette, mouseOver, hasFocus, opacity, mode);
     if (StyleConfigData::animationsEnabled()) {
         color.setAlphaF(color.alphaF() * (0.7 + Metrics::Blend_Value * grooveAnimationOpacity));
@@ -10630,6 +10851,15 @@ bool Style::drawSplitterControl(const QStyleOption *option, QPainter *painter, [
 //______________________________________________________________
 bool Style::drawGroupBoxComplexControl(const QStyleOptionComplex *option, QPainter *painter, const QWidget *widget) const
 {
+    // Breeze NG: a card of a settings page asked for by Qt Quick (Breeze NG's own KCMUtils pages, NgCard.qml: a style
+    // item of the group box kind with the property ngPageCard): the page card, Helper::renderAuroraPageCard
+    if (isQtQuickControl(option, widget) && option->styleObject && option->styleObject->property("properties").toMap().value(QStringLiteral("ngPageCard")).toBool()) {
+        if (_helper->isAurora()) {
+            _helper->renderAuroraPageCard(painter, QRectF(option->rect), option->palette, false);
+        }
+        return true;
+    }
+
     // cast option and check
     const auto groupBoxOption = qstyleoption_cast<const QStyleOptionGroupBox *>(option);
     if (!groupBoxOption) {
@@ -11174,9 +11404,11 @@ bool Style::drawSliderComplexControl(const QStyleOptionComplex *option, QPainter
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(QColor(255, 255, 255, 28));
             } else {
+                // (the frost of the controls with the edge of an empty check box: white with a hairline of 0.14 of the
+                // ink, the empty part of a slider on a card could hardly be seen, 2026-12-21)
                 pill.adjust(0.5, 0.5, -0.5, -0.5);
-                painter->setPen(QPen(_helper->alphaColor(ink, 0.14), 1.0));
-                painter->setBrush(QColor(255, 255, 255, 205));
+                painter->setPen(QPen(_helper->alphaColor(_helper->auroraInk(palette), 0.30), 1.0));
+                painter->setBrush(_helper->auroraControlFrost(palette, 0.85));
             }
             painter->drawRoundedRect(pill, radius, radius);
             if (shown > 0) {
@@ -12139,6 +12371,160 @@ void Breeze::Style::ngSliderGradient(QPainter *painter, const QRectF &fill, cons
 void Breeze::Style::ngPaintSideCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const
 {
     _helper->renderAuroraSideCard(painter, rect, palette);
+}
+
+QList<QRect> Breeze::Style::ngFormCards(const QWidget *widget) const
+{
+    QList<QRect> cards;
+    if (!widget->isVisible() || !widget->layout()) {
+        return cards;
+    }
+    // not inside a group box or a tab's page (their frames are cards already), not in a menu or a tool tip
+    for (const QWidget *up = widget->parentWidget(); up; up = up->parentWidget()) {
+        // (a tab widget's pages included: Aurora draws no frame round them, CDDB's and CD Audio's forms were bare)
+        if (qobject_cast<const QGroupBox *>(up) || up->inherits("QMenu") || up->inherits("QToolTip")) {
+            return cards;
+        }
+        if (up->isWindow()) {
+            break;
+        }
+    }
+    // the forms: the widget's own layout, or forms right inside it (a column of forms with headings between)
+    // (a grid counts as a form when it is laid out as one: labels down its first column, CDDB's and CD Audio's pages)
+    auto formLike = [](const QLayout *layout) -> bool {
+        if (auto form = qobject_cast<const QFormLayout *>(layout)) {
+            return form->rowCount() >= 3; // (a form of a few rows is a small dialog's, a name and a password)
+        }
+        auto grid = qobject_cast<const QGridLayout *>(layout);
+        if (!grid || grid->rowCount() < 3 || grid->columnCount() < 2) {
+            return false;
+        }
+        int labels = 0;
+        for (int row = 0; row < grid->rowCount(); ++row) {
+            QLayoutItem *first = grid->itemAtPosition(row, 0);
+            labels += (first && qobject_cast<const QLabel *>(first->widget())) ? 1 : 0;
+        }
+        return labels * 2 >= grid->rowCount();
+    };
+    QList<const QLayout *> forms;
+    if (formLike(widget->layout())) {
+        forms.append(widget->layout());
+    } else {
+        for (int i = 0; i < widget->layout()->count(); ++i) {
+            if (const QLayout *inner = widget->layout()->itemAt(i)->layout(); inner && formLike(inner)) {
+                forms.append(inner);
+            }
+        }
+    }
+    for (const QLayout *form : std::as_const(forms)) {
+        QRect area;
+        for (int i = 0; i < form->count(); ++i) {
+            QLayoutItem *item = form->itemAt(i);
+            const QWidget *field = item ? item->widget() : nullptr;
+            if ((field && field->isVisible()) || (item && item->layout())) {
+                area = area.united(item->geometry());
+            }
+        }
+        if (area.isEmpty()) {
+            continue;
+        }
+        // a form laid out to the page's very edges has no room for a card round it: left bare (a card inside it, with
+        // the rows running over its sides, was worse: Konsole's Thumbnails page, 2026-12-21)
+        if (!widget->rect().adjusted(10, 6, -10, -6).contains(area)) {
+            continue;
+        }
+        // 16 px round the rows, kept 8 px inside the page, and short of what lies above and under the form in the
+        // page's layout (a row of tabs over the form: Window Behaviour's tab names ran onto the card)
+        // (as wide as the page, 12 px in from each side, whatever the form's own width: all the cards alike)
+        QRect card = area.adjusted(-16, -12, 16, 12) & widget->rect().adjusted(8, 8, -8, -8);
+        card.setLeft(widget->rect().left() + 12);
+        card.setRight(widget->rect().right() - 12);
+        if (form != widget->layout()) {
+            for (int i = 0; i < widget->layout()->count(); ++i) {
+                QLayoutItem *other = widget->layout()->itemAt(i);
+                if (!other || other->layout() == form || other->isEmpty()) {
+                    continue;
+                }
+                const QRect beside = other->geometry();
+                if (beside.isEmpty() || beside.right() < card.left() || beside.left() > card.right()) {
+                    continue;
+                }
+                if (beside.bottom() <= area.top()) {
+                    card.setTop(qMax(card.top(), beside.bottom() + 6));
+                } else if (beside.top() >= area.bottom()) {
+                    card.setBottom(qMin(card.bottom(), beside.top() - 6));
+                }
+            }
+        }
+        // (the page's other children, laid out by hand or by a parent: tabs, a title, over the form)
+        const auto children = widget->findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
+        for (const QWidget *child : children) {
+            const QRect beside = child->geometry();
+            if (!child->isVisible() || child->isWindow() || beside.right() < card.left() || beside.left() > card.right() || area.intersects(beside)) {
+                continue;
+            }
+            if (beside.bottom() <= area.top()) {
+                card.setTop(qMax(card.top(), beside.bottom() + 6));
+            } else if (beside.top() >= area.bottom()) {
+                card.setBottom(qMin(card.bottom(), beside.top() - 6));
+            }
+        }
+        if (card.width() > 60 && card.height() > 40) {
+            cards.append(card);
+        }
+    }
+    return cards;
+}
+
+// whether a window is the one a Qt Quick view (QQuickWidget) draws in off screen. The style does not link Qt Quick Widgets:
+// QQuickWidget::quickWindow() is looked up in the library the view itself comes from. Should it not be there, the view on
+// screen of the window's size, as ngGlassQuick
+static bool ngIsWindowOf(const QWidget *view, const QWindow *window)
+{
+    using QuickWindow = QWindow *(*)(const QWidget *);
+    static const QuickWindow quickWindow = [] {
+        void *library = dlopen("libQt6QuickWidgets.so.6", RTLD_LAZY | RTLD_NOLOAD);
+        return library ? reinterpret_cast<QuickWindow>(dlsym(library, "_ZNK12QQuickWidget11quickWindowEv")) : nullptr;
+    }();
+    return quickWindow ? quickWindow(view) == window : view->isVisible() && view->size() == window->size();
+}
+
+void Breeze::Style::ngQuickCardsChanged(QObject *window)
+{
+    auto *shown = qobject_cast<QWindow *>(window);
+    if (!shown) {
+        return;
+    }
+    // which view is it? Views of one size in a stack each have their own window: the one asked by its size alone showed
+    // another's cards. (A QPointer: the window may go before a view that holds it)
+    QWidget *view = nullptr;
+    const auto widgets = QApplication::allWidgets();
+    for (QWidget *widget : widgets) {
+        if (widget->inherits("QQuickWidget") && widget->parentWidget() && ngIsWindowOf(widget, shown)) {
+            view = widget;
+            break;
+        }
+    }
+    if (view) {
+        view->setProperty("_breeze_ng_quick_cards_window", QVariant::fromValue(QPointer<QObject>(window)));
+        QWidget *host = view->parentWidget();
+        if (qEnvironmentVariableIsSet("BREEZE_NG_DEBUG_KCM")) {
+            qWarning("breeze-ng kcm style: %d cards for a view %dx%d at %d,%d in %s", int(window->property("_breeze_ng_quick_cards").toList().size()), view->width(), view->height(), view->x(), view->y(),
+                     host->metaObject()->className());
+        }
+        if (!host->property("_breeze_ng_card_host").toBool()) {
+            host->setProperty("_breeze_ng_card_host", true);
+            addEventFilter(host);
+        }
+        host->update(view->geometry());
+    }
+}
+
+void Breeze::Style::ngPaintCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const
+{
+    if (_helper->isAurora()) {
+        _helper->renderAuroraPageCard(painter, rect, palette, false); // (a Qt Quick item cannot paint out of itself: no shadow)
+    }
 }
 
 QColor Breeze::Style::ngMenuSelectionColour() const

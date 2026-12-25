@@ -6,6 +6,7 @@
 
 #include "breezehelper.h"
 #include "../ng/auroralights.h"
+#include <QScrollArea>
 #include <QScopeGuard>
 #include <QDateTime>
 #include <QHash>
@@ -393,6 +394,15 @@ QColor Helper::auroraSheet(const QPalette &palette, qreal inkAlpha) const
     return QColor::fromRgbF(1.0, 1.0, 1.0, qMin(inkAlpha * 15.0, 0.94)); // (7 % gives 0.79: a button or a field is white on the frost)
 }
 
+// the frost of the controls on a light glass (buttons, fields, selects): white with a tenth of the accent, a little
+// see-through, so that they belong to the glass under them and do not stand out of it as white blocks
+QColor Helper::auroraControlFrost(const QPalette &palette, qreal alpha) const
+{
+    const QColor accent = auroraFill(palette);
+    const qreal t = (accent.hslSaturationF() < 0.15 || !StyleConfigData::accentTint()) ? 0.0 : 0.10;
+    return QColor::fromRgbF(1.0 - t + t * accent.redF(), 1.0 - t + t * accent.greenF(), 1.0 - t + t * accent.blueF(), qBound(0.0, alpha, 1.0));
+}
+
 QColor Helper::auroraVeilColor(const QPalette &palette, bool button, qreal factor, qreal more) const
 {
     if (isDark(palette)) {
@@ -404,7 +414,9 @@ QColor Helper::auroraVeilColor(const QPalette &palette, bool button, qreal facto
     const QColor accent = palette.color(QPalette::Active, QPalette::Highlight);
     const qreal t = (accent.hslSaturationF() < 0.15 || !StyleConfigData::accentTint()) ? 0.0 : (button ? 0.15 : 0.12); // (fields and buttons: more of it, the panels have the glass darkening them)
     return QColor::fromRgbF(1.0 - t + t * accent.redF(), 1.0 - t + t * accent.greenF(), 1.0 - t + t * accent.blueF(),
-                            qMin((auroraVeil(palette, button) * (button ? 15.0 : 8.8) * factor) + more * 3.0, 0.94));
+                            qMin((auroraVeil(palette, button) * (button ? 11.0 : 8.8) * factor) + more * 3.0, 0.94));
+    // (buttons 11 times the veil, 0.58 at 7 %: 15 times, 0.79, they read as solid white blocks on the glass; "gli
+    // input/elementi, li puoi fare leggermente trasparenti come nel mockup?", 2026-12-21)
 }
 
 QColor Helper::auroraCardColorAt(const QPalette &palette, qreal t) const
@@ -440,6 +452,91 @@ void Helper::renderAuroraCard(QPainter *painter, const QRectF &rect, const QPale
     painter->setBrush(fill);
     painter->setPen(QPen(edge, 1));
     painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+    painter->restore();
+}
+
+// (the grain of the lights and the menus, defined further down)
+static const QPixmap &ngGrainTile(int grain);
+static int ngMenuGrain(int grain);
+
+void Helper::renderAuroraPageCardShadow(QPainter *painter, const QRectF &rect, const QPalette &palette) const
+{
+    // (none: the cards of Plasma's popups, the model, stand on the glass without one, 2026-12-21)
+    Q_UNUSED(painter)
+    Q_UNUSED(rect)
+    Q_UNUSED(palette)
+}
+
+QColor Helper::auroraPageCardColorAt(const QPalette &palette, qreal t) const
+{
+    QColor top(255, 255, 255, 115), bottom(255, 255, 255, 56);
+    if (isDark(palette)) {
+        top = palette.color(QPalette::Active, QPalette::Window).darker(125);
+        bottom = top.darker(150);
+        top.setAlpha(120);
+        bottom.setAlpha(100);
+    }
+    return KColorUtils::mix(top, bottom, qBound(0.0, t, 1.0));
+}
+
+void Helper::renderAuroraPageCard(QPainter *painter, const QRectF &rect, const QPalette &palette, bool shadow, qreal radius, bool light) const
+{
+    // The card of Plasma's popups (the Kirigami plugin's PlasmaCard: the networks' list, his model of 2026-12-21): a
+    // veil lighter and denser at the top, a hairline all round, no shadow; the menus' grain over it, so that its
+    // few levels of alpha over a tall card do not show as bands
+    Q_UNUSED(shadow)
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    const QRectF card = rect.adjusted(0.5, 0.5, -0.5, -0.5);
+    QLinearGradient fill(card.topLeft(), card.bottomLeft());
+    QColor edge;
+    if (isDark(palette) && light) {
+        // (a list inside a page: a step lighter than the glass, as the cards of Settings NG's own pages. The dark veil
+        // over a tall list was nearly black, "la lista delle reti che è nera", 2026-12-23)
+        fill.setColorAt(0.0, QColor(255, 255, 255, 18));
+        fill.setColorAt(1.0, QColor(255, 255, 255, 18));
+        edge = QColor(255, 255, 255, 34);
+    } else if (isDark(palette)) {
+        fill.setColorAt(0.0, auroraPageCardColorAt(palette, 0.0));
+        fill.setColorAt(1.0, auroraPageCardColorAt(palette, 1.0));
+        edge = QColor(255, 255, 255, 22);
+    } else {
+        // (2026-12-21, each container a step less see-through than what holds it: the window's glass, then the card,
+        // then the controls on it. The card a third of the way, 45 % at the top to 22 %; it was 33 % to 10 %, hardly
+        // a step above the glass under it, with the controls at 94 % far above both)
+        fill.setColorAt(0.0, auroraPageCardColorAt(palette, 0.0));
+        fill.setColorAt(1.0, auroraPageCardColorAt(palette, 1.0));
+        edge = QColor(255, 255, 255, 150);
+    }
+    const qreal round = qMin(radius, 10.0);
+    QPainterPath shape;
+    shape.addRoundedRect(card, round, round);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(fill);
+    painter->drawPath(shape);
+    if (const int grain = qBound(0, StyleConfigData::auroraGrain(), 100); _aurora && grain > 0) {
+        painter->save();
+        painter->setClipPath(shape, Qt::IntersectClip);
+        painter->setOpacity(0.35); // (a third of the menus' grain: enough to break the steps, the card stays smooth as Plasma's)
+        const QRect area = card.toAlignedRect();
+        painter->drawTiledPixmap(area, ngGrainTile(ngMenuGrain(grain)), area.topLeft());
+        painter->restore();
+    }
+    // the hairline feathered over three pixels, as the mockup's edge: a lighter line on the edge with a faint glow on
+    // each side of it ("il bordino bianco intorno alle card è troppo affilato, potresti sfumarlo leggermente", 2026-12-21)
+    painter->setBrush(Qt::NoBrush);
+    QColor glow = edge;
+    glow.setAlphaF(edge.alphaF() * 0.28);
+    QColor line = edge;
+    line.setAlphaF(edge.alphaF() * 0.62);
+    for (const auto &[grow, colour] : {std::pair<qreal, QColor>{0.9, glow}, std::pair<qreal, QColor>{-0.9, glow}}) {
+        QPainterPath ring;
+        ring.addRoundedRect(card.adjusted(-grow, -grow, grow, grow), qMax(0.0, round + grow), qMax(0.0, round + grow));
+        painter->setPen(QPen(colour, 1));
+        painter->drawPath(ring);
+    }
+    painter->setPen(QPen(line, 1));
+    painter->drawPath(shape);
     painter->restore();
 }
 
@@ -1119,7 +1216,7 @@ QColor Helper::messageTint(const QWidget *message) const
     return tint;
 }
 
-bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *panels, const QWidget **widgetOut, const QWidget **windowOut) const
+bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *panels, const QWidget **widgetOut, const QWidget **windowOut, const QRectF &cleared) const
 {
     if (!painter || !painter->device() || painter->device()->devType() != QInternal::Widget) {
         return false;
@@ -1130,6 +1227,7 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
         return false;
     }
     *base = alphaColor(window->palette().color(QPalette::Window), windowSheetAlpha());
+    const QPoint centre = (cleared.isValid() ? painter->transform().mapRect(cleared) : QRectF(widget->rect())).center().toPoint();
     // a control inside a tab page or a group box sits on that panel, not on the bare window: what lies under it is the
     // window sheet with the panel's fill over it (clearing to the bare sheet would punch a hole in the panel)
     const QWidget *child = widget;
@@ -1140,8 +1238,26 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
             // that slides from entry to entry piled up at every frame into a solid block over the text.
             if (scrollArea->viewport() && scrollArea->viewport()->property("_breeze_ng_unfilled").toBool() && !scrollArea->autoFillBackground()) {
                 if (scrollArea->property("_breeze_ng_veil").toBool()) {
-                    panels->prepend(auroraVeilColor(scrollArea->palette(), false));
+                    // (the frame of a list, a tree or a table is the page card, Style::drawFramePrimitive; one that fills
+                    // its window has no frame and stands on the glass)
+                    const auto view = qobject_cast<const QAbstractItemView *>(scrollArea);
+                    if (_aurora && view && !view->property(PropertyNames::sidePanelView).toBool() && !view->property(PropertyNames::bordersSides).isValid()) {
+                        if (view->frameWidth() <= 0) {
+                            continue;
+                        }
+                        panels->prepend(auroraPageCardColorAt(scrollArea->palette(), widget->mapTo(scrollArea, centre).y() / qreal(qMax(1, scrollArea->height()))));
+                    } else {
+                        panels->prepend(auroraVeilColor(scrollArea->palette(), false));
+                    }
                 }
+                continue;
+            }
+            // (one that never filled itself and has no frame: the scroll area System Settings lays every page of widgets
+            // in. Taken for opaque, nothing under the page's card was cleared, and its veil piled up at every repaint:
+            // the list of Advanced connections was nearly black, "sempre la lista delle reti che è nera", 2026-12-23)
+            if (qobject_cast<const QScrollArea *>(scrollArea) && scrollArea->viewport() && !scrollArea->viewport()->autoFillBackground() && !scrollArea->autoFillBackground()
+                && scrollArea->frameShape() == QFrame::NoFrame && scrollArea->styleSheet().isEmpty() && scrollArea->viewport()->styleSheet().isEmpty()
+                && !scrollArea->property("_breeze_ng_veil").toBool()) {
                 continue;
             }
             return false; // an opaque surface of its own
@@ -1166,7 +1282,7 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
             // fields became pills, the dark slot and a whiter sheet, made a square patch round the hover's pill: a
             // button with a dark edge on a dark scheme, 2026-12-18)
             const QPalette &own = parent->palette();
-            panels->prepend(!_aurora ? inputBackground(own) : isDark(own) ? alphaColor(ink(own), 0.09) : QColor(255, 255, 255, 178));
+            panels->prepend(!_aurora ? inputBackground(own) : isDark(own) ? alphaColor(ink(own), 0.09) : auroraControlFrost(own, NgControlFrost));
             continue;
         }
         if (_aurora && parent->inherits("QDockWidget") && !static_cast<const QDockWidget *>(parent)->isFloating()) {
@@ -1194,6 +1310,17 @@ bool Helper::glassLayers(const QPainter *painter, QColor *base, QList<QColor> *p
                 panels->insert(1, relief);
             }
             continue;
+        }
+        if (_aurora && parent->property("_breeze_ng_form_host").toBool()) {
+            // a page of widgets with its forms on cards (Style::ngFormCards): the card the control stands on, if any
+            const QPoint at = widget->mapTo(parent, centre);
+            const auto cards = parent->property("_breeze_ng_form_cards").value<QList<QRect>>();
+            for (const QRect &card : cards) {
+                if (card.contains(at)) {
+                    panels->prepend(auroraPageCardColorAt(parent->palette(), (at.y() - card.top()) / qreal(card.height())));
+                    break;
+                }
+            }
         }
         if (parent->inherits("QTabWidget") && child->inherits("QTabBar")) {
             continue; // the tab bar is beside the panel of its tab widget, not on it
@@ -1263,7 +1390,7 @@ void Helper::clearUnder(QPainter *painter, const QRectF &rect) const
         QList<QColor> panels;
         const QWidget *widget = nullptr;
         const QWidget *window = nullptr;
-        if (!glassLayers(painter, &base, &panels, &widget, &window)) {
+        if (!glassLayers(painter, &base, &panels, &widget, &window, rect)) {
             return;
         }
         painter->save();
@@ -1377,10 +1504,8 @@ QColor Helper::inputBackground(const QPalette &palette) const
             const qreal scale = qBound(0, StyleConfigData::auroraButtonVeil(), 40) / 7.0;
             return QColor(8, 10, 20, qBound(0, qRound(97 * scale), 230));
         }
-        // (variant A of 2026-11-24: white with 2 % of the accent)
-        const QColor accent = auroraFill(palette);
-        const qreal t = 0.02;
-        return QColor::fromRgbF(1.0 - t + t * accent.redF(), 1.0 - t + t * accent.greenF(), 1.0 - t + t * accent.blueF(), 0.97);
+        // (variant A of 2026-11-24 was white with 2 % of the accent at 97 %; 2026-12-21: the frost of the buttons)
+        return auroraControlFrost(palette, NgControlFrost);
     }
     if (isGlass()) {
         // Glass: on a dark scheme the field colour at the glass' strength; on a light one a grey veil of ink, as the
@@ -1759,7 +1884,10 @@ void Helper::renderAuroraPillField(QPainter *painter, const QRectF &rect, const 
     painter->setRenderHint(QPainter::Antialiasing, true);
     const bool dark = isDark(palette);
     const qreal radius = rect.height() / 2.0;
-    QColor ground = dark ? alphaColor(ink(palette), hovered ? 0.14 : 0.09) : QColor(255, 255, 255, hovered ? 224 : 178);
+    // (light: frost a little see-through, the glass's colour shows through it, as the mockup's fields: 55 %, 72 % under
+    // the pointer; it was 70 % and 88 %, white blocks on the glass)
+    // (2026-12-21: as the buttons, the frost of the theme: 10 % of the accent, 62 %, 74 % under the pointer)
+    QColor ground = dark ? alphaColor(ink(palette), hovered ? 0.14 : 0.09) : auroraControlFrost(palette, hovered ? NgControlFrost + 0.12 : NgControlFrost);
     if (!enabled) {
         ground.setAlphaF(ground.alphaF() * 0.45);
     }
@@ -1767,8 +1895,8 @@ void Helper::renderAuroraPillField(QPainter *painter, const QRectF &rect, const 
     painter->setBrush(ground);
     painter->drawRoundedRect(rect, radius, radius);
     painter->setBrush(Qt::NoBrush);
-    if (!dark) { // (frost on a light glass has no edge of its own: a hairline says where the field ends)
-        painter->setPen(QPen(alphaColor(ink(palette), enabled ? 0.10 : 0.06), 1.0));
+    if (!dark) { // (frost on a light glass has no edge of its own: a hairline says where the field ends, in the accent's ink)
+        painter->setPen(QPen(alphaColor(auroraInk(palette), enabled ? 0.16 : 0.08), 1.0));
         painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
     }
     if (enabled && (focus || ring.isValid())) {
@@ -2244,12 +2372,15 @@ void Helper::renderNgButtonFrame(QPainter *painter,
         } else {
             // (light scheme, variant A of 2026-11-24: nearly white with 4 % of the accent)
             const QColor accent = auroraFill(palette);
-            const qreal t = 0.04 + 0.03 * press;
+            // (2026-12-21: 10 % of the accent and see-through, 62 %: nearly white at 94 % the keys stood out of the
+            // glass as white blocks; "i pulsanti non li fare così bianchi... in linea con il tema", "un livello leggero
+            // di trasparenza")
+            const qreal t = 0.10 + 0.03 * press;
             // (hover does not change the sheet: the light under the pointer says it. A sheet that whitened with the hover
             // and faded back after the light had gone flashed white for an instant on the way in and out)
             Q_UNUSED(lift)
             bg = QColor::fromRgbF(1.0 - t + t * accent.redF(), 1.0 - t + t * accent.greenF(), 1.0 - t + t * accent.blueF(),
-                                  qBound(0.0, 0.94 - 0.06 * press, 1.0));
+                                  qBound(0.0, NgControlFrost + 0.08 * press, 1.0));
         }
     } else if (defaultButton && !checked) {
         // the primary action: tinted with the highlight, still readable with the normal button text
@@ -2588,8 +2719,8 @@ void Helper::renderCheckBoxBackground(QPainter *painter,
         if (_aurora && !isDark(palette)) {
             // Aurora on a light scheme: an empty box is frost with a fine edge, not a grey disc of ink. (2026-12-04,
             // mock-up B: the frost and edge of a field and of a slider's pill)
-            off = QColor(255, 255, 255, 205);
-            edge = alphaColor(inkColor, 0.14 * (1.0 - on));
+            off = auroraControlFrost(palette, 0.85);
+            edge = alphaColor(auroraInk(palette), 0.36 * (1.0 - on)); // (0.14 of the ink: on a card an empty box or circle all but vanished, 2026-12-21)
         } else if (_aurora) {
             // and on a dark one the veil of a field, no edge (mock-up B, 2026-12-04; it was a fainter slot with a light
             // edge)
@@ -2801,8 +2932,8 @@ void Helper::renderRadioButtonBackground(QPainter *painter,
         if (_aurora && !isDark(palette)) {
             // Aurora on a light scheme: an empty box is frost with a fine edge, not a grey disc of ink. (2026-12-04,
             // mock-up B: the frost and edge of a field and of a slider's pill)
-            off = QColor(255, 255, 255, 205);
-            edge = alphaColor(inkColor, 0.14 * (1.0 - on));
+            off = auroraControlFrost(palette, 0.85);
+            edge = alphaColor(auroraInk(palette), 0.36 * (1.0 - on));
         } else if (_aurora) {
             // and on a dark one the veil of a field, no edge (mock-up B, 2026-12-04; it was a fainter slot with a light
             // edge)
@@ -3260,6 +3391,27 @@ void Helper::renderStaticTabBarTab(QPainter *painter,
     QRectF frameRect = rect;
     QColor bgBrush;
 
+    if (_aurora && !isDark(palette) && (north || south)) {
+        // Aurora, light: as the tabs of a document bar (renderTabBarTab), the current one in the accent, the one under
+        // the pointer a faint veil (2026-12-21)
+        Q_UNUSED(documentMode)
+        Q_UNUSED(isQtQuickControl)
+        Q_UNUSED(hasAlteredBackground)
+        clearUnder(painter, frameRect);
+        const QRectF pill = frameRect.adjusted(2, 4, -2, -4);
+        const qreal radius = pill.height() / 2.0;
+        const qreal under = animated ? animation : (enabled && hovered) ? 1.0 : 0.0;
+        if (selected) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(auroraSelection(palette, 0.0));
+            painter->drawRoundedRect(pill, radius, radius);
+        } else if (under > 0.0) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(auroraControlFrost(palette, 0.38 * under));
+            painter->drawRoundedRect(pill, radius, radius);
+        }
+        return;
+    }
     if (isGlass()) {
         // Breeze NG Glass: every tab is a pill; the current one is a lit sheet of glass, a hovered one a faint veil
         Q_UNUSED(documentMode)
@@ -3383,6 +3535,19 @@ void Helper::renderTabBarTab(QPainter *painter,
         // (no clean sheet here: the whole tab bar gets one before it paints, see Style::eventFilter. One per tab cut
         // the round ends off the neighbours of the current tab, whose rectangle reaches over them.)
         painter->setPen(Qt::NoPen);
+        // Aurora, light: the current tab in the accent, as every selection (his choice of 2026-12-16); the one under the
+        // pointer a faint veil of the controls' frost, well below it. (The hovered one was white at 79 %, over the pale
+        // accent of the current one: the hovered tab looked the chosen one, 2026-12-21)
+        if (_aurora && !isDark(palette) && !pillsOnly) {
+            if (selected) {
+                painter->setBrush(auroraSelection(palette, 0.0));
+                painter->drawRoundedRect(pill, radius, radius);
+            } else {
+                painter->setBrush(auroraControlFrost(palette, 0.38 * qMin(1.0, veil / qMax(0.001, auroraVeil(palette, true)))));
+                painter->drawRoundedRect(pill, radius, radius);
+            }
+            return;
+        }
         // Aurora: the current tab wears the accent
         // (a bar of pills only: the current tab a pill of the bar's Base colour, which its owner sets)
         painter->setBrush(selected && _aurora   ? auroraSelection(palette, veil - 0.16)

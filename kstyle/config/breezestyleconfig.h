@@ -101,7 +101,9 @@ private:
     // as the page shows them, and shown from a list (the saved ones, the defaults).
     QStringList extraShown() const;
     void showExtra(const QStringList &values);
-    void addExcluded(const QString &program);
+    QListWidget *programList(QVBoxLayout *layout, QWidget *parent, const QString &name, int height);
+    void addProgram(QListWidget *list, const QString &program);
+    static QString programsOf(const QListWidget *list);
     void refreshPlaces();
 
     QListWidget *m_nav = nullptr;
@@ -253,6 +255,7 @@ private:
     QCheckBox *m_launchWait = nullptr;
     QCheckBox *m_launchZoom = nullptr;
     QListWidget *m_launchExclude = nullptr;
+    QListWidget *m_toneFresh = nullptr; // [Common] TitleToneFresh: the programs whose title bar is always read anew
     QLabel *m_placesCount = nullptr;
     QPushButton *m_placesForget = nullptr;
 

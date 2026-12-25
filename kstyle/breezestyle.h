@@ -71,6 +71,12 @@ public:
     /// Breeze NG: the card of a sidebar (Helper::renderAuroraSideCard), for what is not a widget: the Kirigami
     /// plugin lays it under an application's own drawer. Called through the meta object
     Q_INVOKABLE void ngPaintSideCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const;
+    /// Breeze NG: the card of a group box (Helper::renderAuroraCard), for what is not a widget: the Kirigami plugin
+    /// lays it under the parts of a System Settings page made of a list. Nothing outside Aurora
+    Q_INVOKABLE void ngPaintCard(QPainter *painter, const QRectF &rect, const QPalette &palette) const;
+    /// Breeze NG: the cards a view inside a window of widgets has (the Kirigami plugin's KcmCard, as rectangles in the
+    /// view, property _breeze_ng_quick_cards of its offscreen window) changed: painted under the view, see eventFilter
+    Q_INVOKABLE void ngQuickCardsChanged(QObject *window);
     void ngSliderGradient(QPainter *painter, const QRectF &fill, const QRectF &groove, const QPalette &palette, bool horizontal, bool reversed) const;
     /** the same, with the sides of the card that lie on the window's edges (Qt::Edges; used when SidebarFlush is on) */
     Q_INVOKABLE void ngPaintSideCardEdges(QPainter *painter, const QRectF &rect, const QPalette &palette, int edges) const;
@@ -113,6 +119,9 @@ public:
 
     //* Breeze NG Aurora: Qt Quick content inside a glass window (settings modules, Kirigami pages) becomes glass too
     void ngGlassQuick();
+    //* Breeze NG Aurora: the forms of a page of widgets (QFormLayout) on cards, as the forms of Qt Quick pages; the
+    //* card rectangles in \a widget, empty when it has none to show
+    QList<QRect> ngFormCards(const QWidget *widget) const;
     void ngScheduleGlassQuick(bool opening);
     //* Breeze NG Aurora: a widget that fills itself with a solid scheme colour inside a glass window stops doing so
     void ngUnfill(QWidget *widget);

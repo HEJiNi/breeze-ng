@@ -369,12 +369,18 @@ if AURORA:
     # of its own, so that it stands out on a glass of the accent's own hue)
     # (later the same evening: "le applicazioni aperte ma in secondo piano si vedono poco": 22 % of ink and a hairline
     # of their own; Breeze NG's plugin adds a short mark on the panel's edge side, ChosenGradient)
-    TASK_FOCUS = [(INK, 0.10), ('ColorScheme-ButtonHover', 0.80)]
-    TASK_FOCUS_EDGE = (HLT, 0.35)
+    # (2026-12-22: "le icone sono scure su selezione accent e non si vedono bene", nor on the grey of the ones in the
+    # background. The icons have the scheme's ink, so what lies under them is the scheme's own background, see-through:
+    # light under dark icons, dark under light ones. The accent goes to the edge of the active one, and with Breeze
+    # NG's plugin, ChosenGradient, to the marks too)
+    ACCENT = 'ColorScheme-ButtonHover'
+    TASK_STATES = (('normal', (BG, 0.34), (INK, 0.20)),
+                   ('focus', [(BG, 0.62), (ACCENT, 0.10)], (ACCENT, 0.85)),
+                   ('hover', (BG, 0.56), (ACCENT, 0.60)),
+                   ('minimized', (BG, 0.16), (INK, 0.09)))
     redraw('widgets/tasks', [(f'{loc}{state}-', R_BUTTON, fill, edge, False, TASK_PAD, TASK_MARGIN)
                              for loc in ('', 'north-', 'east-', 'west-')
-                             for state, fill, edge in (('normal', (INK, 0.22), (INK, 0.14)), ('focus', TASK_FOCUS, TASK_FOCUS_EDGE),
-                                                      ('hover', (INK, 0.30), (INK, 0.18)), ('minimized', (INK, 0.08), None))])
+                             for state, fill, edge in TASK_STATES])
 
 # the header and footer bands of the panel popups (the launcher's user and search row, its tabs and buttons): a
 # lighter band with a line under it. Aurora: nothing, the popup is one sheet of glass

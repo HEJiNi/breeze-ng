@@ -30,6 +30,7 @@
 #include <KColorScheme>
 #include <QStandardPaths>
 #include <QDBusConnection>
+#include <QIcon>
 #include <QCoreApplication>
 #include <QProcess>
 #include <QElapsedTimer>
@@ -223,6 +224,22 @@ Decoration::~Decoration()
 }
 
 //________________________________________________________________
+// KWin finds a window's icon by its name in the icon theme it had when it started, and goes on so when the theme is
+// changed: after a change from a light scheme to a dark one the title bars kept the dark icons (KWin 6.8.4,
+// 2026-12-22). The decoration runs inside KWin: it tells Qt the new theme, and the icons follow by themselves
+void Decoration::iconThemeChanged()
+{
+    auto config = KSharedConfig::openConfig(QStringLiteral("kdeglobals"));
+    config->reparseConfiguration();
+    const QString theme = config->group(QStringLiteral("Icons")).readEntry("Theme", QString());
+    if (!theme.isEmpty() && theme != QIcon::themeName()) {
+        QIcon::setThemeName(theme);
+    }
+    ngReadIconInk(); // (and the ink the icons are drawn with, which is the icon theme's)
+    update();
+}
+
+//________________________________________________________________
 void Decoration::setOpacity(qreal value)
 {
     if (m_opacity == value) {
@@ -383,6 +400,12 @@ bool Decoration::init()
 
     // use DBus connection to update on breeze configuration change
     auto dbus = QDBusConnection::sessionBus();
+    dbus.connect(QString(),
+                 QStringLiteral("/KIconLoader"),
+                 QStringLiteral("org.kde.KIconLoader"),
+                 QStringLiteral("iconChanged"),
+                 this,
+                 SLOT(iconThemeChanged()));
     dbus.connect(QString(),
                  QStringLiteral("/KGlobalSettings"),
                  QStringLiteral("org.kde.KGlobalSettings"),

@@ -198,17 +198,44 @@ T.ComboBox {
         }
         onAboutToShow: ngPlace()
 
-        background: Kirigami.ShadowedRectangle {
+        background: Item {
             implicitWidth: Kirigami.Units.gridUnit * 8
-            color: Kirigami.Theme.backgroundColor
-            radius: 12
-            // (square where the list meets the select; on a side where it runs past the select, as round as the step)
-            corners.topLeftRadius: list.ngUp ? -1 : Math.min(12, list.ngPastLeft)
-            corners.topRightRadius: list.ngUp ? -1 : Math.min(12, list.ngPastRight)
-            corners.bottomLeftRadius: list.ngUp ? Math.min(12, list.ngPastLeft) : -1
-            corners.bottomRightRadius: list.ngUp ? Math.min(12, list.ngPastRight) : -1
-            border.width: 0
-            shadow.size: 0
+
+            // (one soft shadow round the select and its list, as one shape: see NgJoinedShadow)
+            NgJoinedShadow {
+                anchors.fill: parent
+                // (the select, in the list's background: the popup is placed at list.x, list.y from the select, and
+                // its background starts leftInset in)
+                // (the select as the widget style draws it: its background, a pixel in from each side,
+                // Style::drawComboBoxComplexControl. The control's own rectangle left a strip of bare glass between
+                // the select and its shadow, "si vede un bordino del colore di sfondo, senza ombra", 2026-12-21)
+                readonly property Item ngDrawn: controlRoot.background
+                head: Qt.rect(ngDrawn.x + 1 - list.x - list.leftInset,
+                              list.ngUp ? list.height + ngDrawn.y : ngDrawn.y - controlRoot.height,
+                              ngDrawn.width - 2, ngDrawn.height)
+                headRadius: Math.min(ngDrawn.height / 2, 17)
+                headAbove: !list.ngUp
+                headOverlap: Math.min(40, list.height)
+                bodyTopLeft: list.ngUp ? 12 : Math.min(12, list.ngPastLeft)
+                bodyTopRight: list.ngUp ? 12 : Math.min(12, list.ngPastRight)
+                bodyBottomLeft: list.ngUp ? Math.min(12, list.ngPastLeft) : 12
+                bodyBottomRight: list.ngUp ? Math.min(12, list.ngPastRight) : 12
+                shadowColor: Qt.rgba(0, 0, 0, Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark ? 0.45 : 0.22)
+            }
+
+            Kirigami.ShadowedRectangle {
+                anchors.fill: parent
+                // (solid whatever the theme it stands in: a window of glass has a background with no alpha)
+                color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 1)
+                radius: 12
+                // (square where the list meets the select; on a side where it runs past the select, as round as the step)
+                corners.topLeftRadius: list.ngUp ? -1 : Math.min(12, list.ngPastLeft)
+                corners.topRightRadius: list.ngUp ? -1 : Math.min(12, list.ngPastRight)
+                corners.bottomLeftRadius: list.ngUp ? Math.min(12, list.ngPastLeft) : -1
+                corners.bottomRightRadius: list.ngUp ? Math.min(12, list.ngPastRight) : -1
+                border.width: 0
+                shadow.size: 0
+            }
         }
 
         Repeater {
